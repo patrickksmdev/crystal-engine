@@ -492,10 +492,34 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
             return;
         }
 
+        std::string sub_bid = read_nso_build_id(nso_sub);
+        std::string sub_cache_dir = !sub_bid.empty() ? (paths.work_root + "/cache/subsdk0/" + sub_bid) : "";
+        std::string sub_gen_dir = !sub_cache_dir.empty() ? (sub_cache_dir + "/generated") : "";
+        std::string sub_obj_dir = !sub_cache_dir.empty() ? (sub_cache_dir + "/obj") : "";
+        bool sub_cache_hit = !sub_gen_dir.empty() && file_ok(sub_gen_dir + "/subsdk0_table.c") && !clean_rebuild;
+        bool use_sub_cache = !sub_cache_dir.empty() && (do_gen || sub_cache_hit);
+
         if (do_gen) {
-            std::string c1 = "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
-                             nso_sub + "' 0x7100000000 '" + gen_dir + "'";
-            if (!run_step("Lifting subsdk0", c1)) return;
+            if (use_sub_cache) {
+                std::string mk_sub = "mkdir -p '" + sub_gen_dir + "' '" + sub_obj_dir + "'";
+                if (run_shell_stream(mk_sub, st, logf) != 0) {
+                    fail("Failed to create shared subsdk0 cache directories.");
+                    return;
+                }
+                if (sub_cache_hit) {
+                    st.append_log("\n[cache] Reusing shared subsdk0 (" + sub_bid + ")\n");
+                    cur_step++;
+                    st.progress.store(0.05f + 0.90f * ((float)cur_step / (float)total_steps));
+                } else {
+                    std::string c1 = "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
+                                     nso_sub + "' 0x7100000000 '" + sub_gen_dir + "'";
+                    if (!run_step("Lifting subsdk0 (shared cache)", c1)) return;
+                }
+            } else {
+                std::string c1 = "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
+                                 nso_sub + "' 0x7100000000 '" + gen_dir + "'";
+                if (!run_step("Lifting subsdk0", c1)) return;
+            }
 
             std::string c2 = "'" + py + "' '" + paths.repo_root + "/tools/gen.py' main '" +
                              nso_main + "' 0x7101000000 '" + gen_dir + "'";
@@ -520,22 +544,54 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
             std::string inc_dir = paths.repo_root + "/runtime/src";
             std::string entry_c = paths.repo_root + "/tools/gamelib_entry.c";
             std::string clean_cmd = clean_rebuild ? ("rm -rf '" + obj_dir + "' && ") : "";
-            std::string c5 =
-                "CC=$(command -v clang || command -v gcc || true); "
-                "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!'; exit 1; fi; "
-                "echo \"Using compiler: $CC\"; "
-                + clean_cmd + "mkdir -p '" + obj_dir + "' && "
-                "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
-                "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
-                "xargs -0 -P $(nproc) -n 1 sh -c '"
-                "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
-                "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
-                "echo \"[cc] $base\"; "
-                "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
-                "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
-                "echo '[ld] Linking " + out_so + "...' && "
-                "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            std::string c5;
+            if (use_sub_cache) {
+                std::string clean_sub = clean_rebuild ? ("rm -rf '" + sub_obj_dir + "' && ") : "";
+                c5 =
+                    "CC=$(command -v clang || command -v gcc || true); "
+                    "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!'; exit 1; fi; "
+                    "echo \"Using compiler: $CC\"; "
+                    + clean_sub + clean_cmd +
+                    "mkdir -p '" + sub_obj_dir + "' '" + obj_dir + "' && "
+                    "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' && "
+                    "CRYSTAL_OBJ='" + sub_obj_dir + "' find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
+                    "CRYSTAL_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
+                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+                    "echo \"[cc:subsdk0] $base\"; "
+                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "export CRYSTAL_OBJ='" + obj_dir + "' && "
+                    "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
+                    "xargs -0 -P $(nproc) -n 1 sh -c '"
+                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+                    "echo \"[cc] $base\"; "
+                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "rm -f '" + obj_dir + "'/subsdk0_*.o && "
+                    "echo '[ld] Linking " + out_so + "...' && "
+                    "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            } else {
+                c5 =
+                    "CC=$(command -v clang || command -v gcc || true); "
+                    "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!'; exit 1; fi; "
+                    "echo \"Using compiler: $CC\"; "
+                    + clean_cmd + "mkdir -p '" + obj_dir + "' && "
+                    "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
+                    "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
+                    "xargs -0 -P $(nproc) -n 1 sh -c '"
+                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+                    "echo \"[cc] $base\"; "
+                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "echo '[ld] Linking " + out_so + "...' && "
+                    "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            }
             if (!run_step("Compiling libcrystal_game.so", c5)) return;
         }
 
@@ -855,13 +911,21 @@ int echo_prepare_headless(const char* game_dir) {
         return true;
     };
 
-    std::string mk = "mkdir -p '" + gen_dir + "' '" + obj_dir + "'";
+    std::string sub_bid = read_nso_build_id(nso_sub);
+    std::string sub_gen_dir = !sub_bid.empty() ? (data + "/cache/subsdk0/" + sub_bid + "/generated") : gen_dir;
+    std::string sub_obj_dir = !sub_bid.empty() ? (data + "/cache/subsdk0/" + sub_bid + "/obj") : obj_dir;
+    std::string mk = "mkdir -p '" + gen_dir + "' '" + obj_dir + "' '" + sub_gen_dir + "' '" + sub_obj_dir + "'";
     if (system(mk.c_str()) != 0) return 1;
 
-    if (!run_step(0.05f, "Lifting subsdk0",
-                  "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
-                      nso_sub + "' 0x7100000000 '" + gen_dir + "'"))
-        return 1;
+    if (!file_ok(sub_gen_dir + "/subsdk0_table.c")) {
+        if (!run_step(0.05f, "Lifting subsdk0",
+                      "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
+                          nso_sub + "' 0x7100000000 '" + sub_gen_dir + "'"))
+            return 1;
+    } else {
+        printf("progress 0.15 Reusing cached subsdk0\n");
+        fflush(stdout);
+    }
 
     if (!run_step(0.20f, "Lifting main",
                   "'" + py + "' '" + paths.repo_root + "/tools/gen.py' main '" +
@@ -880,18 +944,42 @@ int echo_prepare_headless(const char* game_dir) {
                       nso_main + "' --gen-dir '" + gen_dir + "' --base 0x7101000000"))
         return 1;
 
-    std::string compile_cmd =
-        "CC=$(command -v clang || command -v gcc || true); "
-        "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
-        "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
-        "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
-        "xargs -0 -P $(nproc) -n 1 sh -c '"
-        "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
-        "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
-        "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
-        "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-        "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
-        "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+    std::string compile_cmd;
+    if (!sub_bid.empty()) {
+        compile_cmd =
+            "CC=$(command -v clang || command -v gcc || true); "
+            "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
+            "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' && "
+            "CRYSTAL_OBJ='" + sub_obj_dir + "' find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
+            "CRYSTAL_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
+            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "export CRYSTAL_OBJ='" + obj_dir + "' && "
+            "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
+            "xargs -0 -P $(nproc) -n 1 sh -c '"
+            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
+    } else {
+        compile_cmd =
+            "CC=$(command -v clang || command -v gcc || true); "
+            "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
+            "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
+            "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
+            "xargs -0 -P $(nproc) -n 1 sh -c '"
+            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+    }
     if (!run_step(0.70f, "Compiling libcrystal_game.so", compile_cmd)) return 1;
 
     printf("progress 1.0 Ready\n");

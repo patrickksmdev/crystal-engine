@@ -80,6 +80,60 @@ void save_custom_data_dir(const std::string& path) {
     }
 }
 
+std::string pick_folder_dialog(const char* title, const std::string& initial) {
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return "";
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pipefd[0]);
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[1]);
+        std::string title_arg = std::string("--title=") + title;
+        std::string init_arg = std::string("--filename=") + initial + "/";
+        char* const zargv[] = {
+            (char*)"zenity",
+            (char*)"--file-selection",
+            (char*)"--directory",
+            (char*)title_arg.c_str(),
+            (char*)init_arg.c_str(),
+            nullptr
+        };
+        execvp("zenity", zargv);
+        char* const kargv[] = {
+            (char*)"kdialog",
+            (char*)"--title", (char*)title,
+            (char*)"--getexistingdirectory", (char*)initial.c_str(),
+            nullptr
+        };
+        execvp("kdialog", kargv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+    char buf[1024];
+    size_t got = 0;
+    ssize_t r;
+    while (got + 1 < sizeof(buf) && (r = read(pipefd[0], buf + got, sizeof(buf) - 1 - got)) > 0) {
+        got += (size_t)r;
+    }
+    close(pipefd[0]);
+    buf[got] = '\0';
+    int st = 0;
+    waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return "";
+    while (got > 0 && (buf[got - 1] == '\n' || buf[got - 1] == '\r')) buf[--got] = '\0';
+    return std::string(buf);
+}
+
+void open_folder(const std::string& path) {
+    mkdir(path.c_str(), 0755);
+    pid_t pid = fork();
+    if (pid == 0) {
+        char* const argv[] = {(char*)"xdg-open", (char*)path.c_str(), nullptr};
+        execvp("xdg-open", argv);
+        _exit(127);
+    }
+}
+
 std::string get_exe_dir() {
     char buf[1024];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
@@ -786,9 +840,13 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         const float body_h = (float)win_h - footer_h - 16.0f;
 
         // Left game list
+        int ready_count = 0;
+        for (const GameEntry& ge : games) {
+            if (ge.compiled && ge.dumped) ready_count++;
+        }
         ImGui::BeginChild("##games_list", ImVec2(sidebar_w, body_h), true);
         ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
-        ImGui::TextDisabled("Pixel Remaster Suite");
+        ImGui::TextDisabled("Pixel Remaster Suite  (%d/%d READY)", ready_count, (int)games.size());
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
@@ -836,8 +894,17 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             // Games root folder
             ImGui::Text("Games Directory");
             ImGui::BeginDisabled(busy);
-            ImGui::SetNextItemWidth(-120.0f);
+            ImGui::SetNextItemWidth(-228.0f);
             ImGui::InputText("##games_root", games_root_buf, sizeof(games_root_buf));
+            ImGui::SameLine();
+            if (ImGui::Button("Browse...##games", ImVec2(105.0f, 0))) {
+                std::string picked = pick_folder_dialog("Select Games Directory", games_root_buf);
+                if (!picked.empty()) {
+                    snprintf(games_root_buf, sizeof(games_root_buf), "%s", picked.c_str());
+                    paths.games_root = picked;
+                    games = scan_games(paths);
+                }
+            }
             ImGui::SameLine();
             if (ImGui::Button("Refresh", ImVec2(105.0f, 0))) {
                 paths.games_root = games_root_buf;
@@ -846,11 +913,25 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
 
             // Data folder (saves, settings, caches, debug flags)
             ImGui::Text("Data Directory (CRYSTAL_DATA)");
-            ImGui::SetNextItemWidth(-120.0f);
+            static uint64_t saved_toast_until = 0;
+            ImGui::SetNextItemWidth(-228.0f);
             ImGui::InputText("##data_dir", data_dir_buf, sizeof(data_dir_buf));
+            ImGui::SameLine();
+            if (ImGui::Button("Browse...##data", ImVec2(105.0f, 0))) {
+                std::string picked = pick_folder_dialog("Select Data Directory", data_dir_buf);
+                if (!picked.empty()) {
+                    snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", picked.c_str());
+                    save_custom_data_dir(data_dir_buf);
+                    saved_toast_until = SDL_GetTicks64() + 2500;
+                }
+            }
             ImGui::SameLine();
             if (ImGui::Button("Save", ImVec2(105.0f, 0))) {
                 save_custom_data_dir(data_dir_buf);
+                saved_toast_until = SDL_GetTicks64() + 2500;
+            }
+            if (SDL_GetTicks64() < saved_toast_until) {
+                ImGui::TextColored(ImVec4(0.32f, 0.85f, 0.56f, 1.0f), "Data directory saved.");
             }
             ImGui::EndDisabled();
             ImGui::Spacing();
@@ -933,6 +1014,19 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     bstate.cancel.store(true);
                     int pid = bstate.active_pid.load();
                     if (pid > 0) kill(pid, SIGTERM);
+                }
+            } else {
+                ImGui::SameLine();
+                if (ImGui::Button("Open Saves", ImVec2(115.0f, 40.0f))) {
+                    std::string base = crystal_data_dir() + "/saves";
+                    mkdir(base.c_str(), 0755);
+                    open_folder(base + "/" + g.profile->id);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Open Mods", ImVec2(115.0f, 40.0f))) {
+                    std::string base = crystal_data_dir() + "/mods";
+                    mkdir(base.c_str(), 0755);
+                    open_folder(base + "/" + g.profile->id);
                 }
             }
 

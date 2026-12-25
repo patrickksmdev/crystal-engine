@@ -23,10 +23,10 @@ See [STATUS.md](STATUS.md) for detailed bring-up logs and milestones.
 
 | Game | Title ID | Build ID (`main`) | Status |
 | --- | --- | --- | --- |
-| Final Fantasy I | `01000EA014150000` | `6b0bd4f481c4114952b2702defc18bcd` | Profile ready — pending build/test |
-| Final Fantasy II | `01006B7014156000` | `c3e3f12d5c46367da151be3710fe2b84` | Profile ready — pending build/test |
-| Final Fantasy III | `01002E2014158000` | `a2fd98846a80b5918dab52822ad807ae` | Profile ready — pending build/test |
-| Final Fantasy IV | `01004B301415A000` | `820f132913929855e52b88c24d6aef22` | Booting & playable (`scene_title` / Baron Castle) |
+| Final Fantasy I | `01000EA014150000` | `6b0bd4f481c4114952b2702defc18bcd` | Booting (`scene_title`) |
+| Final Fantasy II | `01006B7014156000` | `c3e3f12d5c46367da151be3710fe2b84` | Booting (`LastMySave2`) |
+| Final Fantasy III | `01002E2014158000` | `a2fd98846a80b5918dab52822ad807ae` | Booting (`scene_title`) |
+| Final Fantasy IV | `01004B301415A000` | `820f132913929855e52b88c24d6aef22` | Running in-game (Baron Castle) |
 | Final Fantasy V | `0100AA201415C000` | `398e519cea82a9bd850888b1b04fccbc` | Running in-game |
 | Final Fantasy VI | `0100AA001415E000` | `e77331aa7883b5886f853491d38d61ef` | Playable through Narshe & naming screen |
 

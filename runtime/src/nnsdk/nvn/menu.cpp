@@ -50,6 +50,7 @@ std::atomic<int> g_win_height{720};
 std::atomic<int> g_render_scale{0};  // reserved
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
 std::atomic<int> g_turbo_speed{2};          // configured turbo multiplier (2..4)
+std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
 std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::mutex g_vclock_mu;
@@ -150,6 +151,9 @@ void load_settings_once() {
             } else if (key == "turbo_speed") {
                 int ts = atoi(val);
                 g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
+            } else if (key == "turbo_pad_bind") {
+                int tb = atoi(val);
+                g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -171,6 +175,7 @@ void save_settings() {
     fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
     fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
+    fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -560,7 +565,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_desc("Selects the Switch operation profile reported to the game. [RESTART]");
 
         bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
-        if (ImGui::Checkbox("Enable Turbo  (F2 / R3)", &turbo_on)) {
+        if (ImGui::Checkbox("Enable Turbo  (F2)", &turbo_on)) {
             g_turbo_toggle.store(turbo_on, std::memory_order_release);
             NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF", std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
@@ -571,7 +576,14 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Toggle with F2 or R3 (right stick click), or hold F3. [LIVE]");
+
+        int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)", "L3 (Left Stick Click)", "R3 (Right Stick Click)"};
+        if (ImGui::Combo("Controller Turbo Hotkey", &pad_bind, pad_labels, 5)) {
+            g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Keyboard: F2 (toggle) or hold F3. Controller binding is saved automatically. [LIVE]");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 1) {
@@ -700,6 +712,11 @@ int crystal_menu_turbo_factor(void) {
     return 1;
 }
 
+int crystal_menu_turbo_pad_bind(void) {
+    load_settings_once();
+    return std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+}
+
 void crystal_menu_set_turbo_held(bool held) {
     g_turbo_held.store(held, std::memory_order_release);
 }
@@ -788,8 +805,31 @@ float crystal_menu_fsr_sharpness(void) {
 
 namespace nvn::menu {
 
+void draw_turbo_badge(VkExtent2D extent, int turbo) {
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    const float pad = 16.0f * scale;
+    ImGui::SetNextWindowPos(ImVec2((float)extent.width - pad, pad), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.72f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.80f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 6.0f * scale));
+    if (ImGui::Begin("##crystal_turbo_badge", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "TURBO %dx", turbo);
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+}
+
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
-    if (!g_open.load(std::memory_order_acquire)) {
+    const bool menu_open = g_open.load(std::memory_order_acquire);
+    const int turbo = menu_open ? 1 : crystal_menu_turbo_factor();
+    if (!menu_open && turbo <= 1) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -813,8 +853,10 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         std::lock_guard lock(g_event_mu);
         events.swap(g_pending_events);
     }
-    for (const SDL_Event& ev : events) {
-        ImGui_ImplSDL2_ProcessEvent(&ev);
+    if (menu_open) {
+        for (const SDL_Event& ev : events) {
+            ImGui_ImplSDL2_ProcessEvent(&ev);
+        }
     }
 
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
@@ -827,7 +869,11 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
 
-    draw_menu_ui(win, extent);
+    if (menu_open) {
+        draw_menu_ui(win, extent);
+    } else {
+        draw_turbo_badge(extent, turbo);
+    }
 
     ImGui::Render();
     ImDrawData* draw_data = ImGui::GetDrawData();

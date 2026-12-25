@@ -219,7 +219,20 @@ bool create_swapchain(nvn::Window& w) {
     info.preTransform = transform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & info.compositeAlpha)) info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    VkPresentModeKHR chosen_mode = VK_PRESENT_MODE_FIFO_KHR;
+    uint32_t pm_count = 0;
+    if (vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, nullptr) == VK_SUCCESS && pm_count > 0) {
+        std::vector<VkPresentModeKHR> modes(pm_count);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, modes.data());
+        for (VkPresentModeKHR m : modes) {
+            if (m == VK_PRESENT_MODE_MAILBOX_KHR) {
+                chosen_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+                break;
+            }
+        }
+    }
+    info.presentMode = chosen_mode;
+    NVN_LOG("swapchain presentMode: %s\n", chosen_mode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "FIFO");
     info.clipped = VK_TRUE;
     if (VkResult r = vkCreateSwapchainKHR(c->device, &info, nullptr, &w.swapchain); r != VK_SUCCESS) {
         NVN_LOG("vkCreateSwapchainKHR: %s\n", nvn::vk_result_name(r));

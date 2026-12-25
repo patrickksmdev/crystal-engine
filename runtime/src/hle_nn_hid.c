@@ -74,6 +74,7 @@ static int32_t clamp_axis(int32_t v) {
 extern void hle_vi_toggle_fullscreen(void);
 extern bool crystal_menu_is_open(void);
 extern void crystal_menu_toggle(void);
+extern int crystal_menu_turbo_pad_bind(void);
 extern void crystal_menu_set_turbo_held(bool held);
 extern void crystal_menu_toggle_turbo(void);
 extern void crystal_menu_close(void);
@@ -135,15 +136,22 @@ static void hid_poll_locked(void) {
         crystal_menu_set_turbo_held(f3_held && !crystal_menu_is_open());
     }
 
-    /* Controller Back+Start (Minus+Plus) toggles the settings menu; R3 toggles Turbo */
+    /* Controller Back+Start (Minus+Plus) toggles the settings menu; Turbo hotkey is configurable in F1 */
     static int prev_pad_menu = 0;
     static int prev_pad_turbo = 0;
     int pad_menu = 0;
     int pad_turbo = 0;
+    int turbo_bind = crystal_menu_turbo_pad_bind();
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
-        pad_menu = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK) &&
-                   SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
-        pad_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+        int back = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK);
+        pad_menu = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
+        switch (turbo_bind) {
+            case 1: pad_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER); break;
+            case 2: pad_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER); break;
+            case 3: pad_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSTICK); break;
+            case 4: pad_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK); break;
+            default: pad_turbo = 0; break;
+        }
     }
     if (pad_menu && !prev_pad_menu) {
         crystal_menu_toggle();
@@ -257,6 +265,16 @@ static void hid_poll_locked(void) {
         if (ks[SDL_SCANCODE_D]) lx = 32767;
         if (ks[SDL_SCANCODE_W]) ly = 32767;
         if (ks[SDL_SCANCODE_S]) ly = -32767;
+    }
+
+    if (pad_turbo) {
+        switch (turbo_bind) {
+            case 1: btns &= ~((1ull << 11) | (1ull << 7)); break; /* Back + R */
+            case 2: btns &= ~((1ull << 11) | (1ull << 6)); break; /* Back + L */
+            case 3: btns &= ~(1ull << 4); break;                  /* L3 */
+            case 4: btns &= ~(1ull << 5); break;                  /* R3 */
+            default: break;
+        }
     }
 
     if (lx < -16384) btns |= (1ull << 16);

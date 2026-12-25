@@ -351,7 +351,7 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf) {
 }
 
 void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
-                 bool do_gen, bool do_jt, bool do_eh, bool do_compile) {
+                 bool do_gen, bool do_jt, bool do_eh, bool do_compile, bool clean_rebuild) {
     st.join_if_finished();
     st.running.store(true);
     st.done.store(false);
@@ -365,7 +365,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
         st.status = std::string("Starting build for ") + entry.profile->name + "...";
     }
 
-    st.worker = std::thread([&st, paths, entry, do_gen, do_jt, do_eh, do_compile]() {
+    st.worker = std::thread([&st, paths, entry, do_gen, do_jt, do_eh, do_compile, clean_rebuild]() {
         std::string data = crystal_data_dir();
         mkdir(data.c_str(), 0755);
         std::string log_path = data + "/launcher_" + entry.profile->id + ".log";
@@ -442,18 +442,20 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
         if (do_compile) {
             std::string inc_dir = paths.repo_root + "/runtime/src";
             std::string entry_c = paths.repo_root + "/tools/gamelib_entry.c";
+            std::string clean_cmd = clean_rebuild ? ("rm -rf '" + obj_dir + "' && ") : "";
             std::string c5 =
                 "CC=$(command -v clang || command -v gcc || true); "
                 "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!'; exit 1; fi; "
                 "echo \"Using compiler: $CC\"; "
-                "rm -rf '" + obj_dir + "' && mkdir -p '" + obj_dir + "' && "
+                + clean_cmd + "mkdir -p '" + obj_dir + "' && "
                 "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
                 "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
                 "xargs -0 -P $(nproc) -n 1 sh -c '"
                 "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
                 "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                 "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255' _ && "
+                "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
                 "echo '[ld] Linking " + out_so + "...' && "
                 "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
             if (!run_step("Compiling libcrystal_game.so", c5)) return;
@@ -798,6 +800,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     bool do_jt = true;
     bool do_eh = true;
     bool do_compile = true;
+    bool clean_rebuild = false;
     BuildState bstate;
 
     bool quit = false;
@@ -979,6 +982,8 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             ImGui::Checkbox("EH Instrument", &do_eh);
             ImGui::SameLine();
             ImGui::Checkbox("Compile .so", &do_compile);
+            ImGui::SameLine();
+            ImGui::Checkbox("Clean rebuild", &clean_rebuild);
             ImGui::EndDisabled();
             ImGui::Spacing();
 
@@ -1003,7 +1008,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
             if (ImGui::Button(g.compiled ? "REBUILD" : "COMPILE", ImVec2(140.0f, 40.0f))) {
-                start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile);
+                start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, clean_rebuild);
             }
             ImGui::PopStyleColor(4);
             ImGui::EndDisabled();

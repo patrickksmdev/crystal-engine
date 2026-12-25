@@ -58,6 +58,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - **Boehm GC multi-thread (`runtime/src/hle_nn_os.c`, `runtime/src/dispatch.c`, `runtime/src/game_profile.c`):** `hle_nn_os_stack_top()` + `hle_nn_os_gc_mark_other_threads()` ativados via `g_game_profile` para todos os 6 jogos.
 - **HLE Unity / SDK (`runtime/src/hle_unity.c`, `runtime/src/hle_nn_hid.c`):** `pthread_key_*`, `Semaphore`, mutex recursivo, `nn::pl` shared font, `std::__1::basic_string<char>`, `bsearch`, `strlcpy`, `log10f`, `nn::swkbd` (nomeação de personagens), `BindNpadStyleSetUpdateEvent` e `GetNpadJoyHoldType`.
 - **Pares exclusivos 64/128-bit (`tools/lifter.py`, `runtime/src/cpu.h`):** `ldxp`/`ldaxp`/`stxp`/`stlxp` via `lock cmpxchg16b`.
+- **Saves isolados por jogo (`runtime/src/hle_nn_fs.c`):** `$CRYSTAL_DATA/saves/<game_id>/` para evitar colisão entre os 6 jogos (commit `62a8601`).
+- **Z-fighting de portas (`runtime/src/nnsdk/nvn/{commands.h,cmdbuf.cpp,executor.cpp}`):** implementado `nvnCommandBufferSetPolygonOffsetClamp` via `VK_DYNAMIC_STATE_DEPTH_BIAS` / `vkCmdSetDepthBias` quando `PolygonState::offset_enables != 0` (commit `7c7259d`). Corrigiu o flicker das portas maiores em Baron Castle (FF IV) e Narshe (FF VI).
 
 ## Metas e marcos
 

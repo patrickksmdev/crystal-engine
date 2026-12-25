@@ -8,19 +8,19 @@ extern "C" {
 #endif
 
 // Thread-safe C API for hle_nn_hid.c and hle_nn_os.c
-bool echo_menu_is_open(void);
-void echo_menu_toggle(void);
-void echo_menu_close(void);
-void echo_menu_push_event(const void* sdl_event);
-float echo_menu_master_volume(void);
-int echo_menu_operation_mode(void);
-bool echo_menu_fullscreen(void);
-void echo_menu_set_fullscreen(bool fullscreen);
-int echo_menu_window_width(void);
-int echo_menu_window_height(void);
-void echo_menu_set_window_size(int width, int height);
-int echo_menu_render_scale(void);
-float echo_menu_fsr_sharpness(void);
+bool crystal_menu_is_open(void);
+void crystal_menu_toggle(void);
+void crystal_menu_close(void);
+void crystal_menu_push_event(const void* sdl_event);
+float crystal_menu_master_volume(void);
+int crystal_menu_operation_mode(void);
+bool crystal_menu_fullscreen(void);
+void crystal_menu_set_fullscreen(bool fullscreen);
+int crystal_menu_window_width(void);
+int crystal_menu_window_height(void);
+void crystal_menu_set_window_size(int width, int height);
+int crystal_menu_render_scale(void);
+float crystal_menu_fsr_sharpness(void);
 
 #ifdef __cplusplus
 }  // extern "C"

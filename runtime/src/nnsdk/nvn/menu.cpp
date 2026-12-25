@@ -433,7 +433,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove)) {
         ImGui::End();
-        if (!open) echo_menu_close();
+        if (!open) crystal_menu_close();
         return;
     }
 
@@ -637,11 +637,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
 extern "C" {
 
-bool echo_menu_is_open(void) {
+bool crystal_menu_is_open(void) {
     return g_open.load(std::memory_order_acquire);
 }
 
-void echo_menu_toggle(void) {
+void crystal_menu_toggle(void) {
     load_settings_once();
     bool prev = g_open.load(std::memory_order_relaxed);
     bool next = !prev;
@@ -658,7 +658,7 @@ void echo_menu_toggle(void) {
     NVN_LOG("[menu] %s\n", next ? "opened" : "closed");
 }
 
-void echo_menu_close(void) {
+void crystal_menu_close(void) {
     if (!g_open.exchange(false, std::memory_order_acq_rel)) return;
     if (SDL_Window* win = hle_vi_get_window()) {
         Uint32 flags = SDL_GetWindowFlags(win);
@@ -668,7 +668,7 @@ void echo_menu_close(void) {
     NVN_LOG("[menu] closed\n");
 }
 
-void echo_menu_push_event(const void* sdl_event) {
+void crystal_menu_push_event(const void* sdl_event) {
     if (!sdl_event) return;
     std::lock_guard lock(g_event_mu);
     if (g_pending_events.size() < 256) {
@@ -676,39 +676,39 @@ void echo_menu_push_event(const void* sdl_event) {
     }
 }
 
-float echo_menu_master_volume(void) {
+float crystal_menu_master_volume(void) {
     load_settings_once();
     if (g_mute.load(std::memory_order_relaxed)) return 0.0f;
     return g_volume.load(std::memory_order_relaxed);
 }
 
-int echo_menu_operation_mode(void) {
+int crystal_menu_operation_mode(void) {
     load_settings_once();
     return g_op_mode.load(std::memory_order_relaxed);
 }
 
-bool echo_menu_fullscreen(void) {
+bool crystal_menu_fullscreen(void) {
     load_settings_once();
     return g_fullscreen.load(std::memory_order_relaxed);
 }
 
-void echo_menu_set_fullscreen(bool fullscreen) {
+void crystal_menu_set_fullscreen(bool fullscreen) {
     load_settings_once();
     g_fullscreen.store(fullscreen, std::memory_order_release);
     save_settings();
 }
 
-int echo_menu_window_width(void) {
+int crystal_menu_window_width(void) {
     load_settings_once();
     return g_win_width.load(std::memory_order_relaxed);
 }
 
-int echo_menu_window_height(void) {
+int crystal_menu_window_height(void) {
     load_settings_once();
     return g_win_height.load(std::memory_order_relaxed);
 }
 
-void echo_menu_set_window_size(int width, int height) {
+void crystal_menu_set_window_size(int width, int height) {
     if (width < 320 || width > 7680 || height < 240 || height > 4320) return;
     load_settings_once();
     g_win_width.store(width, std::memory_order_release);
@@ -716,12 +716,12 @@ void echo_menu_set_window_size(int width, int height) {
     save_settings();
 }
 
-int echo_menu_render_scale(void) {
+int crystal_menu_render_scale(void) {
     load_settings_once();
     return g_render_scale.load(std::memory_order_relaxed);
 }
 
-float echo_menu_fsr_sharpness(void) {
+float crystal_menu_fsr_sharpness(void) {
     load_settings_once();
     return g_fsr_sharpness.load(std::memory_order_relaxed);
 }

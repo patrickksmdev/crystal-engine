@@ -72,17 +72,17 @@ static int32_t clamp_axis(int32_t v) {
 }
 
 extern void hle_vi_toggle_fullscreen(void);
-extern bool echo_menu_is_open(void);
-extern void echo_menu_toggle(void);
-extern void echo_menu_close(void);
-extern void echo_menu_push_event(const void *sdl_event);
+extern bool crystal_menu_is_open(void);
+extern void crystal_menu_toggle(void);
+extern void crystal_menu_close(void);
+extern void crystal_menu_push_event(const void *sdl_event);
 
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
     if (__atomic_test_and_set(&g_exiting, __ATOMIC_SEQ_CST)) {
         return;
     }
-    LOG("[echo-recomp] closing cleanly (%s)\n", reason);
+    LOG("[crystal-engine] closing cleanly (%s)\n", reason);
     if (g_pad) {
         SDL_GameControllerClose(g_pad);
         g_pad = NULL;
@@ -108,18 +108,18 @@ static void hid_poll_locked(void) {
         } else if (ev.type == SDL_WINDOWEVENT) {
             if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
                 request_clean_exit("window close");
-            } else if (echo_menu_is_open()) {
-                echo_menu_push_event(&ev);
+            } else if (crystal_menu_is_open()) {
+                crystal_menu_push_event(&ev);
             }
         } else if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_CONTROLLERDEVICEREMOVED) {
             open_first_controller();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F1) {
-            echo_menu_toggle();
+            crystal_menu_toggle();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
-                   echo_menu_is_open()) {
-            echo_menu_close();
-        } else if (echo_menu_is_open()) {
-            echo_menu_push_event(&ev);
+                   crystal_menu_is_open()) {
+            crystal_menu_close();
+        } else if (crystal_menu_is_open()) {
+            crystal_menu_push_event(&ev);
         }
     }
     if (!g_pad) open_first_controller();
@@ -132,11 +132,11 @@ static void hid_poll_locked(void) {
                    SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
     }
     if (pad_menu && !prev_pad_menu) {
-        echo_menu_toggle();
+        crystal_menu_toggle();
     }
     prev_pad_menu = pad_menu;
 
-    if (echo_menu_is_open()) {
+    if (crystal_menu_is_open()) {
         int numkeys_open = 0;
         const Uint8 *ks_open = SDL_GetKeyboardState(&numkeys_open);
         int alt_open = (ks_open && numkeys_open > SDL_SCANCODE_RALT) &&

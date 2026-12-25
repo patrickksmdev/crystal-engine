@@ -1083,11 +1083,11 @@ HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { (void)c; }
 HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
 extern char **g_launch_argv;
-extern float echo_menu_master_volume(void);
-extern int echo_menu_operation_mode(void);
+extern float crystal_menu_master_volume(void);
+extern int crystal_menu_operation_mode(void);
 
-HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
-HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)echo_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)crystal_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)crystal_menu_operation_mode(); }
 HLE_FUNC("_ZN2nn2oe31EnterExitRequestHandlingSectionEv", hle_oe_enter_exit_sec) { (void)c; }
 HLE_FUNC("_ZN2nn2oe31LeaveExitRequestHandlingSectionEv", hle_oe_leave_exit_sec) { (void)c; }
 HLE_FUNC("_ZN2nn2oe14ExecuteProgramEiPKvm", hle_oe_exec_program) {
@@ -1387,7 +1387,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
             return;
         }
         uint32_t host_bytes = size;
-        float eff_vol = ao->vol * echo_menu_master_volume();
+        float eff_vol = ao->vol * crystal_menu_master_volume();
         if (ao->ch == 6) {
             // Downmix 5.1 (FL, FR, C, LFE, RL, RR) -> stereo S16
             uint32_t nframes = size / 12u;

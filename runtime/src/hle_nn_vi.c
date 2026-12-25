@@ -13,15 +13,15 @@ SDL_Window *hle_vi_get_window(void) {
     return g_window;
 }
 
-extern bool echo_menu_fullscreen(void);
-extern void echo_menu_set_fullscreen(bool fullscreen);
-extern int echo_menu_window_width(void);
-extern int echo_menu_window_height(void);
-extern void echo_menu_set_window_size(int width, int height);
+extern bool crystal_menu_fullscreen(void);
+extern void crystal_menu_set_fullscreen(bool fullscreen);
+extern int crystal_menu_window_width(void);
+extern int crystal_menu_window_height(void);
+extern void crystal_menu_set_window_size(int width, int height);
 
 void hle_vi_set_window_size(int width, int height) {
     if (width < 320 || height < 240) return;
-    echo_menu_set_window_size(width, height);
+    crystal_menu_set_window_size(width, height);
     if (!g_window) return;
     Uint32 flags = SDL_GetWindowFlags(g_window);
     int is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
@@ -41,13 +41,13 @@ void hle_vi_toggle_fullscreen(void) {
     Uint32 next = is_fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP;
     if (SDL_SetWindowFullscreen(g_window, next) == 0) {
         if (is_fs) {
-            int w = echo_menu_window_width();
-            int h = echo_menu_window_height();
+            int w = crystal_menu_window_width();
+            int h = crystal_menu_window_height();
             SDL_SetWindowSize(g_window, w, h);
             SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
         }
         SDL_ShowCursor(is_fs ? SDL_ENABLE : SDL_DISABLE);
-        echo_menu_set_fullscreen(!is_fs);
+        crystal_menu_set_fullscreen(!is_fs);
         LOG("[vi] fullscreen %s\n", is_fs ? "off" : "on");
     } else {
         LOG("[vi] SDL_SetWindowFullscreen failed: %s\n", SDL_GetError());
@@ -123,10 +123,10 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_lay
     if (!g_window) {
         Uint32 wflags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
         const char *fs_env = getenv("ECHO_FULLSCREEN");
-        int start_fs = (fs_env && fs_env[0]) ? (fs_env[0] == '1') : (echo_menu_fullscreen() ? 1 : 0);
+        int start_fs = (fs_env && fs_env[0]) ? (fs_env[0] == '1') : (crystal_menu_fullscreen() ? 1 : 0);
         if (start_fs) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-        int win_w = echo_menu_window_width();
-        int win_h = echo_menu_window_height();
+        int win_w = crystal_menu_window_width();
+        int win_h = crystal_menu_window_height();
         if (win_w < 320 || win_h < 240) {
             win_w = 1280;
             win_h = 720;

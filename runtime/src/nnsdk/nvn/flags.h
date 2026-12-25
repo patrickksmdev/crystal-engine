@@ -68,7 +68,8 @@ private:
 #if defined(__ANDROID__) || defined(__linux__)
         pthread_setname_np(pthread_self(), "Interruptores");
 #endif
-        const char* env = getenv("NIER_DATA");
+        const char* env = getenv("CRYSTAL_DATA");
+        if (!env || !env[0]) env = getenv("NIER_DATA");
         const std::string data = env ? env : ".";
         std::unordered_set<std::string> present;
         std::vector<LiveFlag*> flags;
@@ -93,7 +94,8 @@ private:
 };
 
 inline LiveFlag::LiveFlag(const char* name) : name_(name) {
-    const char* data = getenv("NIER_DATA");
+    const char* data = getenv("CRYSTAL_DATA");
+    if (!data || !data[0]) data = getenv("NIER_DATA");
     const bool v = access((std::string(data ? data : ".") + "/" + name_).c_str(), F_OK) == 0;
     value_.store(v, std::memory_order_relaxed);
     NVN_LOG("interruptor %s: %s\n", name_, v ? "sí" : "no");

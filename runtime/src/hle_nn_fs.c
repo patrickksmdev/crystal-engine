@@ -165,12 +165,12 @@ static void ensure_mods_loaded(void) {
     pthread_mutex_unlock(&g_mods_mu);
 }
 
-const char *echo_fs_mods_dir(void) {
+const char *crystal_fs_mods_dir(void) {
     ensure_mods_loaded();
     return g_mods_dir;
 }
 
-int echo_fs_mod_count(void) {
+int crystal_fs_mod_count(void) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     int n = g_mod_count;
@@ -178,7 +178,7 @@ int echo_fs_mod_count(void) {
     return n;
 }
 
-const char *echo_fs_mod_name(int index) {
+const char *crystal_fs_mod_name(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     const char *name = (index >= 0 && index < g_mod_count) ? g_mods[index].name : "";
@@ -186,7 +186,7 @@ const char *echo_fs_mod_name(int index) {
     return name;
 }
 
-bool echo_fs_mod_enabled(int index) {
+bool crystal_fs_mod_enabled(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     bool en = (index >= 0 && index < g_mod_count) ? g_mods[index].enabled : false;
@@ -194,7 +194,7 @@ bool echo_fs_mod_enabled(int index) {
     return en;
 }
 
-void echo_fs_mod_set_enabled(int index, bool enabled) {
+void crystal_fs_mod_set_enabled(int index, bool enabled) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     if (index >= 0 && index < g_mod_count) {
@@ -205,7 +205,7 @@ void echo_fs_mod_set_enabled(int index, bool enabled) {
     pthread_mutex_unlock(&g_mods_mu);
 }
 
-void echo_fs_reload_mods(void) {
+void crystal_fs_reload_mods(void) {
     pthread_mutex_lock(&g_mods_mu);
     scan_mods_locked();
     pthread_mutex_unlock(&g_mods_mu);

@@ -29,12 +29,12 @@ extern char** g_launch_argv;
 SDL_Window* hle_vi_get_window(void);
 void hle_vi_toggle_fullscreen(void);
 void hle_vi_set_window_size(int width, int height);
-const char* echo_fs_mods_dir(void);
-int echo_fs_mod_count(void);
-const char* echo_fs_mod_name(int index);
-bool echo_fs_mod_enabled(int index);
-void echo_fs_mod_set_enabled(int index, bool enabled);
-void echo_fs_reload_mods(void);
+const char* crystal_fs_mods_dir(void);
+int crystal_fs_mod_count(void);
+const char* crystal_fs_mod_name(int index);
+bool crystal_fs_mod_enabled(int index);
+void crystal_fs_mod_set_enabled(int index, bool enabled);
+void crystal_fs_reload_mods(void);
 }
 
 namespace {
@@ -577,22 +577,22 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
         draw_section_label("LAYEREDFS MODS", "RESTART");
 
-        ImGui::TextDisabled("Folder: %s", echo_fs_mods_dir());
+        ImGui::TextDisabled("Folder: %s", crystal_fs_mods_dir());
         ImGui::SameLine();
         if (ImGui::SmallButton("Refresh")) {
-            echo_fs_reload_mods();
+            crystal_fs_reload_mods();
         }
         ImGui::Spacing();
-        const int count = echo_fs_mod_count();
+        const int count = crystal_fs_mod_count();
         if (count == 0) {
             draw_desc("No mods found. Place each mod in its own folder as <mod_name>/romfs/<path> or <mod_name>/<path>.");
         } else {
             for (int i = 0; i < count; i++) {
-                bool en = echo_fs_mod_enabled(i);
+                bool en = crystal_fs_mod_enabled(i);
                 char label[300];
-                snprintf(label, sizeof label, "%s##mod_%d", echo_fs_mod_name(i), i);
+                snprintf(label, sizeof label, "%s##mod_%d", crystal_fs_mod_name(i), i);
                 if (ImGui::Checkbox(label, &en)) {
-                    echo_fs_mod_set_enabled(i, en);
+                    crystal_fs_mod_set_enabled(i, en);
                 }
             }
             ImGui::Spacing();

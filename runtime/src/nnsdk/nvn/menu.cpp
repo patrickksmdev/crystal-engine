@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,6 +36,7 @@ const char* crystal_fs_mod_name(int index);
 bool crystal_fs_mod_enabled(int index);
 void crystal_fs_mod_set_enabled(int index, bool enabled);
 void crystal_fs_reload_mods(void);
+bool crystal_present_overlay_frame(void);
 }
 
 namespace {
@@ -56,6 +58,16 @@ std::atomic<bool> g_turbo_held{false};      // held with F3
 std::mutex g_vclock_mu;
 uint64_t g_vclock_last_real = 0;
 uint64_t g_vclock_virt = 0;
+
+std::mutex g_swkbd_mu;
+std::condition_variable g_swkbd_cv;
+std::atomic<bool> g_swkbd_open{false};
+std::atomic<int> g_swkbd_frames{0};
+bool g_swkbd_done = false;
+bool g_swkbd_accepted = false;
+bool g_swkbd_shift = false;
+bool g_swkbd_focus_input = false;
+char g_swkbd_buf[256] = {0};
 
 struct ResolutionPreset {
     const char* label;
@@ -743,6 +755,115 @@ uint64_t crystal_game_ticks(uint64_t real_ticks) {
     return g_vclock_virt;
 }
 
+int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
+    const char* vd = getenv("SDL_VIDEODRIVER");
+    if (vd && strcmp(vd, "dummy") == 0) return -1;
+    if (!hle_vi_get_window()) return -1;
+    if (!out || out_cap < 2) return -1;
+
+    {
+        std::lock_guard lock(g_swkbd_mu);
+        snprintf(g_swkbd_buf, sizeof(g_swkbd_buf), "%s", initial ? initial : "");
+        g_swkbd_done = false;
+        g_swkbd_accepted = false;
+        g_swkbd_shift = false;
+        g_swkbd_focus_input = true;
+        g_swkbd_frames.store(0, std::memory_order_release);
+        g_swkbd_open.store(true, std::memory_order_release);
+    }
+
+    SDL_Window* win = hle_vi_get_window();
+    if (win) SDL_RaiseWindow(win);
+    SDL_StartTextInput();
+    SDL_ShowCursor(SDL_ENABLE);
+    const uint64_t start_ms = SDL_GetTicks64();
+    bool timed_out = false;
+
+    auto pop_utf8_char = []() {
+        size_t len = strlen(g_swkbd_buf);
+        while (len > 0 && ((unsigned char)g_swkbd_buf[len - 1] & 0xC0) == 0x80) len--;
+        if (len > 0) len--;
+        g_swkbd_buf[len] = '\0';
+    };
+
+    while (true) {
+        SDL_PumpEvents();
+        SDL_Event ev;
+        bool saw_mouse_down = false;
+        while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_LASTEVENT) > 0) {
+            if (ev.type == SDL_QUIT ||
+                (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE)) {
+                std::lock_guard lock(g_swkbd_mu);
+                g_swkbd_done = true;
+                g_swkbd_accepted = false;
+            } else if (ev.type == SDL_TEXTINPUT) {
+                std::lock_guard lock(g_swkbd_mu);
+                size_t cur = strlen(g_swkbd_buf);
+                size_t add = strlen(ev.text.text);
+                if (cur + add < sizeof(g_swkbd_buf)) {
+                    memcpy(g_swkbd_buf + cur, ev.text.text, add + 1);
+                }
+            } else if (ev.type == SDL_KEYDOWN && ev.key.keysym.scancode == SDL_SCANCODE_BACKSPACE) {
+                std::lock_guard lock(g_swkbd_mu);
+                pop_utf8_char();
+            } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat &&
+                       ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+                std::lock_guard lock(g_swkbd_mu);
+                g_swkbd_done = true;
+                g_swkbd_accepted = false;
+            } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat &&
+                       (ev.key.keysym.scancode == SDL_SCANCODE_RETURN ||
+                        ev.key.keysym.scancode == SDL_SCANCODE_KP_ENTER)) {
+                std::lock_guard lock(g_swkbd_mu);
+                g_swkbd_done = true;
+                g_swkbd_accepted = true;
+            } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
+                crystal_menu_push_event(&ev);
+                saw_mouse_down = true;
+            } else if (ev.type == SDL_MOUSEBUTTONUP && saw_mouse_down) {
+                // Requeue so ImGui renders one frame with MouseDown=true before release.
+                SDL_PushEvent(&ev);
+                break;
+            } else if (ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP ||
+                       ev.type == SDL_MOUSEWHEEL || ev.type == SDL_WINDOWEVENT) {
+                crystal_menu_push_event(&ev);
+            }
+        }
+
+        {
+            std::lock_guard lock(g_swkbd_mu);
+            if (g_swkbd_done) break;
+        }
+        if (crystal_present_overlay_frame()) {
+            SDL_Delay(2);
+        } else {
+            std::unique_lock lock(g_swkbd_mu);
+            if (g_swkbd_done) break;
+            if (g_swkbd_frames.load(std::memory_order_acquire) == 0 &&
+                (SDL_GetTicks64() - start_ms) > 350) {
+                timed_out = true;
+                break;
+            }
+            g_swkbd_cv.wait_for(lock, std::chrono::milliseconds(16));
+        }
+    }
+
+    g_swkbd_open.store(false, std::memory_order_release);
+    SDL_StopTextInput();
+
+    int result = 0;  // 1=ok, 0=cancel, -1=unavailable (fallback)
+    {
+        std::lock_guard lock(g_swkbd_mu);
+        if (timed_out) {
+            result = -1;
+        } else if (g_swkbd_accepted) {
+            snprintf(out, out_cap, "%s", g_swkbd_buf);
+            result = 1;
+        }
+    }
+    return result;
+}
+
 void crystal_menu_push_event(const void* sdl_event) {
     if (!sdl_event) return;
     std::lock_guard lock(g_event_mu);
@@ -805,6 +926,103 @@ float crystal_menu_fsr_sharpness(void) {
 
 namespace nvn::menu {
 
+void draw_swkbd_ui(VkExtent2D extent) {
+    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
+                                                  IM_COL32(6, 8, 12, 165));
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
+    const float w = std::clamp(extent.width * 0.62f, 560.0f * scale, 760.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(w, 0.0f), ImGuiCond_Always);
+
+    if (!ImGui::Begin("##crystal_swkbd", nullptr,
+                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                          ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::End();
+        return;
+    }
+
+    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "ENTER NAME / TEXT");
+    ImGui::Spacing();
+
+    std::lock_guard lock(g_swkbd_mu);
+    const bool blink = ((SDL_GetTicks64() / 450) % 2) == 0;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.14f, 0.20f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.65f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+    if (ImGui::BeginChild("##swkbd_display", ImVec2(-1.0f, 44.0f * scale), true)) {
+        ImGui::SetWindowFontScale(1.15f);
+        ImGui::Text("%s%s", g_swkbd_buf, blink ? "|" : "");
+        ImGui::SetWindowFontScale(1.0f);
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+    ImGui::Spacing();
+
+    auto append_char = [&](char ch) {
+        size_t len = strlen(g_swkbd_buf);
+        if (len + 1 < sizeof(g_swkbd_buf)) {
+            g_swkbd_buf[len] = ch;
+            g_swkbd_buf[len + 1] = '\0';
+        }
+    };
+    auto draw_row = [&](const char* lower, const char* upper) {
+        const char* keys = g_swkbd_shift ? upper : lower;
+        size_t n = strlen(keys);
+        float avail = ImGui::GetContentRegionAvail().x;
+        float gap = ImGui::GetStyle().ItemSpacing.x;
+        float kw = std::max(32.0f * scale, (avail - gap * (float)(n - 1)) / (float)n);
+        for (size_t i = 0; i < n; i++) {
+            char lbl[4] = {keys[i], '\0', '\0', '\0'};
+            if (ImGui::Button(lbl, ImVec2(kw, 36.0f * scale))) append_char(keys[i]);
+            if (i + 1 < n) ImGui::SameLine();
+        }
+    };
+
+    draw_row("1234567890", "1234567890");
+    draw_row("qwertyuiop", "QWERTYUIOP");
+    draw_row("asdfghjkl", "ASDFGHJKL");
+    draw_row("zxcvbnm", "ZXCVBNM");
+    ImGui::Spacing();
+
+    float btn_w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f;
+    if (ImGui::Button(g_swkbd_shift ? "SHIFT [ON]" : "SHIFT", ImVec2(btn_w, 36.0f * scale))) {
+        g_swkbd_shift = !g_swkbd_shift;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("SPACE", ImVec2(btn_w, 36.0f * scale))) append_char(' ');
+    ImGui::SameLine();
+    if (ImGui::Button("BACK", ImVec2(btn_w, 36.0f * scale))) {
+        size_t len = strlen(g_swkbd_buf);
+        if (len > 0) g_swkbd_buf[len - 1] = '\0';
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("CLEAR", ImVec2(btn_w, 36.0f * scale))) g_swkbd_buf[0] = '\0';
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    float act_w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ImGui::Button("Cancel (Esc)", ImVec2(act_w, 40.0f * scale))) {
+        g_swkbd_done = true;
+        g_swkbd_accepted = false;
+        g_swkbd_cv.notify_all();
+    }
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.52f, 0.22f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.84f, 0.65f, 0.28f, 1.00f));
+    if (ImGui::Button("OK (Enter)", ImVec2(act_w, 40.0f * scale))) {
+        g_swkbd_done = true;
+        g_swkbd_accepted = true;
+        g_swkbd_cv.notify_all();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::End();
+}
+
 void draw_turbo_badge(VkExtent2D extent, int turbo) {
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
@@ -827,9 +1045,10 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
 }
 
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
+    const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
-    const int turbo = menu_open ? 1 : crystal_menu_turbo_factor();
-    if (!menu_open && turbo <= 1) {
+    const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
+    if (!menu_open && !swkbd_open && turbo <= 1) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -853,7 +1072,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         std::lock_guard lock(g_event_mu);
         events.swap(g_pending_events);
     }
-    if (menu_open) {
+    if (menu_open || swkbd_open) {
         for (const SDL_Event& ev : events) {
             ImGui_ImplSDL2_ProcessEvent(&ev);
         }
@@ -869,7 +1088,10 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
 
-    if (menu_open) {
+    if (swkbd_open) {
+        g_swkbd_frames.fetch_add(1, std::memory_order_release);
+        draw_swkbd_ui(extent);
+    } else if (menu_open) {
         draw_menu_ui(win, extent);
     } else {
         draw_turbo_badge(extent, turbo);

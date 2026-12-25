@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -26,6 +27,7 @@ int crystal_menu_turbo_pad_bind(void);
 void crystal_menu_set_turbo_held(bool held);
 void crystal_menu_toggle_turbo(void);
 uint64_t crystal_game_ticks(uint64_t real_ticks);
+int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap);
 
 #ifdef __cplusplus
 }  // extern "C"

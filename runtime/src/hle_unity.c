@@ -366,6 +366,8 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
     return true;
 }
 
+extern int crystal_swkbd_prompt(const char *initial, char *out, size_t out_cap);
+
 HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", hle_swkbd_show) {
     uint64_t out = c->x[0];
     char init_utf8[1024] = {0};
@@ -376,12 +378,17 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", hle
     const char *env = getenv("CRYSTAL_KBD");
     if (env && env[0]) {
         chosen = env;
-    } else if (swkbd_prompt_desktop(init_utf8, res_utf8, sizeof res_utf8) && res_utf8[0]) {
-        chosen = res_utf8;
-    } else if (init_utf8[0]) {
-        chosen = init_utf8;
     } else {
-        chosen = "";
+        int ui_rc = crystal_swkbd_prompt(init_utf8, res_utf8, sizeof res_utf8);
+        if (ui_rc == 1 && res_utf8[0]) {
+            chosen = res_utf8;
+        } else if (ui_rc == -1 && swkbd_prompt_desktop(init_utf8, res_utf8, sizeof res_utf8) && res_utf8[0]) {
+            chosen = res_utf8;
+        } else if (init_utf8[0]) {
+            chosen = init_utf8;
+        } else {
+            chosen = "";
+        }
     }
 
     if (out) {

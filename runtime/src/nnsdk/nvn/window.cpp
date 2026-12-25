@@ -796,6 +796,9 @@ void follow_native_window(nvn::Window& w) {
     state->done.store(serial, std::memory_order_release);
 }
 
+std::atomic<nvn::Window*> g_last_window{nullptr};
+std::atomic<void*> g_last_texture_handle{nullptr};
+
 void nvn::present(Window& w, int index) {
     VkContext* c = vk();
     if (!c || index < 0 || index >= static_cast<int>(w.textures.size())) return;
@@ -845,6 +848,8 @@ void nvn::present(Window& w, int index) {
         next_frame();
         return;
     }
+    g_last_window.store(&w, std::memory_order_release);
+    g_last_texture_handle.store(w.textures[index], std::memory_order_release);
     hud::real_frame(std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count());
     // La presentación anterior, si sigue en su hilo (PresentThread): fuera antes de tocar el swapchain.
@@ -1066,6 +1071,75 @@ void nvn::present(Window& w, int index) {
         window_start = now;
         window_frames = 0;
     }
+}
+
+extern "C" bool crystal_present_overlay_frame(void) {
+    using namespace nvn;
+    VkContext* c = vk();
+    Window* w = g_last_window.load(std::memory_order_acquire);
+    if (!c || !w || !w->swapchain) return false;
+
+    std::lock_guard present_lock(g_present_mutex);
+    g_present_thread.drain();
+    PresentSlot& slot = g_presenter.slots[g_presenter.next];
+    g_presenter.next = (g_presenter.next + 1) % kPresentSlots;
+
+    vkWaitForFences(c->device, 1, &slot.done, VK_TRUE, UINT64_MAX);
+    uint32_t image = 0;
+    VkResult r = vkAcquireNextImageKHR(c->device, w->swapchain, 100000000ull, slot.acquired, VK_NULL_HANDLE, &image);
+    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return false;
+    vkResetFences(c->device, 1, &slot.done);
+
+    std::unique_lock executor_lock(executor_mutex());
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkResetCommandBuffer(slot.cmd, 0);
+    vkBeginCommandBuffer(slot.cmd, &bi);
+    barrier(slot.cmd, w->images[image], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    void* tex_handle = g_last_texture_handle.load(std::memory_order_acquire);
+    Texture* t = tex_handle ? g_textures.get(tex_handle) : nullptr;
+    const bool blitted = t && t->image && blit_to_swapchain(*t, w->crop, w->images[image], w->format, w->extent, slot.cmd);
+    if (!blitted) {
+        VkClearColorValue dark{};
+        dark.float32[0] = 0.05f;
+        dark.float32[1] = 0.06f;
+        dark.float32[2] = 0.09f;
+        dark.float32[3] = 1.0f;
+        VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(slot.cmd, w->images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dark, 1, &range);
+    }
+
+    nvn::menu::record(slot.cmd, w->images[image], w->extent, w->format);
+    barrier(slot.cmd, w->images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    vkEndCommandBuffer(slot.cmd);
+
+    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.waitSemaphoreCount = 1;
+    si.pWaitSemaphores = &slot.acquired;
+    si.pWaitDstStageMask = &wait_stage;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &slot.cmd;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &slot.rendered;
+    {
+        std::lock_guard queue_lock(vk_queue_mutex());
+        vkQueueSubmit(c->queue, 1, &si, slot.done);
+    }
+    executor_lock.unlock();
+
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &slot.rendered;
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &w->swapchain;
+    pi.pImageIndices = &image;
+    {
+        std::lock_guard queue_lock(vk_queue_mutex());
+        vkQueuePresentKHR(c->queue, &pi);
+    }
+    return true;
 }
 
 extern "C" {

@@ -22,6 +22,12 @@ typedef struct GameProfile {
 // Currently active profile (NULL if unknown build_id).
 extern const GameProfile *g_game_profile;
 
+// Active Boehm GC hook addresses (resolved via runtime signature scan or profile fallback).
+extern uint64_t g_gc_push_current_stack;
+extern uint64_t g_gc_heap_lo_ptr;
+extern uint64_t g_gc_heap_hi_ptr;
+extern uint64_t g_gc_mark_fn;
+
 // Look up a profile by main NSO build_id and activate it.
 const GameProfile *game_profile_select_by_build_id(const char *build_id);
 

@@ -90,10 +90,9 @@ static void load_nso(Module *m, const char *path, uint64_t base) {
         while (len > 0 && bid[len - 1] == '0') bid[--len] = '\0';
         const GameProfile *prof = game_profile_select_by_build_id(bid);
         if (prof) {
-            LOG("[profile] matched %s (%s) build_id=%s gc_hook=%s\n",
-                prof->name, prof->id, bid, prof->gc_push_current_stack ? "yes" : "no");
+            LOG("[profile] matched %s (%s) build_id=%s\n", prof->name, prof->id, bid);
         } else {
-            LOG("[profile] unknown build_id=%s (running without game-specific hooks)\n", bid);
+            LOG("[profile] unknown build_id=%s (relying on runtime auto-scan)\n", bid);
         }
     }
     uint64_t size = (seg[2][1] + seg[2][2] + bss + 0x3FFF) & ~0x3FFFull;
@@ -152,6 +151,77 @@ static void load_nso(Module *m, const char *path, uint64_t base) {
     }
     LOG("[loader] loaded %-8s at 0x%llx size 0x%llx syms %llu\n",
         m->name, (unsigned long long)base, (unsigned long long)size, (unsigned long long)m->nsyms);
+}
+
+static void scan_boehm_gc_hook(const Module *m) {
+    /* Prologue signature of Boehm GC_push_current_stack (Unity 2020.3 IL2CPP AArch64) */
+    static const uint8_t kSig[24] = {
+        0xff, 0x03, 0x01, 0xd1, 0xfd, 0x7b, 0x01, 0xa9,
+        0xfd, 0x43, 0x00, 0x91, 0xf6, 0x57, 0x02, 0xa9,
+        0xf4, 0x4f, 0x03, 0xa9, 0x20, 0x01, 0x00, 0xb4,
+    };
+    const uint8_t *text = (const uint8_t *)(uintptr_t)(m->base + m->text_off);
+    uint64_t text_sz = m->text_size;
+
+    g_gc_push_current_stack = 0;
+    g_gc_heap_lo_ptr = 0;
+    g_gc_heap_hi_ptr = 0;
+    g_gc_mark_fn = 0;
+
+    for (uint64_t off = 0; off + 0x90 <= text_sz; off += 4) {
+        if (memcmp(text + off, kSig, sizeof(kSig)) != 0) continue;
+        uint64_t fn_addr = m->base + m->text_off + off;
+        uint64_t adrp_pages[2] = {0, 0};
+        uint64_t ldr_ptrs[2] = {0, 0};
+        int n_adrp = 0, n_ldr = 0;
+        uint64_t mark_fn = 0;
+        for (uint64_t j = 0; j < 0x90; j += 4) {
+            uint64_t pc = fn_addr + j;
+            uint32_t w;
+            memcpy(&w, text + off + j, 4);
+            if ((w & 0x9f00001fu) == 0x90000008u && n_adrp < 2) {
+                /* ADRP x8, #imm */
+                int64_t immhi = (int64_t)((w >> 5) & 0x7ffffu);
+                int64_t immlo = (int64_t)((w >> 29) & 0x3u);
+                int64_t imm = (immhi << 2) | immlo;
+                if (imm & (1ll << 20)) imm -= (1ll << 21);
+                adrp_pages[n_adrp++] = (pc & ~0xFFFull) + (uint64_t)(imm << 12);
+            } else if ((w & 0xffc003ffu) == 0xf9400108u && n_ldr < n_adrp) {
+                /* LDR x8, [x8, #imm12*8] */
+                uint64_t imm12 = (w >> 10) & 0xfffu;
+                ldr_ptrs[n_ldr] = adrp_pages[n_ldr] + (imm12 << 3);
+                n_ldr++;
+            } else if ((w & 0xfc000000u) == 0x94000000u) {
+                /* BL #imm26 */
+                int64_t imm26 = (int64_t)(w & 0x03ffffffu);
+                if (imm26 & 0x02000000ll) imm26 -= 0x04000000ll;
+                mark_fn = pc + (uint64_t)(imm26 << 2);
+            }
+        }
+        if (n_ldr == 2 && mark_fn) {
+            g_gc_push_current_stack = fn_addr;
+            g_gc_heap_hi_ptr = ldr_ptrs[0];
+            g_gc_heap_lo_ptr = ldr_ptrs[1];
+            g_gc_mark_fn = mark_fn;
+            LOG("[gc-scan] found GC_push_current_stack=0x%llx lo=0x%llx hi=0x%llx mark=0x%llx\n",
+                (unsigned long long)g_gc_push_current_stack,
+                (unsigned long long)g_gc_heap_lo_ptr,
+                (unsigned long long)g_gc_heap_hi_ptr,
+                (unsigned long long)g_gc_mark_fn);
+            return;
+        }
+    }
+
+    if (g_game_profile && g_game_profile->gc_push_current_stack) {
+        g_gc_push_current_stack = g_game_profile->gc_push_current_stack;
+        g_gc_heap_lo_ptr = g_game_profile->gc_heap_lo_ptr;
+        g_gc_heap_hi_ptr = g_game_profile->gc_heap_hi_ptr;
+        g_gc_mark_fn = g_game_profile->gc_mark_fn;
+        LOG("[gc-scan] signature miss; using profile fallback 0x%llx\n",
+            (unsigned long long)g_gc_push_current_stack);
+    } else {
+        LOG("[gc-scan] GC_push_current_stack not found\n");
+    }
 }
 
 static Elf64Sym *sym(Module *m, uint64_t i) { return (Elf64Sym *)m->symtab + i; }
@@ -270,6 +340,7 @@ void loader_load(const char *exefs) {
         m->name = mods[i].name;
         snprintf(path, sizeof path, "%s/%s", exefs, m->name);
         load_nso(m, path, mods[i].base);
+        if (strcmp(m->name, "main") == 0) scan_boehm_gc_hook(m);
     }
     for (int i = 0; i < g_nmodules; i++) relocate(&g_modules[i]);
 }

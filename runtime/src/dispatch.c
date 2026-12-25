@@ -115,19 +115,19 @@ void rt_dispatch(Cpu *c) {
     // HLE movie::Decoder (subsdk0) via FFmpeg libavcodec
     extern int hle_movie_dispatch(uint64_t pc, Cpu *c);
     if (hle_movie_dispatch(pc, c)) return;
-    if (g_game_profile && g_game_profile->gc_push_current_stack && pc == g_game_profile->gc_push_current_stack) {
+    if (g_gc_push_current_stack && pc == g_gc_push_current_stack) {
         extern uint64_t hle_nn_os_stack_top(uint64_t addr);
         extern void hle_nn_os_gc_mark_other_threads(Cpu *c, uint64_t least, uint64_t greatest, uint64_t mark_fn);
         uint64_t orig = c->x[0];
         uint64_t top = hle_nn_os_stack_top(orig);
         if (top) c->x[0] = top;
-        if (g_game_profile->gc_heap_hi_ptr && g_game_profile->gc_heap_lo_ptr && g_game_profile->gc_mark_fn) {
-            uint64_t p_hi = LD64(g_game_profile->gc_heap_hi_ptr);
-            uint64_t p_lo = LD64(g_game_profile->gc_heap_lo_ptr);
+        if (g_gc_heap_hi_ptr && g_gc_heap_lo_ptr && g_gc_mark_fn) {
+            uint64_t p_hi = LD64(g_gc_heap_hi_ptr);
+            uint64_t p_lo = LD64(g_gc_heap_lo_ptr);
             if (p_hi && p_lo) {
                 uint64_t greatest = LD64(p_hi);
                 uint64_t least = LD64(p_lo);
-                hle_nn_os_gc_mark_other_threads(c, least, greatest, g_game_profile->gc_mark_fn);
+                hle_nn_os_gc_mark_other_threads(c, least, greatest, g_gc_mark_fn);
             }
         }
     }

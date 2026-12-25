@@ -70,6 +70,11 @@ static const int kProfileCount = (int)(sizeof(kProfiles) / sizeof(kProfiles[0]))
 
 const GameProfile *g_game_profile = NULL;
 
+uint64_t g_gc_push_current_stack = 0;
+uint64_t g_gc_heap_lo_ptr = 0;
+uint64_t g_gc_heap_hi_ptr = 0;
+uint64_t g_gc_mark_fn = 0;
+
 const GameProfile *game_profile_select_by_build_id(const char *build_id) {
     g_game_profile = NULL;
     if (!build_id || !build_id[0]) return NULL;

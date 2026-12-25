@@ -36,9 +36,9 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 ## Inventário dos jogos no workspace
 | Jogo | Title ID | Pasta | Build ID `main` | GC Hook | Status `crystal-engine` |
 | --- | --- | --- | --- | --- | --- |
-| Final Fantasy I | `01000EA014150000` | `games/ff1/` | `6b0bd4f481c4114952b2702defc18bcd` | `0x71010f0a90` | **Boot OK (`scene_title`)** |
-| Final Fantasy II | `01006B7014156000` | `games/ff2/` | `c3e3f12d5c46367da151be3710fe2b84` | `0x71010f0930` | **Boot OK (`LastMySave2`)** |
-| Final Fantasy III | `01002E2014158000` | `games/ff3/` | `a2fd98846a80b5918dab52822ad807ae` | `0x71010f0a20` | **Boot OK (`scene_title`)** |
+| Final Fantasy I | `01000EA014150000` | `games/ff1/` | `6b0bd4f481c4114952b2702defc18bcd` | `0x71010f0a90` | **Rodando in-game** |
+| Final Fantasy II | `01006B7014156000` | `games/ff2/` | `c3e3f12d5c46367da151be3710fe2b84` | `0x71010f0930` | **Rodando in-game** |
+| Final Fantasy III | `01002E2014158000` | `games/ff3/` | `a2fd98846a80b5918dab52822ad807ae` | `0x71010f0a20` | **Rodando in-game (`swkbd` OK)** |
 | Final Fantasy IV | `01004B301415A000` | `games/ff4/` | `820f132913929855e52b88c24d6aef22` | `0x71010f2d00` | **Rodando in-game (Baron Castle)** |
 | Final Fantasy V | `0100AA201415C000` | `games/ff5/` | `398e519cea82a9bd850888b1b04fccbc` | `0x71010f20c0` | **Rodando in-game** |
 | Final Fantasy VI | `0100AA001415E000` | `games/ff6/` | `e77331aa7883b5886f853491d38d61ef` | `0x71010fab80` | **Jogável (até Narshe)** |
@@ -83,9 +83,9 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [ ] Validar primeira batalha → quick save → estabilidade longa.
 
 ### M4 — Expansão para todos os 6 jogos
-- [x] Final Fantasy I (boot OK até `scene_title` na primeira tentativa!)
-- [x] Final Fantasy II (boot OK até `LastMySave2` na primeira tentativa!)
-- [x] Final Fantasy III (boot OK até `scene_title` / `LastMySave3` na primeira tentativa!)
+- [x] Final Fantasy I (rodando in-game!)
+- [x] Final Fantasy II (rodando in-game!)
+- [x] Final Fantasy III (rodando in-game + `nn::swkbd` interativo OK!)
 - [x] Final Fantasy IV (rodando in-game — Castelo de Baron!)
 - [x] Final Fantasy V (bootando e rodando in-game!)
 - [x] Final Fantasy VI (jogável até Narshe)

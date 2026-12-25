@@ -61,6 +61,7 @@ add_executable(echo_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
+    runtime/src/game_profile.c
     runtime/src/gamelib.c
     runtime/src/launcher.cpp
     runtime/src/hle_libc.c

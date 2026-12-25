@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "rt.h"
+#include "game_profile.h"
 
 Module g_modules[4];
 int g_nmodules = 0;
@@ -80,6 +81,21 @@ static void load_nso(Module *m, const char *path, uint64_t base) {
     uint32_t seg[3][3];
     for (int i = 0; i < 3; i++) memcpy(seg[i], raw + 0x10 + i * 0x10, 12);
     uint32_t bss = *(uint32_t *)(raw + 0x3C);
+    if (strcmp(m->name, "main") == 0) {
+        char bid[65];
+        for (int i = 0; i < 32; i++) {
+            snprintf(bid + i * 2, 3, "%02x", raw[0x40 + i]);
+        }
+        int len = 64;
+        while (len > 0 && bid[len - 1] == '0') bid[--len] = '\0';
+        const GameProfile *prof = game_profile_select_by_build_id(bid);
+        if (prof) {
+            LOG("[profile] matched %s (%s) build_id=%s gc_hook=%s\n",
+                prof->name, prof->id, bid, prof->gc_push_current_stack ? "yes" : "no");
+        } else {
+            LOG("[profile] unknown build_id=%s (running without game-specific hooks)\n", bid);
+        }
+    }
     uint64_t size = (seg[2][1] + seg[2][2] + bss + 0x3FFF) & ~0x3FFFull;
     plat_commit(base, size);
     for (int i = 0; i < 3; i++) {

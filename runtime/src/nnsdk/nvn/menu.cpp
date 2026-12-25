@@ -533,12 +533,6 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         draw_desc("Displays the live frame rate overlay on screen. [LIVE]");
 
-        bool unlock_60fps = flag_exists("60fps");
-        if (ImGui::Checkbox("Unlock 60 FPS", &unlock_60fps)) {
-            set_flag_file("60fps", unlock_60fps);
-        }
-        draw_desc("Forces NVN present interval 1 to run at 60 FPS instead of the Switch cap. [LIVE]");
-
         float sharp_pct = (1.0f - std::clamp(g_fsr_sharpness.load(std::memory_order_relaxed), 0.0f, 1.0f)) * 100.0f;
         if (ImGui::SliderFloat("FSR Sharpness", &sharp_pct, 0.0f, 100.0f, "%.0f%%")) {
             float stops = std::clamp(1.0f - (sharp_pct / 100.0f), 0.0f, 1.0f);

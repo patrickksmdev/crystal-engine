@@ -21,6 +21,7 @@ __pycache__/
 *.elf
 
 # User data / saves / logs
+data/
 saves/
 shader_cache/
 *.log

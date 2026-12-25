@@ -47,6 +47,39 @@ std::string crystal_data_dir() {
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
+std::string data_dir_config_path() {
+    const char* xdg_cfg = getenv("XDG_CONFIG_HOME");
+    const char* home = getenv("HOME");
+    if (xdg_cfg && xdg_cfg[0]) {
+        mkdir(xdg_cfg, 0755);
+        std::string dir = std::string(xdg_cfg) + "/crystal-engine";
+        mkdir(dir.c_str(), 0755);
+        return dir + "/data_dir.txt";
+    }
+    if (home && home[0]) {
+        std::string cfg = std::string(home) + "/.config";
+        mkdir(cfg.c_str(), 0755);
+        std::string dir = cfg + "/crystal-engine";
+        mkdir(dir.c_str(), 0755);
+        return dir + "/data_dir.txt";
+    }
+    return "";
+}
+
+void save_custom_data_dir(const std::string& path) {
+    if (path.empty()) return;
+    mkdir(path.c_str(), 0755);
+    setenv("CRYSTAL_DATA", path.c_str(), 1);
+    setenv("NIER_DATA", path.c_str(), 1);
+    std::string cfg = data_dir_config_path();
+    if (cfg.empty()) return;
+    FILE* f = fopen(cfg.c_str(), "wb");
+    if (f) {
+        fprintf(f, "%s\n", path.c_str());
+        fclose(f);
+    }
+}
+
 std::string get_exe_dir() {
     char buf[1024];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
@@ -695,6 +728,8 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     RepoPaths paths = detect_paths(initial_game_dir);
     char games_root_buf[1024];
     snprintf(games_root_buf, sizeof(games_root_buf), "%s", paths.games_root.c_str());
+    char data_dir_buf[1024];
+    snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", crystal_data_dir().c_str());
 
     std::vector<GameEntry> games = scan_games(paths);
     int selected = 0;
@@ -807,6 +842,15 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             if (ImGui::Button("Refresh", ImVec2(105.0f, 0))) {
                 paths.games_root = games_root_buf;
                 games = scan_games(paths);
+            }
+
+            // Data folder (saves, settings, caches, debug flags)
+            ImGui::Text("Data Directory (CRYSTAL_DATA)");
+            ImGui::SetNextItemWidth(-120.0f);
+            ImGui::InputText("##data_dir", data_dir_buf, sizeof(data_dir_buf));
+            ImGui::SameLine();
+            if (ImGui::Button("Save", ImVec2(105.0f, 0))) {
+                save_custom_data_dir(data_dir_buf);
             }
             ImGui::EndDisabled();
             ImGui::Spacing();

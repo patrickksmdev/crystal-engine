@@ -391,7 +391,8 @@ struct BuildState {
     }
 };
 
-int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf) {
+int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf,
+                     bool track_cc = false, float cc_start = 0.0f, float cc_end = 1.0f) {
     if (st.cancel.load()) return -1;
     int pipefd[2];
     if (pipe(pipefd) != 0) return -1;
@@ -408,6 +409,42 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf) {
     close(pipefd[1]);
     st.active_pid.store(pid);
 
+    int cc_total = 0;
+    int cc_done = 0;
+    std::string line_buf;
+
+    auto handle_line = [&](const std::string& ln) {
+        if (!track_cc) return;
+        if (ln.rfind("[cc:total] ", 0) == 0) {
+            int t = atoi(ln.c_str() + 11);
+            if (t > 0) {
+                cc_total = t;
+                cc_done = 0;
+            }
+        } else if (ln.rfind("[cc] ", 0) == 0 || ln.rfind("[cc:subsdk0] ", 0) == 0 || ln == "[cc:skip]") {
+            cc_done++;
+            if (cc_total > 0) {
+                float frac = std::min((float)cc_done / (float)cc_total, 1.0f);
+                st.progress.store(cc_start + (cc_end - cc_start - 0.02f) * frac);
+            }
+            if (ln != "[cc:skip]") {
+                size_t sp = ln.find(' ');
+                std::string fname = (sp != std::string::npos) ? ln.substr(sp + 1) : ln;
+                char sbuf[192];
+                if (cc_total > 0) {
+                    int pct = std::min((cc_done * 100) / cc_total, 100);
+                    snprintf(sbuf, sizeof(sbuf), "Compiling %d/%d (%d%%) — %s", cc_done, cc_total, pct, fname.c_str());
+                } else {
+                    snprintf(sbuf, sizeof(sbuf), "Compiling %d — %s", cc_done, fname.c_str());
+                }
+                st.set_status(sbuf);
+            }
+        } else if (ln.rfind("[ld] ", 0) == 0) {
+            st.progress.store(cc_end - 0.01f);
+            st.set_status("Linking libcrystal_game.so...");
+        }
+    };
+
     char buf[1024];
     ssize_t n;
     while ((n = read(pipefd[0], buf, sizeof(buf) - 1)) > 0) {
@@ -417,7 +454,20 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf) {
             fwrite(buf, 1, (size_t)n, logf);
             fflush(logf);
         }
+        if (track_cc) {
+            for (ssize_t i = 0; i < n; i++) {
+                if (buf[i] == '\n' || buf[i] == '\r') {
+                    if (!line_buf.empty()) {
+                        handle_line(line_buf);
+                        line_buf.clear();
+                    }
+                } else if (line_buf.size() < 512) {
+                    line_buf.push_back(buf[i]);
+                }
+            }
+        }
     }
+    if (track_cc && !line_buf.empty()) handle_line(line_buf);
     close(pipefd[0]);
 
     int wstatus = 0;
@@ -468,11 +518,13 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
             if (logf) fclose(logf);
         };
 
-        auto run_step = [&](const std::string& label, const std::string& cmd) -> bool {
+        auto run_step = [&](const std::string& label, const std::string& cmd, bool track_cc = false) -> bool {
             st.set_status(label);
             st.append_log("\n=== " + label + " ===\n$ " + cmd + "\n");
-            st.progress.store(0.05f + 0.90f * ((float)cur_step / (float)total_steps));
-            int rc = run_shell_stream(cmd, st, logf);
+            float p_start = 0.05f + 0.90f * ((float)cur_step / (float)total_steps);
+            float p_end = 0.05f + 0.90f * ((float)(cur_step + 1) / (float)total_steps);
+            st.progress.store(p_start);
+            int rc = run_shell_stream(cmd, st, logf, track_cc, p_start, p_end);
             if (st.cancel.load()) {
                 fail("Build cancelled by user.");
                 return false;
@@ -482,7 +534,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                 return false;
             }
             cur_step++;
-            st.progress.store(0.05f + 0.90f * ((float)cur_step / (float)total_steps));
+            st.progress.store(p_end);
             return true;
         };
 
@@ -553,15 +605,18 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "echo \"Using compiler: $CC\"; "
                     + clean_sub + clean_cmd +
                     "mkdir -p '" + sub_obj_dir + "' '" + obj_dir + "' && "
+                    "SUB_N=$(find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' | wc -l); "
+                    "MAIN_N=$(find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' | wc -l); "
+                    "echo \"[cc:total] $((SUB_N + MAIN_N + 1))\"; "
                     "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' && "
-                    "CRYSTAL_OBJ='" + sub_obj_dir + "' find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
+                    "find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
                     "CRYSTAL_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
                     "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
                     "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
                     "echo \"[cc:subsdk0] $base\"; "
                     "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
                     "export CRYSTAL_OBJ='" + obj_dir + "' && "
                     "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
                     "xargs -0 -P $(nproc) -n 1 sh -c '"
@@ -570,7 +625,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "echo \"[cc] $base\"; "
                     "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
                     "rm -f '" + obj_dir + "'/subsdk0_*.o && "
                     "echo '[ld] Linking " + out_so + "...' && "
                     "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
@@ -580,6 +635,8 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!'; exit 1; fi; "
                     "echo \"Using compiler: $CC\"; "
                     + clean_cmd + "mkdir -p '" + obj_dir + "' && "
+                    "MAIN_N=$(find '" + gen_dir + "' -maxdepth 1 -name '*.c' | wc -l); "
+                    "echo \"[cc:total] $((MAIN_N + 1))\"; "
                     "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
                     "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
                     "xargs -0 -P $(nproc) -n 1 sh -c '"
@@ -588,11 +645,11 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "echo \"[cc] $base\"; "
                     "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
                     "echo '[ld] Linking " + out_so + "...' && "
                     "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
             }
-            if (!run_step("Compiling libcrystal_game.so", c5)) return;
+            if (!run_step("Compiling libcrystal_game.so", c5, true)) return;
         }
 
         st.progress.store(1.0f);

@@ -560,7 +560,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_desc("Selects the Switch operation profile reported to the game. [RESTART]");
 
         bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
-        if (ImGui::Checkbox("Enable Turbo  (F2)", &turbo_on)) {
+        if (ImGui::Checkbox("Enable Turbo  (F2 / R3)", &turbo_on)) {
             g_turbo_toggle.store(turbo_on, std::memory_order_release);
             NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF", std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
@@ -571,7 +571,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Target multiplier when turbo is active. Press F2 to toggle or hold F3. [LIVE]");
+        draw_desc("Toggle with F2 or R3 (right stick click), or hold F3. [LIVE]");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 1) {

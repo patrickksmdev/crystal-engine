@@ -135,17 +135,24 @@ static void hid_poll_locked(void) {
         crystal_menu_set_turbo_held(f3_held && !crystal_menu_is_open());
     }
 
-    /* Controller Back+Start (Minus+Plus) toggles the settings menu */
+    /* Controller Back+Start (Minus+Plus) toggles the settings menu; R3 toggles Turbo */
     static int prev_pad_menu = 0;
+    static int prev_pad_turbo = 0;
     int pad_menu = 0;
+    int pad_turbo = 0;
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         pad_menu = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK) &&
                    SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
+        pad_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK);
     }
     if (pad_menu && !prev_pad_menu) {
         crystal_menu_toggle();
     }
+    if (pad_turbo && !prev_pad_turbo && !crystal_menu_is_open()) {
+        crystal_menu_toggle_turbo();
+    }
     prev_pad_menu = pad_menu;
+    prev_pad_turbo = pad_turbo;
 
     if (crystal_menu_is_open()) {
         int numkeys_open = 0;

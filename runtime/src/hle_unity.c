@@ -811,8 +811,10 @@ HLE_FUNC("log10f", hle_log10f) {
     c->v[0] = (u128)bits;
 }
 
+extern uint64_t crystal_game_ticks(uint64_t real_ticks);
+
 HLE_FUNC("_ZN2nn2os20GetSystemTickOrderedEv", hle_get_sys_tick_ordered) {
-    c->x[0] = rt_ticks();
+    c->x[0] = crystal_game_ticks(rt_ticks());
 }
 
 /* Save callee-saved AArch64 registers (x19..x30, sp) into guest jmp_buf so

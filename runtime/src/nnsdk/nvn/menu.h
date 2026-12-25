@@ -21,6 +21,10 @@ int crystal_menu_window_height(void);
 void crystal_menu_set_window_size(int width, int height);
 int crystal_menu_render_scale(void);
 float crystal_menu_fsr_sharpness(void);
+int crystal_menu_turbo_factor(void);
+void crystal_menu_set_turbo_held(bool held);
+void crystal_menu_toggle_turbo(void);
+uint64_t crystal_game_ticks(uint64_t real_ticks);
 
 #ifdef __cplusplus
 }  // extern "C"

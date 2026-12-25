@@ -817,7 +817,8 @@ void nvn::present(Window& w, int index) {
             NVN_LOG("ritmo de presentación: intervalo %d%s\n", interval, fps60 ? " (forzado por <datos>/60fps)" : "");
             logged_interval = interval;
         }
-        const auto period = std::chrono::microseconds(16667) * interval;
+        const int turbo = std::clamp(crystal_menu_turbo_factor(), 1, 4);
+        const auto period = (std::chrono::microseconds(16667) * interval) / turbo;
         // A intervalo 2 se despierta 2 ms antes (FIFO pone el resto). A 1, en `next`: un frame de menos de 16,7 ms
         // le cuenta al juego como uno entero y lo aceleraría un poco.
         const auto early = std::chrono::milliseconds(interval == 1 ? 0 : 2);

@@ -96,8 +96,10 @@ HLE_FUNC("_ZN2nn2os11UnlockMutexEPNS0_9MutexTypeE", hle_nn_os_unlock_mutex) {
     pthread_mutex_unlock(get_or_create_mutex(c->x[0], true));
 }
 
+extern uint64_t crystal_game_ticks(uint64_t real_ticks);
+
 HLE_FUNC("_ZN2nn2os13GetSystemTickEv", hle_nn_os_get_tick) {
-    c->x[0] = rt_ticks();
+    c->x[0] = crystal_game_ticks(rt_ticks());
 }
 HLE_FUNC("_ZN2nn2os22GetSystemTickFrequencyEv", hle_nn_os_get_tick_freq) {
     c->x[0] = 19200000ull;

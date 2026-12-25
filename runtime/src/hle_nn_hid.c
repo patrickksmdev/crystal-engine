@@ -74,6 +74,8 @@ static int32_t clamp_axis(int32_t v) {
 extern void hle_vi_toggle_fullscreen(void);
 extern bool crystal_menu_is_open(void);
 extern void crystal_menu_toggle(void);
+extern void crystal_menu_set_turbo_held(bool held);
+extern void crystal_menu_toggle_turbo(void);
 extern void crystal_menu_close(void);
 extern void crystal_menu_push_event(const void *sdl_event);
 
@@ -115,6 +117,8 @@ static void hid_poll_locked(void) {
             open_first_controller();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F1) {
             crystal_menu_toggle();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F2) {
+            crystal_menu_toggle_turbo();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
                    crystal_menu_is_open()) {
             crystal_menu_close();
@@ -123,6 +127,13 @@ static void hid_poll_locked(void) {
         }
     }
     if (!g_pad) open_first_controller();
+
+    {
+        int nk_turbo = 0;
+        const Uint8 *ks_turbo = SDL_GetKeyboardState(&nk_turbo);
+        bool f3_held = (ks_turbo && nk_turbo > SDL_SCANCODE_F3 && ks_turbo[SDL_SCANCODE_F3]);
+        crystal_menu_set_turbo_held(f3_held && !crystal_menu_is_open());
+    }
 
     /* Controller Back+Start (Minus+Plus) toggles the settings menu */
     static int prev_pad_menu = 0;

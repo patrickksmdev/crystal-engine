@@ -49,6 +49,12 @@ std::atomic<int> g_win_width{1280};
 std::atomic<int> g_win_height{720};
 std::atomic<int> g_render_scale{0};  // reserved
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
+std::atomic<int> g_turbo_speed{2};          // configured turbo multiplier (2..4)
+std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
+std::atomic<bool> g_turbo_held{false};      // held with F3
+std::mutex g_vclock_mu;
+uint64_t g_vclock_last_real = 0;
+uint64_t g_vclock_virt = 0;
 
 struct ResolutionPreset {
     const char* label;
@@ -141,6 +147,9 @@ void load_settings_once() {
             } else if (key == "fsr_sharpness") {
                 float sh = strtof(val, nullptr);
                 g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
+            } else if (key == "turbo_speed") {
+                int ts = atoi(val);
+                g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -161,6 +170,7 @@ void save_settings() {
     fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
     fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
+    fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -548,6 +558,20 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             save_settings();
         }
         draw_desc("Selects the Switch operation profile reported to the game. [RESTART]");
+
+        bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
+        if (ImGui::Checkbox("Enable Turbo  (F2)", &turbo_on)) {
+            g_turbo_toggle.store(turbo_on, std::memory_order_release);
+            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF", std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
+        }
+
+        int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
+        const char* turbo_labels[] = {"2x", "3x", "4x"};
+        if (ImGui::Combo("Turbo Speed", &turbo_idx, turbo_labels, 3)) {
+            g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
+            save_settings();
+        }
+        draw_desc("Target multiplier when turbo is active. Press F2 to toggle or hold F3. [LIVE]");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 1) {
@@ -666,6 +690,40 @@ void crystal_menu_close(void) {
         if (is_fs) SDL_ShowCursor(SDL_DISABLE);
     }
     NVN_LOG("[menu] closed\n");
+}
+
+int crystal_menu_turbo_factor(void) {
+    if (g_open.load(std::memory_order_relaxed)) return 1;
+    if (g_turbo_held.load(std::memory_order_relaxed) || g_turbo_toggle.load(std::memory_order_relaxed)) {
+        return std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4);
+    }
+    return 1;
+}
+
+void crystal_menu_set_turbo_held(bool held) {
+    g_turbo_held.store(held, std::memory_order_release);
+}
+
+void crystal_menu_toggle_turbo(void) {
+    bool next = !g_turbo_toggle.load(std::memory_order_relaxed);
+    g_turbo_toggle.store(next, std::memory_order_release);
+    NVN_LOG("[turbo] %s (x%d)\n", next ? "ON" : "OFF", crystal_menu_turbo_factor());
+}
+
+uint64_t crystal_game_ticks(uint64_t real_ticks) {
+    const uint64_t factor = (uint64_t)std::clamp(crystal_menu_turbo_factor(), 1, 4);
+    std::lock_guard lock(g_vclock_mu);
+    if (g_vclock_last_real == 0) {
+        g_vclock_last_real = real_ticks;
+        g_vclock_virt = real_ticks;
+        return g_vclock_virt;
+    }
+    if (real_ticks > g_vclock_last_real) {
+        uint64_t delta = real_ticks - g_vclock_last_real;
+        g_vclock_last_real = real_ticks;
+        g_vclock_virt += delta * factor;
+    }
+    return g_vclock_virt;
 }
 
 void crystal_menu_push_event(const void* sdl_event) {

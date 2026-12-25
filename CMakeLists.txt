@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(crystal_recomp C CXX)
+project(crystal_engine C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -57,7 +57,7 @@ set(IMGUI_SOURCES
     "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
 )
 
-add_executable(crystal_recomp
+add_executable(crystal_engine
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
@@ -77,8 +77,8 @@ add_executable(crystal_recomp
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
 )
-set_target_properties(crystal_recomp PROPERTIES ENABLE_EXPORTS TRUE)
-target_include_directories(crystal_recomp PRIVATE
+set_target_properties(crystal_engine PROPERTIES ENABLE_EXPORTS TRUE)
+target_include_directories(crystal_engine PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${IMGUI_DIR}
     ${IMGUI_DIR}/backends
@@ -86,7 +86,7 @@ target_include_directories(crystal_recomp PRIVATE
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
 )
-target_link_libraries(crystal_recomp PRIVATE
+target_link_libraries(crystal_engine PRIVATE
     eden_shader
     Threads::Threads
     ${SDL2_LIBRARIES}

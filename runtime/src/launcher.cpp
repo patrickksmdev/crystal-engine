@@ -406,7 +406,7 @@ struct LauncherVk {
         SDL_Vulkan_GetInstanceExtensions(win, &ext_count, exts.data());
 
         VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-        ai.pApplicationName = "crystal-recomp launcher";
+        ai.pApplicationName = "crystal-engine launcher";
         ai.apiVersion = VK_API_VERSION_1_1;
         VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ici.pApplicationInfo = &ai;
@@ -650,7 +650,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         return false;
     }
 
-    SDL_Window* win = SDL_CreateWindow("Crystal Recomp — Launcher",
+    SDL_Window* win = SDL_CreateWindow("Crystal Engine — Launcher",
                                        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        1040, 660,
                                        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -750,7 +750,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
 
         // Left game list
         ImGui::BeginChild("##games_list", ImVec2(sidebar_w, body_h), true);
-        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-RECOMP");
+        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
         ImGui::TextDisabled("Pixel Remaster Suite");
         ImGui::Spacing();
         ImGui::Separator();

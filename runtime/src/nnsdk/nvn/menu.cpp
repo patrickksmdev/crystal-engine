@@ -429,7 +429,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
     bool open = g_open.load(std::memory_order_relaxed);
-    if (!ImGui::Begin("##crystal_recomp_overlay", &open,
+    if (!ImGui::Begin("##crystal_engine_overlay", &open,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove)) {
         ImGui::End();
@@ -445,7 +445,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.06f, 0.09f, 0.96f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
     ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), false);
-    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-RECOMP");
+    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
     ImGui::TextDisabled("%s", (g_game_profile && g_game_profile->name) ? g_game_profile->name : "Pixel Remaster");
     ImGui::Spacing();
     ImGui::Separator();

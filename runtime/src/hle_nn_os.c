@@ -301,7 +301,7 @@ HLE_FUNC("_ZN2nn2os11SetTlsValueENS0_7TlsSlotEm", hle_nn_os_set_tls) {
 HLE_FUNC("_ZN2nn2os11GetHostArgcEv", hle_nn_os_get_argc) { c->x[0] = 1; }
 HLE_FUNC("_ZN2nn2os11GetHostArgvEv", hle_nn_os_get_argv) {
     static uint64_t argv_buf[2] = {0, 0};
-    static const char arg0[] = "crystal_recomp";
+    static const char arg0[] = "crystal_engine";
     argv_buf[0] = (uint64_t)(uintptr_t)arg0;
     c->x[0] = (uint64_t)(uintptr_t)argv_buf;
 }

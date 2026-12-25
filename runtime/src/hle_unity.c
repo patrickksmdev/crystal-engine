@@ -6,7 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 /* ---- pthread TLS keys ---- */
 static pthread_mutex_t g_pk_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -256,35 +258,144 @@ HLE_FUNC("_ZN2nn5swkbd14SetInitialTextEPNS0_15ShowKeyboardArgEPKDs", hle_swkbd_s
     g_swkbd_init_u16[g_swkbd_init_len] = 0;
 }
 
+static size_t u16_to_utf8(const uint16_t *src, size_t len, char *dst, size_t cap) {
+    size_t out = 0;
+    for (size_t i = 0; i < len && out + 4 < cap; i++) {
+        uint32_t cp = src[i];
+        if (cp < 0x80) {
+            dst[out++] = (char)cp;
+        } else if (cp < 0x800) {
+            dst[out++] = (char)(0xC0 | (cp >> 6));
+            dst[out++] = (char)(0x80 | (cp & 0x3F));
+        } else {
+            dst[out++] = (char)(0xE0 | (cp >> 12));
+            dst[out++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            dst[out++] = (char)(0x80 | (cp & 0x3F));
+        }
+    }
+    if (cap > 0) dst[out] = '\0';
+    return out;
+}
+
+static size_t utf8_to_u16le(const char *src, uint8_t *dst, size_t max_u16) {
+    size_t n = 0;
+    const unsigned char *s = (const unsigned char *)src;
+    while (*s && n < max_u16) {
+        uint32_t cp = 0;
+        if (s[0] < 0x80) {
+            cp = s[0]; s += 1;
+        } else if ((s[0] & 0xE0) == 0xC0 && s[1]) {
+            cp = ((s[0] & 0x1F) << 6) | (s[1] & 0x3F); s += 2;
+        } else if ((s[0] & 0xF0) == 0xE0 && s[1] && s[2]) {
+            cp = ((s[0] & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F); s += 3;
+        } else if ((s[0] & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
+            cp = ((s[0] & 0x07) << 18) | ((s[1] & 0x3F) << 12) | ((s[2] & 0x3F) << 6) | (s[3] & 0x3F); s += 4;
+            if (cp >= 0x10000 && n + 1 < max_u16) {
+                cp -= 0x10000;
+                uint16_t hi = (uint16_t)(0xD800 + (cp >> 10));
+                uint16_t lo = (uint16_t)(0xDC00 + (cp & 0x3FF));
+                memcpy(dst + n * 2, &hi, 2); n++;
+                memcpy(dst + n * 2, &lo, 2); n++;
+                continue;
+            }
+        } else {
+            s += 1;
+            continue;
+        }
+        uint16_t ch = (uint16_t)cp;
+        memcpy(dst + n * 2, &ch, 2);
+        n++;
+    }
+    return n;
+}
+
+static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap) {
+    const char *vd = getenv("SDL_VIDEODRIVER");
+    if (vd && strcmp(vd, "dummy") == 0) return false;
+    if (!getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY")) return false;
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return false;
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pipefd[0]);
+        dup2(pipefd[1], STDOUT_FILENO);
+        close(pipefd[1]);
+        char entry_arg[1024];
+        snprintf(entry_arg, sizeof entry_arg, "--entry-text=%s", initial ? initial : "");
+        char *const zargv[] = {
+            (char *)"zenity",
+            (char *)"--entry",
+            (char *)"--title=Crystal Engine",
+            (char *)"--text=Enter text:",
+            entry_arg,
+            NULL
+        };
+        execvp("zenity", zargv);
+        char *const kargv[] = {
+            (char *)"kdialog",
+            (char *)"--title", (char *)"Crystal Engine",
+            (char *)"--inputbox", (char *)"Enter text:",
+            (char *)(initial ? initial : ""),
+            NULL
+        };
+        execvp("kdialog", kargv);
+        _exit(127);
+    }
+    close(pipefd[1]);
+
+    size_t got = 0;
+    ssize_t r;
+    while (got + 1 < out_cap && (r = read(pipefd[0], out + got, out_cap - 1 - got)) > 0) {
+        got += (size_t)r;
+    }
+    close(pipefd[0]);
+    out[got] = '\0';
+
+    int st = 0;
+    waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return false;
+
+    while (got > 0 && (out[got - 1] == '\n' || out[got - 1] == '\r')) out[--got] = '\0';
+    return true;
+}
+
 HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", hle_swkbd_show) {
     uint64_t out = c->x[0];
+    char init_utf8[1024] = {0};
+    char res_utf8[1024] = {0};
+    u16_to_utf8(g_swkbd_init_u16, g_swkbd_init_len, init_utf8, sizeof init_utf8);
+
+    const char *chosen = NULL;
+    const char *env = getenv("CRYSTAL_KBD");
+    if (env && env[0]) {
+        chosen = env;
+    } else if (swkbd_prompt_desktop(init_utf8, res_utf8, sizeof res_utf8) && res_utf8[0]) {
+        chosen = res_utf8;
+    } else if (init_utf8[0]) {
+        chosen = init_utf8;
+    } else {
+        chosen = "";
+    }
+
     if (out) {
         uint8_t *buf = (uint8_t *)(uintptr_t)LD64(out);
         uint64_t cap = LD64(out + 8);
         if (buf && cap >= 2) {
             memset(buf, 0, (size_t)cap);
             size_t max_u16 = (size_t)(cap / 2) - 1;
-            const char *env = getenv("CRYSTAL_KBD");
-            if (env && env[0]) {
-                size_t n = 0;
-                for (; env[n] && n < max_u16; n++) {
-                    uint16_t ch = (uint8_t)env[n];
-                    memcpy(buf + n * 2, &ch, 2);
-                }
+            if (chosen[0]) {
+                utf8_to_u16le(chosen, buf, max_u16);
             } else if (g_swkbd_init_len > 0) {
                 size_t n = g_swkbd_init_len < max_u16 ? g_swkbd_init_len : max_u16;
                 memcpy(buf, g_swkbd_init_u16, n * 2);
-            } else {
-                static const char kFallback[] = "Terra";
-                size_t n = 0;
-                for (; kFallback[n] && n < max_u16; n++) {
-                    uint16_t ch = (uint8_t)kFallback[n];
-                    memcpy(buf + n * 2, &ch, 2);
-                }
             }
         }
     }
-    LOG("[swkbd] ShowKeyboard -> returned initial text (%zu chars)\n", g_swkbd_init_len);
+    LOG("[swkbd] ShowKeyboard -> \"%s\"\n", chosen);
+    g_swkbd_init_len = 0;
+    g_swkbd_init_u16[0] = 0;
     c->x[0] = 0; /* RES_OK */
 }
 

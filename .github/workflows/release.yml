@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version label for the AppImage (e.g. v0.1.1)"
+        description: "Version label for the AppImage (e.g. v0.1.0)"
         required: false
         default: "dev"
 
@@ -52,14 +52,14 @@ jobs:
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install unicorn capstone
 
-      - name: Build host runtime (echo_recomp)
+      - name: Build host runtime (crystal_engine)
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang-19 \
             -DCMAKE_CXX_COMPILER=clang++-19
-          cmake --build build --target echo_recomp -j"$(nproc)"
-          ls -lh build/echo_recomp
+          cmake --build build --target crystal_engine -j"$(nproc)"
+          ls -lh build/crystal_engine
 
       - name: Package AppImage
         run: |
@@ -77,7 +77,7 @@ jobs:
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EchoRecomp-x86_64-AppImage
+          name: CrystalEngine-x86_64-AppImage
           path: build/dist/*.AppImage
 
       - name: Attach AppImage to GitHub Release

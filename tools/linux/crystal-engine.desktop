@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Crystal Engine
+Comment=Unified static recompilation engine for Unity IL2CPP Switch games
+Exec=crystal_engine --launcher
+Icon=crystal-engine
+Categories=Game;
+Terminal=false

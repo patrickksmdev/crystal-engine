@@ -1,8 +1,8 @@
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-export ECHO_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+export CRYSTAL_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if [ -z "${SDL_VIDEODRIVER:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     export SDL_VIDEODRIVER=wayland
 fi
-exec "$HERE/usr/bin/echo_recomp" "$@"
+exec "$HERE/usr/bin/crystal_engine" "$@"

@@ -1139,7 +1139,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         bool busy = bstate.running.load(std::memory_order_acquire);
 
         if (selected >= 0 && selected < (int)games.size()) {
-            const GameEntry& g = games[selected];
+            GameEntry g = games[selected];
             ImGui::SetWindowFontScale(1.35f);
             ImGui::TextColored(ImVec4(0.98f, 0.96f, 0.90f, 1.0f), "%s", g.profile->name);
             ImGui::SetWindowFontScale(1.0f);

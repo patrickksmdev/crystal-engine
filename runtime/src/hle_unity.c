@@ -322,6 +322,11 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
         close(pipefd[1]);
+        const char *orig_ld = getenv("CRYSTAL_ORIG_LD_LIBRARY_PATH");
+        if (orig_ld) {
+            if (orig_ld[0]) setenv("LD_LIBRARY_PATH", orig_ld, 1);
+            else unsetenv("LD_LIBRARY_PATH");
+        }
         char entry_arg[1024];
         snprintf(entry_arg, sizeof entry_arg, "--entry-text=%s", initial ? initial : "");
         char *const zargv[] = {

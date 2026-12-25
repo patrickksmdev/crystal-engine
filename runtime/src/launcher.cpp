@@ -47,23 +47,53 @@ std::string crystal_data_dir() {
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
-std::string data_dir_config_path() {
+std::string config_file_path(const char* name) {
     const char* xdg_cfg = getenv("XDG_CONFIG_HOME");
     const char* home = getenv("HOME");
     if (xdg_cfg && xdg_cfg[0]) {
         mkdir(xdg_cfg, 0755);
         std::string dir = std::string(xdg_cfg) + "/crystal-engine";
         mkdir(dir.c_str(), 0755);
-        return dir + "/data_dir.txt";
+        return dir + "/" + name;
     }
     if (home && home[0]) {
         std::string cfg = std::string(home) + "/.config";
         mkdir(cfg.c_str(), 0755);
         std::string dir = cfg + "/crystal-engine";
         mkdir(dir.c_str(), 0755);
-        return dir + "/data_dir.txt";
+        return dir + "/" + name;
     }
     return "";
+}
+
+std::string load_config_line(const char* name) {
+    std::string cfg = config_file_path(name);
+    if (cfg.empty()) return "";
+    FILE* f = fopen(cfg.c_str(), "rb");
+    if (!f) return "";
+    char buf[1024];
+    std::string out;
+    if (fgets(buf, sizeof(buf), f)) {
+        size_t len = strlen(buf);
+        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' ||
+                           buf[len - 1] == ' ' || buf[len - 1] == '\t')) {
+            buf[--len] = '\0';
+        }
+        out = buf;
+    }
+    fclose(f);
+    return out;
+}
+
+void save_config_line(const char* name, const std::string& val) {
+    if (val.empty()) return;
+    std::string cfg = config_file_path(name);
+    if (cfg.empty()) return;
+    FILE* f = fopen(cfg.c_str(), "wb");
+    if (f) {
+        fprintf(f, "%s\n", val.c_str());
+        fclose(f);
+    }
 }
 
 void save_custom_data_dir(const std::string& path) {
@@ -71,12 +101,19 @@ void save_custom_data_dir(const std::string& path) {
     mkdir(path.c_str(), 0755);
     setenv("CRYSTAL_DATA", path.c_str(), 1);
     setenv("NIER_DATA", path.c_str(), 1);
-    std::string cfg = data_dir_config_path();
-    if (cfg.empty()) return;
-    FILE* f = fopen(cfg.c_str(), "wb");
-    if (f) {
-        fprintf(f, "%s\n", path.c_str());
-        fclose(f);
+    save_config_line("data_dir.txt", path);
+}
+
+void save_custom_games_dir(const std::string& path) {
+    if (path.empty()) return;
+    save_config_line("games_dir.txt", path);
+}
+
+void restore_host_env() {
+    const char* orig = getenv("CRYSTAL_ORIG_LD_LIBRARY_PATH");
+    if (orig) {
+        if (orig[0]) setenv("LD_LIBRARY_PATH", orig, 1);
+        else unsetenv("LD_LIBRARY_PATH");
     }
 }
 
@@ -88,8 +125,10 @@ std::string pick_folder_dialog(const char* title, const std::string& initial) {
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
         close(pipefd[1]);
+        restore_host_env();
         std::string title_arg = std::string("--title=") + title;
-        std::string init_arg = std::string("--filename=") + initial + "/";
+        std::string init_arg = std::string("--filename=") + initial;
+        if (!initial.empty() && initial.back() != '/') init_arg.push_back('/');
         char* const zargv[] = {
             (char*)"zenity",
             (char*)"--file-selection",
@@ -128,6 +167,7 @@ void open_folder(const std::string& path) {
     mkdir(path.c_str(), 0755);
     pid_t pid = fork();
     if (pid == 0) {
+        restore_host_env();
         char* const argv[] = {(char*)"xdg-open", (char*)path.c_str(), nullptr};
         execvp("xdg-open", argv);
         _exit(127);
@@ -144,14 +184,20 @@ std::string get_exe_dir() {
 
 struct RepoPaths {
     std::string repo_root;
+    std::string work_root;
     std::string games_root;
     std::string python_bin;
+    bool is_appimage = false;
 };
 
 RepoPaths detect_paths(const char* initial_game_dir) {
     RepoPaths out{};
     std::string exe = get_exe_dir();
-    if (file_ok(exe + "/../tools/gen.py")) {
+    const char* appdir = getenv("APPDIR");
+    if (file_ok(exe + "/../share/crystal-engine/tools/gen.py")) {
+        out.repo_root = exe + "/../share/crystal-engine";
+        out.is_appimage = true;
+    } else if (file_ok(exe + "/../tools/gen.py")) {
         out.repo_root = exe + "/..";
     } else if (file_ok(exe + "/tools/gen.py")) {
         out.repo_root = exe;
@@ -162,12 +208,22 @@ RepoPaths detect_paths(const char* initial_game_dir) {
     } else {
         out.repo_root = exe + "/..";
     }
+    if (appdir && appdir[0]) out.is_appimage = true;
 
-    // Prefer CRYSTAL_GAMES_DIR, then parent of initial_game_dir, then <repo>/../games
+    // AppImage mount (/tmp/.mount_*) is read-only; keep generated files & .so in CRYSTAL_DATA.
+    out.work_root = out.is_appimage ? crystal_data_dir() : out.repo_root;
+
+    // Prefer CRYSTAL_GAMES_DIR, then saved games_dir.txt, then parent of initial_game_dir.
     const char* env_gd = getenv("CRYSTAL_GAMES_DIR");
     if (env_gd && env_gd[0] && dir_ok(env_gd)) {
         out.games_root = env_gd;
-    } else if (initial_game_dir && initial_game_dir[0]) {
+    } else {
+        std::string saved_gd = load_config_line("games_dir.txt");
+        if (!saved_gd.empty() && dir_ok(saved_gd)) {
+            out.games_root = saved_gd;
+        }
+    }
+    if (out.games_root.empty() && initial_game_dir && initial_game_dir[0]) {
         std::string g(initial_game_dir);
         while (g.size() > 1 && g.back() == '/') g.pop_back();
         size_t sl = g.find_last_of('/');
@@ -179,12 +235,33 @@ RepoPaths detect_paths(const char* initial_game_dir) {
         }
     }
     if (out.games_root.empty()) {
-        if (dir_ok(out.repo_root + "/../games")) {
-            out.games_root = out.repo_root + "/../games";
-        } else if (dir_ok(out.repo_root + "/games")) {
-            out.games_root = out.repo_root + "/games";
+        if (!out.is_appimage) {
+            if (dir_ok(out.repo_root + "/../games")) {
+                out.games_root = out.repo_root + "/../games";
+            } else if (dir_ok(out.repo_root + "/games")) {
+                out.games_root = out.repo_root + "/games";
+            } else {
+                out.games_root = out.repo_root + "/../games";
+            }
         } else {
-            out.games_root = out.repo_root + "/../games";
+            const char* appimage = getenv("APPIMAGE");
+            if (appimage && appimage[0]) {
+                std::string ai(appimage);
+                size_t sl = ai.find_last_of('/');
+                if (sl != std::string::npos) {
+                    std::string ai_dir = ai.substr(0, sl);
+                    if (dir_ok(ai_dir + "/games")) out.games_root = ai_dir + "/games";
+                }
+            }
+            if (out.games_root.empty()) {
+                const char* home = getenv("HOME");
+                if (home && home[0]) {
+                    std::string hg = std::string(home) + "/Games";
+                    out.games_root = dir_ok(hg) ? hg : std::string(home);
+                } else {
+                    out.games_root = ".";
+                }
+            }
         }
     }
 
@@ -236,7 +313,7 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         GameEntry e{};
         e.profile = &profs[i];
         e.dump_dir = paths.games_root + "/" + profs[i].id;
-        e.gen_dir = paths.repo_root + "/games/" + profs[i].id + "/generated";
+        e.gen_dir = paths.work_root + "/games/" + profs[i].id + "/generated";
 
         std::string nso = e.dump_dir + "/exefs/main";
         if (file_ok(nso)) {
@@ -251,8 +328,8 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         }
 
         // Check per-game library locations
-        std::string cand1 = paths.repo_root + "/games/" + profs[i].id + "/libcrystal_game.so";
-        std::string cand2 = paths.repo_root + "/games/" + profs[i].id + "/build/libcrystal_game.so";
+        std::string cand1 = paths.work_root + "/games/" + profs[i].id + "/libcrystal_game.so";
+        std::string cand2 = paths.work_root + "/games/" + profs[i].id + "/build/libcrystal_game.so";
         std::string cand3 = e.dump_dir + "/libcrystal_game.so";
         std::string cand4 = exe + "/libcrystal_game.so";
         std::string cand5 = exe + "/libecho_game.so";
@@ -372,7 +449,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
         FILE* logf = fopen(log_path.c_str(), "wb");
 
         std::string gen_dir = entry.gen_dir;
-        std::string game_out_dir = paths.repo_root + "/games/" + entry.profile->id;
+        std::string game_out_dir = paths.work_root + "/games/" + entry.profile->id;
         std::string out_so = game_out_dir + "/libcrystal_game.so";
         std::string obj_dir = game_out_dir + "/obj";
         std::string py = paths.python_bin;
@@ -994,12 +1071,14 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 if (!picked.empty()) {
                     snprintf(games_root_buf, sizeof(games_root_buf), "%s", picked.c_str());
                     paths.games_root = picked;
+                    save_custom_games_dir(picked);
                     games = scan_games(paths);
                 }
             }
             ImGui::SameLine();
             if (ImGui::Button("Refresh", ImVec2(105.0f, 0))) {
                 paths.games_root = games_root_buf;
+                if (dir_ok(paths.games_root)) save_custom_games_dir(paths.games_root);
                 games = scan_games(paths);
             }
 
@@ -1014,12 +1093,20 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 if (!picked.empty()) {
                     snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", picked.c_str());
                     save_custom_data_dir(data_dir_buf);
+                    if (paths.is_appimage) {
+                        paths.work_root = data_dir_buf;
+                        games = scan_games(paths);
+                    }
                     saved_toast_until = SDL_GetTicks64() + 2500;
                 }
             }
             ImGui::SameLine();
             if (ImGui::Button("Save", ImVec2(105.0f, 0))) {
                 save_custom_data_dir(data_dir_buf);
+                if (paths.is_appimage) {
+                    paths.work_root = data_dir_buf;
+                    games = scan_games(paths);
+                }
                 saved_toast_until = SDL_GetTicks64() + 2500;
             }
             if (SDL_GetTicks64() < saved_toast_until) {

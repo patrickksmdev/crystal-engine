@@ -728,10 +728,98 @@ bool echo_gamelib_needs_update(const char* game_dir, char* out_reason, size_t ou
 
 int echo_prepare_headless(const char* game_dir) {
     if (!game_dir || !dir_ok(game_dir)) {
-        fprintf(stderr, "wrong-input game folder not found: %s\n", game_dir ? game_dir : "(null)");
+        printf("wrong-input game folder not found: %s\n", game_dir ? game_dir : "(null)");
+        fflush(stdout);
         return 1;
     }
-    return gamelib_present(game_dir) ? 0 : 1;
+    std::string gd(game_dir);
+    std::string nso_main = gd + "/exefs/main";
+    std::string nso_sub = gd + "/exefs/subsdk0";
+    if (!file_ok(nso_main)) {
+        printf("wrong-input game missing exefs/main in %s\n", game_dir);
+        fflush(stdout);
+        return 1;
+    }
+    if (!file_ok(nso_sub)) {
+        printf("wrong-input game missing exefs/subsdk0 in %s\n", game_dir);
+        fflush(stdout);
+        return 1;
+    }
+
+    std::string data = crystal_data_dir();
+    mkdir(data.c_str(), 0755);
+    std::string out_so = data + "/" + ECHO_GAMELIB_NAME;
+    if (file_ok(out_so) || gamelib_present(game_dir)) {
+        printf("progress 1.0 Ready\n");
+        fflush(stdout);
+        return 0;
+    }
+
+    RepoPaths paths = detect_paths(game_dir);
+    std::string bid = read_nso_build_id(nso_main);
+    const GameProfile* prof = game_profile_select_by_build_id(bid.c_str());
+    std::string game_id = (prof && prof->id) ? std::string(prof->id) : std::string("game");
+
+    std::string work_dir = data + "/build_" + game_id;
+    std::string gen_dir = work_dir + "/generated";
+    std::string obj_dir = work_dir + "/obj";
+    std::string py = paths.python_bin;
+    std::string inc_dir = paths.repo_root + "/runtime/src";
+    std::string entry_c = paths.repo_root + "/tools/gamelib_entry.c";
+
+    auto run_step = [&](float prog, const char* label, const std::string& cmd) -> bool {
+        printf("progress %.2f %s\n", prog, label);
+        fflush(stdout);
+        int rc = system(cmd.c_str());
+        if (rc != 0) {
+            fprintf(stderr, "[prepare] step failed (rc=%d): %s\n", rc, label);
+            return false;
+        }
+        return true;
+    };
+
+    std::string mk = "mkdir -p '" + gen_dir + "' '" + obj_dir + "'";
+    if (system(mk.c_str()) != 0) return 1;
+
+    if (!run_step(0.05f, "Lifting subsdk0",
+                  "'" + py + "' '" + paths.repo_root + "/tools/gen.py' subsdk0 '" +
+                      nso_sub + "' 0x7100000000 '" + gen_dir + "'"))
+        return 1;
+
+    if (!run_step(0.20f, "Lifting main",
+                  "'" + py + "' '" + paths.repo_root + "/tools/gen.py' main '" +
+                      nso_main + "' 0x7101000000 '" + gen_dir + "'"))
+        return 1;
+
+    if (!run_step(0.45f, "Resolving jump tables (2 passes)",
+                  "'" + py + "' '" + paths.repo_root + "/tools/fix_jumptables.py' --nso '" +
+                      nso_main + "' --gen-dir '" + gen_dir + "' && '" +
+                      py + "' '" + paths.repo_root + "/tools/fix_jumptables.py' --nso '" +
+                      nso_main + "' --gen-dir '" + gen_dir + "'"))
+        return 1;
+
+    if (!run_step(0.60f, "Instrumenting C++ exceptions (EH)",
+                  "'" + py + "' '" + paths.repo_root + "/tools/eh_instrument.py' --nso '" +
+                      nso_main + "' --gen-dir '" + gen_dir + "' --base 0x7101000000"))
+        return 1;
+
+    std::string compile_cmd =
+        "CC=$(command -v clang || command -v gcc || true); "
+        "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
+        "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
+        "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
+        "xargs -0 -P $(nproc) -n 1 sh -c '"
+        "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+        "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+        "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+        "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
+        "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+        "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+    if (!run_step(0.70f, "Compiling libcrystal_game.so", compile_cmd)) return 1;
+
+    printf("progress 1.0 Ready\n");
+    fflush(stdout);
+    return 0;
 }
 
 bool echo_run_launcher(const char* initial_game_dir, const char* reason,

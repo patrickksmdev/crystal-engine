@@ -340,8 +340,10 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
 
         if (do_jt) {
             std::string c3 = "'" + py + "' '" + paths.repo_root + "/tools/fix_jumptables.py' --nso '" +
+                             nso_main + "' --gen-dir '" + gen_dir + "' && '" +
+                             py + "' '" + paths.repo_root + "/tools/fix_jumptables.py' --nso '" +
                              nso_main + "' --gen-dir '" + gen_dir + "'";
-            if (!run_step("Resolving jump tables", c3)) return;
+            if (!run_step("Resolving jump tables (2 passes)", c3)) return;
         }
 
         if (do_eh) {

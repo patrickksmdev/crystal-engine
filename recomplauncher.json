@@ -1,13 +1,13 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Final Fantasy Resonance (EchoRecomp)",
-  "repo": "patrickksmdev/EchoRecomp",
+  "name": "Final Fantasy I-VI Pixel Remaster (Crystal Engine)",
+  "repo": "patrickksmdev/crystal-engine",
   "inputs": [
     {
       "id": "game",
       "role": "game",
-      "label": "Final Fantasy Resonance v1.0.1 (extracted exefs and romfs folder)",
+      "label": "Final Fantasy Pixel Remaster (extracted exefs and romfs folder)",
       "formats": [
         {
           "type": "folder"
@@ -20,21 +20,21 @@
   ],
   "start": {
     "program": [
-      "EchoRecomp-v0.4.0-x86_64.AppImage",
-      "echo_recomp"
+      "CrystalEngine-x86_64.AppImage",
+      "crystal_engine"
     ],
     "args": [
       "--game",
       "{input:game}"
     ],
     "env": {
-      "NIER_DATA": "{data}"
+      "CRYSTAL_DATA": "{data}"
     }
   },
   "prepare": {
     "program": [
-      "EchoRecomp-v0.4.0-x86_64.AppImage",
-      "echo_recomp"
+      "CrystalEngine-x86_64.AppImage",
+      "crystal_engine"
     ],
     "args": [
       "--prepare",
@@ -42,11 +42,11 @@
       "{input:game}"
     ],
     "env": {
-      "NIER_DATA": "{data}"
+      "CRYSTAL_DATA": "{data}"
     },
-    "label": "Build game library (libecho_game.so)",
+    "label": "Build game library (libcrystal_game.so)",
     "done": [
-      "{data}/libecho_game.so"
+      "{data}/libcrystal_game.so"
     ]
   },
   "saves": [
@@ -72,7 +72,7 @@
       "format": "ini",
       "file": [
         {
-          "path": "{data}/echo_settings.ini"
+          "path": "{data}/crystal_settings.ini"
         }
       ]
     }
@@ -93,7 +93,7 @@
       "id": "resolution",
       "label": "Window Resolution",
       "group": "Video",
-      "help": "Output window size (upscaled with FSR 1).",
+      "help": "Output window size.",
       "when": { "fullscreen": "0" },
       "choices": [
         { "label": "1280 x 720 (HD)", "set": { "window_width": "1280", "window_height": "720" } },

@@ -2,6 +2,9 @@
 HERE=$(dirname "$(readlink -f "$0")")
 export CRYSTAL_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ -d "$HERE/usr/share/crystal-engine/pylibs" ]; then
+    export PYTHONPATH="$HERE/usr/share/crystal-engine/pylibs${PYTHONPATH:+:$PYTHONPATH}"
+fi
 if [ -z "${SDL_VIDEODRIVER:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     export SDL_VIDEODRIVER=wayland
 fi

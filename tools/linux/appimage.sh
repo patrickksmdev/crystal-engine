@@ -50,11 +50,11 @@ cp -a "$ROOT"/runtime/src/*.h "$APPDIR/usr/share/crystal-engine/runtime/src/"
 cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/crystal-engine/CMakeLists.txt"
 
 # Bundle pure-Python packages with ctypes native libs (unicorn, capstone) from .venv
-SITE_PKGS="$(ls -d "$ROOT"/.venv/lib/python*/site-packages 2>/dev/null | head -n 1 || true)"
+SITE_PKGS="$(ls -d "$ROOT"/.venv/lib/python*/site-packages "$ROOT"/../.venv/lib/python*/site-packages 2>/dev/null | head -n 1 || true)"
 if [ -n "$SITE_PKGS" ]; then
     echo "==> Bundling Python packages (unicorn, capstone)"
     mkdir -p "$APPDIR/usr/share/crystal-engine/pylibs"
-    for pkg in unicorn capstone; do
+    for pkg in unicorn capstone capstone.libs; do
         if [ -d "$SITE_PKGS/$pkg" ]; then
             cp -a "$SITE_PKGS/$pkg" "$APPDIR/usr/share/crystal-engine/pylibs/"
         fi

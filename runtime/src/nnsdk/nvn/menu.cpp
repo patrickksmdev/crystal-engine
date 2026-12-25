@@ -18,6 +18,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
+#include "game_profile.h"
 #include "nnsdk/nvn/commands.h"
 #include "nnsdk/nvn/flags.h"
 #include "nnsdk/nvn/nvn.h"
@@ -46,28 +47,8 @@ std::atomic<int> g_op_mode{1};  // 1 = Docked, 0 = Handheld
 std::atomic<bool> g_fullscreen{true};
 std::atomic<int> g_win_width{1280};
 std::atomic<int> g_win_height{720};
-std::atomic<int> g_render_scale{0};  // 0 = Auto (Switch dynamic), 50..250 = forced ScreenPercentage %
+std::atomic<int> g_render_scale{0};  // reserved
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
-std::atomic<int> g_encounter_rate{100};  // 0..300% (step 25%), 100 = default Switch encounter rate
-std::atomic<bool> g_cursor_memory{false};  // bypass FindListFirstIndex gate to remember battle commands
-std::atomic<int> g_exp_rate{100};  // 0..300% (step 25%), 100 = default EXP rate
-std::atomic<int> g_gil_rate{100};  // 0..300% (step 25%), 100 = default Gil rate
-std::atomic<int> g_vision_xp_rate{100};  // 0..300% (step 25%), 100 = default Vision MR Point rate
-
-struct RenderScalePreset {
-    const char* label;
-    int percent;
-};
-constexpr RenderScalePreset kRenderScalePresets[] = {
-    {"Auto (Switch Dynamic)", 0},
-    {"75%", 75},
-    {"100% (Native 1080p / 720p)", 100},
-    {"125%", 125},
-    {"133% (1440p target)", 133},
-    {"150%", 150},
-    {"200% (4K target)", 200},
-};
-constexpr int kNumRenderScalePresets = static_cast<int>(sizeof(kRenderScalePresets) / sizeof(kRenderScalePresets[0]));
 
 struct ResolutionPreset {
     const char* label;
@@ -101,12 +82,13 @@ struct ImageTarget {
 std::unordered_map<uint64_t, ImageTarget> g_targets;
 
 std::string data_dir() {
-    const char* d = getenv("NIER_DATA");
+    const char* d = getenv("CRYSTAL_DATA");
+    if (!d || !d[0]) d = getenv("NIER_DATA");
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
 std::string ini_path() {
-    return data_dir() + "/echo_settings.ini";
+    return data_dir() + "/crystal_settings.ini";
 }
 
 bool flag_exists(const char* name) {
@@ -159,20 +141,6 @@ void load_settings_once() {
             } else if (key == "fsr_sharpness") {
                 float sh = strtof(val, nullptr);
                 g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
-            } else if (key == "encounter_rate") {
-                int r = atoi(val);
-                g_encounter_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
-            } else if (key == "cursor_memory") {
-                g_cursor_memory.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "exp_rate") {
-                int r = atoi(val);
-                g_exp_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
-            } else if (key == "gil_rate") {
-                int r = atoi(val);
-                g_gil_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
-            } else if (key == "vision_xp_rate") {
-                int r = atoi(val);
-                g_vision_xp_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -192,17 +160,11 @@ void save_settings() {
     fprintf(f, "fullscreen=%d\n", g_fullscreen.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
     fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
-    fprintf(f, "render_scale=%d\n", g_render_scale.load(std::memory_order_relaxed));
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
-    fprintf(f, "encounter_rate=%d\n", g_encounter_rate.load(std::memory_order_relaxed));
-    fprintf(f, "cursor_memory=%d\n", g_cursor_memory.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "exp_rate=%d\n", g_exp_rate.load(std::memory_order_relaxed));
-    fprintf(f, "gil_rate=%d\n", g_gil_rate.load(std::memory_order_relaxed));
-    fprintf(f, "vision_xp_rate=%d\n", g_vision_xp_rate.load(std::memory_order_relaxed));
     fclose(f);
 }
 
-int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Gameplay, 3=Fixes, 4=Mods
+int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Mods
 
 void apply_style(float scale) {
     ImGuiStyle& s = ImGui::GetStyle();
@@ -467,7 +429,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
     bool open = g_open.load(std::memory_order_relaxed);
-    if (!ImGui::Begin("##echo_recomp_overlay", &open,
+    if (!ImGui::Begin("##crystal_recomp_overlay", &open,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove)) {
         ImGui::End();
@@ -475,24 +437,24 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         return;
     }
 
-    const float sidebar_w = 185.0f * scale;
+    const float sidebar_w = 195.0f * scale;
     const float footer_h = 48.0f * scale;
     const float body_h = h - footer_h;
 
-    // Left navigation rail (LASRecomp style)
+    // Left navigation rail
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.06f, 0.09f, 0.96f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
     ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), false);
-    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "ECHO-RECOMP");
-    ImGui::TextDisabled("Settings");
+    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-RECOMP");
+    ImGui::TextDisabled("%s", (g_game_profile && g_game_profile->name) ? g_game_profile->name : "Pixel Remaster");
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    const char* tabs[] = {"Video", "Audio", "Gameplay", "Fixes", "Mods"};
+    const char* tabs[] = {"Video", "Audio", "Mods"};
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 3; ++i) {
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
             g_active_tab = i;
         }
@@ -575,13 +537,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         if (ImGui::Checkbox("Unlock 60 FPS", &unlock_60fps)) {
             set_flag_file("60fps", unlock_60fps);
         }
-        draw_desc("Forces NVN present interval 1 to run at 60 FPS instead of the Switch 30 FPS cap. [LIVE]");
-
-        bool fsr_always = flag_exists("fsr_siempre");
-        if (ImGui::Checkbox("Force Full FSR 1 (EASU + RCAS)", &fsr_always)) {
-            set_flag_file("fsr_siempre", fsr_always);
-        }
-        draw_desc("Disables automatic mobile-style FSR downgrade so full upscaling stays active on desktop GPUs. [LIVE]");
+        draw_desc("Forces NVN present interval 1 to run at 60 FPS instead of the Switch cap. [LIVE]");
 
         float sharp_pct = (1.0f - std::clamp(g_fsr_sharpness.load(std::memory_order_relaxed), 0.0f, 1.0f)) * 100.0f;
         if (ImGui::SliderFloat("FSR Sharpness", &sharp_pct, 0.0f, 100.0f, "%.0f%%")) {
@@ -589,28 +545,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             g_fsr_sharpness.store(stops, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Adjusts AMD RCAS sharpening intensity (default 75%). Higher values look crisper but may add halos. [LIVE]");
-
-        int cur_scale = g_render_scale.load(std::memory_order_relaxed);
-        int scale_idx = 0;
-        for (int i = 0; i < kNumRenderScalePresets; ++i) {
-            if (kRenderScalePresets[i].percent == cur_scale) {
-                scale_idx = i;
-                break;
-            }
-        }
-        if (ImGui::BeginCombo("Internal Resolution", kRenderScalePresets[scale_idx].label)) {
-            for (int i = 0; i < kNumRenderScalePresets; ++i) {
-                bool selected = (i == scale_idx);
-                if (ImGui::Selectable(kRenderScalePresets[i].label, selected)) {
-                    g_render_scale.store(kRenderScalePresets[i].percent, std::memory_order_release);
-                    save_settings();
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-        draw_desc("Overrides UE5 ScreenPercentage (133% = 2300x1296 supersampling, 200% = 3456x1944). [RESTART]");
+        draw_desc("Adjusts AMD RCAS sharpening intensity (default 75%). [LIVE]");
 
         int op_mode = g_op_mode.load(std::memory_order_relaxed);
         const char* modes[] = {"Handheld (720p profile)", "Docked (1080p profile)"};
@@ -643,87 +578,6 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
-        ImGui::BeginChild("##card_gameplay", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("QUALITY OF LIFE", "LIVE");
-
-        int rate = g_encounter_rate.load(std::memory_order_relaxed);
-        int step = std::clamp((rate + 12) / 25, 0, 12);
-        char rate_fmt[32];
-        if (step == 0) {
-            snprintf(rate_fmt, sizeof(rate_fmt), "0%% (Off)");
-        } else {
-            snprintf(rate_fmt, sizeof(rate_fmt), "%d%%", step * 25);
-        }
-        if (ImGui::SliderInt("Random Encounter Rate", &step, 0, 12, rate_fmt)) {
-            g_encounter_rate.store(step * 25, std::memory_order_release);
-            save_settings();
-        }
-        draw_desc("Scales random field encounter accumulation from 0% (disabled) to 300% in 25% steps. Story and boss battles are unaffected.");
-
-        ImGui::Spacing();
-
-        bool cursor_mem = g_cursor_memory.load(std::memory_order_relaxed);
-        if (ImGui::Checkbox("Battle Cursor Memory (Experimental)", &cursor_mem)) {
-            g_cursor_memory.store(cursor_mem, std::memory_order_release);
-            save_settings();
-        }
-        draw_desc("Unlocks the game's built-in ListIndexMap lookup so battle command menus remember your previously selected skill/command.");
-
-        ImGui::Spacing();
-
-        int exp_rate = g_exp_rate.load(std::memory_order_relaxed);
-        int exp_step = std::clamp((exp_rate + 12) / 25, 0, 12);
-        char exp_fmt[32];
-        snprintf(exp_fmt, sizeof(exp_fmt), exp_step == 0 ? "0%% (Off)" : "%d%%", exp_step * 25);
-        if (ImGui::SliderInt("EXP Rate", &exp_step, 0, 12, exp_fmt)) {
-            g_exp_rate.store(exp_step * 25, std::memory_order_release);
-            save_settings();
-        }
-        draw_desc("Multiplies battle EXP gained on top of the current difficulty setting (0% to 300% in 25% steps).");
-
-        int gil_rate = g_gil_rate.load(std::memory_order_relaxed);
-        int gil_step = std::clamp((gil_rate + 12) / 25, 0, 12);
-        char gil_fmt[32];
-        snprintf(gil_fmt, sizeof(gil_fmt), gil_step == 0 ? "0%% (Off)" : "%d%%", gil_step * 25);
-        if (ImGui::SliderInt("Gil Rate", &gil_step, 0, 12, gil_fmt)) {
-            g_gil_rate.store(gil_step * 25, std::memory_order_release);
-            save_settings();
-        }
-        draw_desc("Multiplies battle Gil gained on top of the current difficulty setting (0% to 300% in 25% steps).");
-
-        int vxp_rate = g_vision_xp_rate.load(std::memory_order_relaxed);
-        int vxp_step = std::clamp((vxp_rate + 12) / 25, 0, 12);
-        char vxp_fmt[32];
-        snprintf(vxp_fmt, sizeof(vxp_fmt), vxp_step == 0 ? "0%% (Off)" : "%d%%", vxp_step * 25);
-        if (ImGui::SliderInt("Vision XP Rate", &vxp_step, 0, 12, vxp_fmt)) {
-            g_vision_xp_rate.store(vxp_step * 25, std::memory_order_release);
-            save_settings();
-        }
-        draw_desc("Multiplies Vision Synchro / MR Point EXP gained on top of the current difficulty setting (0% to 300% in 25% steps).");
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
-    } else if (g_active_tab == 3) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
-        ImGui::BeginChild("##card_fixes", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("GRAPHICS COMPATIBILITY FIXES", "RESTART");
-
-        bool fragdepth_fix = !flag_exists("sin_bias_fragdepth");
-        if (ImGui::Checkbox("FragDepth Prepass Match Fix", &fragdepth_fix)) {
-            set_flag_file("sin_bias_fragdepth", !fragdepth_fix);
-        }
-        draw_desc("Fixes black horizontal stripes and flickering on characters, guards, and Bahamut by simplifying (pdo*w)*(1/w)->pdo in DepthReplacing shaders so EQUAL depth matches bit-exactly.");
-
-        bool fire_lod_fix = !flag_exists("sin_fix_fuego_lod");
-        if (ImGui::Checkbox("Fire Explicit LOD 0.0 Fix", &fire_lod_fix)) {
-            set_flag_file("sin_fix_fuego_lod", !fire_lod_fix);
-        }
-        draw_desc("Replaces implicit LOD sampling on fire shaders with explicit LOD 0.0 to eliminate blocky maze-like cracks. Applies on shader compile.");
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
-    } else if (g_active_tab == 4) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
@@ -876,31 +730,6 @@ int echo_menu_render_scale(void) {
 float echo_menu_fsr_sharpness(void) {
     load_settings_once();
     return g_fsr_sharpness.load(std::memory_order_relaxed);
-}
-
-int echo_menu_encounter_rate(void) {
-    load_settings_once();
-    return g_encounter_rate.load(std::memory_order_relaxed);
-}
-
-bool echo_menu_cursor_memory(void) {
-    load_settings_once();
-    return g_cursor_memory.load(std::memory_order_relaxed);
-}
-
-int echo_menu_exp_rate(void) {
-    load_settings_once();
-    return g_exp_rate.load(std::memory_order_relaxed);
-}
-
-int echo_menu_gil_rate(void) {
-    load_settings_once();
-    return g_gil_rate.load(std::memory_order_relaxed);
-}
-
-int echo_menu_vision_xp_rate(void) {
-    load_settings_once();
-    return g_vision_xp_rate.load(std::memory_order_relaxed);
 }
 
 }  // extern "C"

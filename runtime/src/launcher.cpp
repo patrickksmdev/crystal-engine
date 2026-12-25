@@ -453,6 +453,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                 "xargs -0 -P $(nproc) -n 1 sh -c '"
                 "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
                 "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
+                "echo \"[cc] $base\"; "
                 "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                 "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
                 "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "

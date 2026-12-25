@@ -93,16 +93,28 @@ static void get_saves_dir(char *out, size_t n) {
 }
 
 static void scan_mods_locked(void) {
-    const char *env_dir = getenv("ECHO_MODS_DIR");
+    const char *env_dir = getenv("CRYSTAL_MODS_DIR");
+    if (!env_dir || !env_dir[0]) env_dir = getenv("ECHO_MODS_DIR");
     if (env_dir && env_dir[0]) {
         snprintf(g_mods_dir, sizeof g_mods_dir, "%s", env_dir);
     } else {
-        const char *data = getenv("NIER_DATA");
+        const char *data = getenv("CRYSTAL_DATA");
+        if (!data || !data[0]) data = getenv("NIER_DATA");
+        const char *game_id = (g_game_profile && g_game_profile->id && g_game_profile->id[0])
+                                  ? g_game_profile->id
+                                  : NULL;
+        char base[1024];
         if (data && data[0]) {
             mkdir(data, 0755);
-            snprintf(g_mods_dir, sizeof g_mods_dir, "%s/mods", data);
+            snprintf(base, sizeof base, "%s/mods", data);
         } else {
-            snprintf(g_mods_dir, sizeof g_mods_dir, "./mods");
+            snprintf(base, sizeof base, "./mods");
+        }
+        mkdir(base, 0755);
+        if (game_id) {
+            snprintf(g_mods_dir, sizeof g_mods_dir, "%s/%s", base, game_id);
+        } else {
+            snprintf(g_mods_dir, sizeof g_mods_dir, "%s", base);
         }
     }
     mkdir(g_mods_dir, 0755);

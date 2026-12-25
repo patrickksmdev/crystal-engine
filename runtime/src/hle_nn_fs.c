@@ -1,4 +1,5 @@
 #include "hle.h"
+#include "game_profile.h"
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
@@ -70,12 +71,24 @@ static int cmp_mod_entry(const void *a, const void *b) {
 }
 
 static void get_saves_dir(char *out, size_t n) {
-    const char *data = getenv("NIER_DATA");
+    const char *data = getenv("CRYSTAL_DATA");
+    if (!data || !data[0]) data = getenv("NIER_DATA");
+    const char *game_id = (g_game_profile && g_game_profile->id && g_game_profile->id[0])
+                              ? g_game_profile->id
+                              : NULL;
+    char base[1024];
     if (data && data[0]) {
         mkdir(data, 0755);
-        snprintf(out, n, "%s/saves", data);
+        snprintf(base, sizeof base, "%s/saves", data);
     } else {
-        snprintf(out, n, "./saves");
+        snprintf(base, sizeof base, "./saves");
+    }
+    mkdir(base, 0755);
+    if (game_id) {
+        snprintf(out, n, "%s/%s", base, game_id);
+        mkdir(out, 0755);
+    } else {
+        snprintf(out, n, "%s", base);
     }
 }
 

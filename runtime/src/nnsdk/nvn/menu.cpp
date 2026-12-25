@@ -630,7 +630,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PopStyleColor(4);
 
     ImGui::End();
-    if (!open) echo_menu_close();
+    if (!open) crystal_menu_close();
 }
 
 }  // namespace

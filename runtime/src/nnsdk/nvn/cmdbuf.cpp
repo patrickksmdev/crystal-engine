@@ -647,9 +647,8 @@ void nvnCommandBufferSetDepthClamp(void*, nvn::Boolean enable) {
     if (enable) warn_raster_state(logged, "SetDepthClamp");
 }
 // Factor, unidades y límite del desplazamiento de polígonos (los que activa PolygonState::offset_enables).
-void nvnCommandBufferSetPolygonOffsetClamp(void*, float factor, float units, float clamp) {
-    static std::atomic<int> logged{0};
-    if (factor != 0.0f || units != 0.0f || clamp != 0.0f) warn_raster_state(logged, "SetPolygonOffsetClamp");
+void nvnCommandBufferSetPolygonOffsetClamp(void* cmd, float factor, float units, float clamp) {
+    record(cmd, cmd::PolygonOffset{factor, units, clamp});
 }
 // Referencia del alpha test de ColorState: Vulkan no tiene alpha test fijo y el traductor no lo añade a los shaders.
 void nvnCommandBufferSetAlphaRef(void*, float) {}

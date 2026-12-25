@@ -269,7 +269,7 @@ struct VariantIndex<T, std::variant<Ts...>> {
 };
 template <typename T>
 constexpr size_t kCommandIndex = VariantIndex<T, Command>::value;
-static_assert(kCommandIndex<cmd::SetRenderTargets> == 0 && kCommandIndex<cmd::TransformFeedback> == std::variant_size_v<Command> - 1);
+static_assert(kCommandIndex<cmd::SetRenderTargets> == 0 && kCommandIndex<cmd::PolygonOffset> == std::variant_size_v<Command> - 1);
 
 // Mismos targets con las mismas vistas (lo que hay más allá de count no cuenta).
 bool same_targets(const cmd::SetRenderTargets& a, const cmd::SetRenderTargets& b) {
@@ -1087,6 +1087,9 @@ struct QueueState {
     DescriptorPool* sampler_pool = nullptr;
     uint32_t stencil_ref[2] = {}, stencil_mask[2] = {0xFF, 0xFF}, stencil_value_mask[2] = {0xFF, 0xFF};
     float blend_color[4] = {};
+    float polygon_offset_factor = 0.0f;
+    float polygon_offset_units = 0.0f;
+    float polygon_offset_clamp = 0.0f;
     bool render_enabled = true;
     bool rasterizer_discard = false;  // SetRasterizerDiscard: los draws no rasterizan nada
     bool primitive_restart = false;
@@ -1777,6 +1780,9 @@ private:
         VkRect2D scissor;
         float blend[4];
         uint32_t ref[2], write_mask[2], compare_mask[2];
+        float depth_bias_constant;
+        float depth_bias_clamp;
+        float depth_bias_slope;
     };
     DynamicState bound_dynamic_{};  // el puesto en cmd_ (válido si dynamic_valid_)
     VkBuffer bound_vb_buf_[16] = {};  // vertex buffers enlazados en cmd_
@@ -2979,7 +2985,7 @@ constexpr const char* kCommandNames[] = {
     "BindVertexStreams", "SetPools", "Stencil", "Draw", "Dispatch", "CopyBuffer", "CopyTexture", "CopyBufferToTexture",
     "Barrier", "ReportCounter", "BlendColor", "RenderEnable", "ReportValue", "ClearBuffer", "BindImage", "ClearTexture",
     "UpdateBuffer", "PrimitiveRestart", "CopyTextureToBuffer", "Downsample", "Event", "SampleMask", "FenceSync",
-    "TransformFeedback"};
+    "TransformFeedback", "PolygonOffset"};
 static_assert(std::size(kCommandNames) == std::variant_size_v<Command>);
 
 bool Executor::init() {
@@ -4410,6 +4416,10 @@ void Executor::apply(const Command& c) {
                 st_.depth_stencil = v;
             } else if constexpr (std::is_same_v<T, PolygonState>) {
                 st_.polygon = v;
+            } else if constexpr (std::is_same_v<T, cmd::PolygonOffset>) {
+                st_.polygon_offset_factor = v.factor;
+                st_.polygon_offset_units = v.units;
+                st_.polygon_offset_clamp = v.clamp;
             } else if constexpr (std::is_same_v<T, MultisampleState>) {
                 st_.multisample = v;
             } else if constexpr (std::is_same_v<T, cmd::BindVertexAttribs>) {
@@ -8169,6 +8179,7 @@ VkResult make_graphics_pipeline(const PipelineKey& key, const VkShaderModule* mo
     rs.frontFace = key.polygon.front_face ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
     rs.lineWidth = 1.0f;
     rs.rasterizerDiscardEnable = key.rasterizer_discard;
+    rs.depthBiasEnable = VK_TRUE;
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = static_cast<VkSampleCountFlagBits>(key.samples);
     ms.alphaToCoverageEnable = key.alpha_to_coverage;
@@ -8206,9 +8217,9 @@ VkResult make_graphics_pipeline(const PipelineKey& key, const VkShaderModule* mo
     cb.pAttachments = blends.data();
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
                             VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-                            VK_DYNAMIC_STATE_BLEND_CONSTANTS};
+                            VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_DEPTH_BIAS};
     VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = 6;
+    dy.dynamicStateCount = 7;
     dy.pDynamicStates = dyn;
 
     VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -9955,12 +9966,21 @@ void Executor::draw(const cmd::Draw& in) {
     }
     if (!rp_area_full_) ds.scissor = intersect(ds.scissor, rp_area_);  // nada fuera del renderArea, pase lo que pase
     memcpy(ds.blend, st_.blend_color, sizeof ds.blend);
+    const bool bias_on = st_.polygon.offset_enables != 0;
+    ds.depth_bias_constant = bias_on ? st_.polygon_offset_units : 0.0f;
+    ds.depth_bias_clamp = bias_on ? st_.polygon_offset_clamp : 0.0f;
+    ds.depth_bias_slope = bias_on ? st_.polygon_offset_factor : 0.0f;
     for (int f = 0; f < 2; f++)
         ds.ref[f] = st_.stencil_ref[f], ds.write_mask[f] = st_.stencil_mask[f], ds.compare_mask[f] = st_.stencil_value_mask[f];
     const bool all = !dynamic_valid_;
     if (all || memcmp(&ds.viewport, &bound_dynamic_.viewport, sizeof ds.viewport)) vkCmdSetViewport(cmd_, 0, 1, &ds.viewport);
     if (all || memcmp(&ds.scissor, &bound_dynamic_.scissor, sizeof ds.scissor)) vkCmdSetScissor(cmd_, 0, 1, &ds.scissor);
     if (all || memcmp(ds.blend, bound_dynamic_.blend, sizeof ds.blend)) vkCmdSetBlendConstants(cmd_, ds.blend);
+    if (all || ds.depth_bias_constant != bound_dynamic_.depth_bias_constant ||
+        ds.depth_bias_clamp != bound_dynamic_.depth_bias_clamp ||
+        ds.depth_bias_slope != bound_dynamic_.depth_bias_slope) {
+        vkCmdSetDepthBias(cmd_, ds.depth_bias_constant, ds.depth_bias_clamp, ds.depth_bias_slope);
+    }
     constexpr VkStencilFaceFlags kFace[2] = {VK_STENCIL_FACE_FRONT_BIT, VK_STENCIL_FACE_BACK_BIT};
     for (int f = 0; f < 2; f++) {
         if (all || ds.ref[f] != bound_dynamic_.ref[f]) vkCmdSetStencilReference(cmd_, kFace[f], ds.ref[f]);

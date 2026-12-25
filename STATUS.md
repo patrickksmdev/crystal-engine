@@ -75,7 +75,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] Derivar `EchoRecomp` e renomear para `crystal-engine` (`CRYSTAL_DATA`, `CRYSTAL_GAME_LIB`, `libcrystal_game.so`).
 - [x] Registro de perfis por `build_id` (`game_profile.{h,c}`) com endereços do Boehm GC para os 6 jogos.
 - [x] Limpar menu overlay `F1` (Video, Audio, Mods).
-- [ ] Evoluir `HLE_HEAP` de bump allocator para free-list real (para sessões longas).
+- [x] Evoluir `HLE_HEAP` de bump allocator para free-list segregada por tamanho (O(1), reutiliza blocos em `free`/`delete`/`StandardAllocator::Free`).
 
 ### M3 — Primeiro jogo bootando e jogável (FF VI `v458752`)
 - [x] Geração C, jump tables (`98,9%`), EH trampolins + `musttail`, `libcrystal_game.so`.

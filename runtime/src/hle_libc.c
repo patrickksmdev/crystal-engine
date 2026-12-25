@@ -9,47 +9,118 @@
 #include <sys/time.h>
 #include <wctype.h>
 
-// Simple thread-safe guest heap inside HLE_HEAP so all returned pointers are valid guest addresses.
-static pthread_mutex_t heap_mtx = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t heap_cur = HLE_HEAP;
+// Thread-safe segregated free-list allocator inside HLE_HEAP so all returned pointers
+// are valid guest addresses and freed blocks are reused immediately.
+#define HEAP_MAGIC_USED 0x4543484F414C4C4Full
+#define HEAP_MAGIC_FREE 0x46524545424C4B21ull
+#define HEAP_NUM_BINS   32
 
-typedef struct {
+typedef struct AllocHdr {
     uint64_t size;
     uint64_t magic;
+    uint64_t cap;
+    uint64_t bin; /* 0..HEAP_NUM_BINS-1 if pooled, UINT64_MAX if unpooled (align > 16) */
 } AllocHdr;
+
+typedef struct FreeNode {
+    struct FreeNode *next;
+} FreeNode;
+
+static pthread_mutex_t heap_mtx = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t heap_cur = HLE_HEAP;
+static uint64_t heap_freed_bytes = 0;
+static FreeNode *heap_bins[HEAP_NUM_BINS];
+
+static uint64_t heap_bin_for(size_t sz, size_t *out_cap) {
+    size_t cap = 32;
+    for (uint64_t b = 0; b < HEAP_NUM_BINS; b++) {
+        if (sz <= cap) {
+            if (out_cap) *out_cap = cap;
+            return b;
+        }
+        if (cap >= (1ull << 30)) break;
+        cap <<= 1;
+    }
+    if (out_cap) *out_cap = sz;
+    return UINT64_MAX;
+}
 
 static void *guest_alloc(size_t sz, size_t align) {
     if (align < 16) align = 16;
+    if (sz == 0) sz = 16;
+
+    size_t cap = sz;
+    uint64_t bin = (align <= 16) ? heap_bin_for(sz, &cap) : UINT64_MAX;
+
     pthread_mutex_lock(&heap_mtx);
-    uint64_t hdr_addr = (heap_cur + sizeof(AllocHdr) + align - 1) & ~(uint64_t)(align - 1);
-    uint64_t data_addr = hdr_addr;
-    uint64_t next = data_addr + sz;
+    if (bin != UINT64_MAX && heap_bins[bin]) {
+        FreeNode *node = heap_bins[bin];
+        heap_bins[bin] = node->next;
+        AllocHdr *h = (AllocHdr *)((uint8_t *)node - sizeof(AllocHdr));
+        h->size = sz;
+        h->magic = HEAP_MAGIC_USED;
+        if (heap_freed_bytes >= h->cap) heap_freed_bytes -= h->cap;
+        pthread_mutex_unlock(&heap_mtx);
+        return (void *)node;
+    }
+
+    uint64_t data_addr = (heap_cur + sizeof(AllocHdr) + align - 1) & ~(uint64_t)(align - 1);
+    uint64_t next = data_addr + cap;
     if (next > HLE_HEAP + HLE_HEAP_SIZE) {
         pthread_mutex_unlock(&heap_mtx);
-        FATAL("HLE_HEAP exhausted (requested %zu)\n", sz);
+        FATAL("HLE_HEAP exhausted (requested %zu, cap %zu, free_bytes %llu)\n",
+              sz, cap, (unsigned long long)heap_freed_bytes);
     }
     heap_cur = next;
     pthread_mutex_unlock(&heap_mtx);
+
     AllocHdr *h = (AllocHdr *)(uintptr_t)(data_addr - sizeof(AllocHdr));
     h->size = sz;
-    h->magic = 0x4543484F414C4C4Full;
+    h->magic = HEAP_MAGIC_USED;
+    h->cap = cap;
+    h->bin = bin;
     return (void *)(uintptr_t)data_addr;
+}
+
+static void guest_free(void *ptr) {
+    if (!ptr) return;
+    uint64_t addr = (uint64_t)(uintptr_t)ptr;
+    if (addr < HLE_HEAP + sizeof(AllocHdr) || addr >= HLE_HEAP + HLE_HEAP_SIZE) return;
+    if (addr & 15ull) return;
+    AllocHdr *h = (AllocHdr *)(uintptr_t)(addr - sizeof(AllocHdr));
+    pthread_mutex_lock(&heap_mtx);
+    if (h->magic == HEAP_MAGIC_USED) {
+        h->magic = HEAP_MAGIC_FREE;
+        if (h->bin < HEAP_NUM_BINS) {
+            FreeNode *node = (FreeNode *)ptr;
+            node->next = heap_bins[h->bin];
+            heap_bins[h->bin] = node;
+            heap_freed_bytes += h->cap;
+        }
+    }
+    pthread_mutex_unlock(&heap_mtx);
 }
 
 void *hle_guest_alloc(size_t sz, size_t align) { return guest_alloc(sz, align); }
 
 static void *guest_realloc(void *ptr, size_t sz) {
     if (!ptr) return guest_alloc(sz, 16);
-    AllocHdr *h = (AllocHdr *)((uint8_t *)ptr - sizeof(AllocHdr));
-    if (h->magic != 0x4543484F414C4C4Full) return guest_alloc(sz, 16);
-    if (sz <= h->size) return ptr;
+    uint64_t addr = (uint64_t)(uintptr_t)ptr;
+    if (addr < HLE_HEAP + sizeof(AllocHdr) || addr >= HLE_HEAP + HLE_HEAP_SIZE) return guest_alloc(sz, 16);
+    AllocHdr *h = (AllocHdr *)(uintptr_t)(addr - sizeof(AllocHdr));
+    if (h->magic != HEAP_MAGIC_USED) return guest_alloc(sz, 16);
+    if (sz <= h->cap) {
+        h->size = sz;
+        return ptr;
+    }
     void *np = guest_alloc(sz, 16);
     memcpy(np, ptr, h->size);
+    guest_free(ptr);
     return np;
 }
 
 HLE_FUNC("malloc", hle_malloc) { c->x[0] = (uint64_t)(uintptr_t)guest_alloc((size_t)c->x[0], 16); }
-HLE_FUNC("free", hle_free) { (void)c; }
+HLE_FUNC("free", hle_free) { guest_free((void *)(uintptr_t)c->x[0]); }
 HLE_FUNC("calloc", hle_calloc) {
     size_t n = (size_t)c->x[0] * (size_t)c->x[1];
     void *p = guest_alloc(n, 16);
@@ -70,12 +141,12 @@ HLE_FUNC("_Znwm", hle_new) { c->x[0] = (uint64_t)(uintptr_t)guest_alloc((size_t)
 HLE_FUNC("_Znam", hle_new_arr) { c->x[0] = (uint64_t)(uintptr_t)guest_alloc((size_t)c->x[0], 16); }
 HLE_FUNC("_ZnwmSt11align_val_t", hle_new_al) { c->x[0] = (uint64_t)(uintptr_t)guest_alloc((size_t)c->x[0], (size_t)c->x[1]); }
 HLE_FUNC("_ZnamSt11align_val_t", hle_new_arr_al) { c->x[0] = (uint64_t)(uintptr_t)guest_alloc((size_t)c->x[0], (size_t)c->x[1]); }
-HLE_FUNC("_ZdlPv", hle_del) { (void)c; }
-HLE_FUNC("_ZdaPv", hle_del_arr) { (void)c; }
-HLE_FUNC("_ZdlPvm", hle_del_sz) { (void)c; }
-HLE_FUNC("_ZdaPvm", hle_del_arr_sz) { (void)c; }
-HLE_FUNC("_ZdlPvSt11align_val_t", hle_del_al) { (void)c; }
-HLE_FUNC("_ZdaPvSt11align_val_t", hle_del_arr_al) { (void)c; }
+HLE_FUNC("_ZdlPv", hle_del) { guest_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("_ZdaPv", hle_del_arr) { guest_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("_ZdlPvm", hle_del_sz) { guest_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("_ZdaPvm", hle_del_arr_sz) { guest_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("_ZdlPvSt11align_val_t", hle_del_al) { guest_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("_ZdaPvSt11align_val_t", hle_del_arr_al) { guest_free((void *)(uintptr_t)c->x[0]); }
 
 /* nn::mem::StandardAllocator backed by the guest heap (used by Unity IL2CPP / SDK 14). */
 HLE_FUNC("_ZN2nn3mem17StandardAllocatorC1Ev", hle_stdalloc_ctor) { (void)c; }
@@ -94,10 +165,11 @@ HLE_FUNC("_ZN2nn3mem17StandardAllocator8AllocateEmm", hle_stdalloc_alloc_al) {
 HLE_FUNC("_ZN2nn3mem17StandardAllocator10ReallocateEPvm", hle_stdalloc_realloc) {
     c->x[0] = (uint64_t)(uintptr_t)guest_realloc((void *)(uintptr_t)c->x[1], (size_t)c->x[2]);
 }
-HLE_FUNC("_ZN2nn3mem17StandardAllocator4FreeEPv", hle_stdalloc_free) { (void)c; }
+HLE_FUNC("_ZN2nn3mem17StandardAllocator4FreeEPv", hle_stdalloc_free) { guest_free((void *)(uintptr_t)c->x[1]); }
 HLE_FUNC("_ZNK2nn3mem17StandardAllocator18GetAllocatableSizeEv", hle_stdalloc_avail) {
     pthread_mutex_lock(&heap_mtx);
     uint64_t avail = (heap_cur < HLE_HEAP + HLE_HEAP_SIZE) ? (HLE_HEAP + HLE_HEAP_SIZE - heap_cur) : 0;
+    avail += heap_freed_bytes;
     pthread_mutex_unlock(&heap_mtx);
     c->x[0] = avail;
 }

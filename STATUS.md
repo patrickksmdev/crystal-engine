@@ -93,6 +93,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 ### M5 — Polimento, QoL e distribuição
 - [x] Launcher unificado (`--launcher`) com biblioteca dos 6 jogos e build pipeline por jogo.
 - [ ] LayeredFS mods por jogo e input interativo ImGui para `nn::swkbd`.
+- [ ] Investigar flicker menor de porta/ícone no minimapa (canto inferior direito, ex.: Castelo de Baron no FF IV).
 - [ ] AppImage / CI.
 
 ## Comandos úteis

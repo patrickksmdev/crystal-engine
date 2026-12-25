@@ -1,0 +1,96 @@
+cmake_minimum_required(VERSION 3.22)
+project(echo_recomp C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED sdl2)
+pkg_check_modules(VULKAN REQUIRED vulkan)
+pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
+
+add_subdirectory(runtime/recompiler)
+
+set(GAME_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "Directory containing generated C sources for the active game")
+file(GLOB GENERATED_SOURCES "${GAME_GENERATED_DIR}/*.c")
+
+if(GENERATED_SOURCES)
+    add_library(echo_game SHARED
+        ${GENERATED_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/gamelib_entry.c"
+    )
+    target_include_directories(echo_game PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+    )
+    target_compile_options(echo_game PRIVATE
+        -O2
+        -fPIC
+        -Wno-unused-variable
+        -Wno-unused-label
+        -Wno-parentheses
+        -Wno-shift-count-overflow
+        -Wno-unused-function
+        -Wno-unused-but-set-variable
+    )
+    set_target_properties(echo_game PROPERTIES
+        OUTPUT_NAME "echo_game"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+    target_link_options(echo_game PRIVATE -Wl,--allow-shlib-undefined)
+endif()
+
+file(GLOB NVN_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/nnsdk/nvn/lsfg/*.cpp"
+)
+
+set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui")
+set(IMGUI_SOURCES
+    "${IMGUI_DIR}/imgui.cpp"
+    "${IMGUI_DIR}/imgui_draw.cpp"
+    "${IMGUI_DIR}/imgui_tables.cpp"
+    "${IMGUI_DIR}/imgui_widgets.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp"
+    "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
+)
+
+add_executable(echo_recomp
+    runtime/src/main.c
+    runtime/src/loader.c
+    runtime/src/dispatch.c
+    runtime/src/gamelib.c
+    runtime/src/launcher.cpp
+    runtime/src/hle_libc.c
+    runtime/src/hle_eh.c
+    runtime/src/hle_unity.c
+    runtime/src/hle_nn_os.c
+    runtime/src/hle_nn_fs.c
+    runtime/src/hle_nn_vi.c
+    runtime/src/hle_nn_hid.c
+    runtime/src/hle_movie.c
+    runtime/src/niagara_vm.c
+    runtime/src/nnsdk_compat.cpp
+    ${IMGUI_SOURCES}
+    ${NVN_SOURCES}
+)
+set_target_properties(echo_recomp PROPERTIES ENABLE_EXPORTS TRUE)
+target_include_directories(echo_recomp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
+    ${SDL2_INCLUDE_DIRS}
+    ${VULKAN_INCLUDE_DIRS}
+    ${FFMPEG_INCLUDE_DIRS}
+)
+target_link_libraries(echo_recomp PRIVATE
+    eden_shader
+    Threads::Threads
+    ${SDL2_LIBRARIES}
+    ${VULKAN_LIBRARIES}
+    ${FFMPEG_LIBRARIES}
+    m
+    dl
+)

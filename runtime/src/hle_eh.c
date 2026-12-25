@@ -1,0 +1,126 @@
+#include "hle.h"
+#include "hle_eh.h"
+#include <stdlib.h>
+#include <string.h>
+
+extern void *hle_guest_alloc(size_t sz, size_t align);
+
+/* Optional per-module EH site table (registered from main_eh.c via constructor or explicit call). */
+static const EhSite *g_eh_sites = NULL;
+static uint64_t g_eh_site_count = 0;
+
+void eh_register_sites(const EhSite *sites, uint64_t count) {
+    g_eh_sites = sites;
+    g_eh_site_count = count;
+    LOG("[eh] registered %llu landing-pad call sites\n", (unsigned long long)count);
+}
+
+static _Thread_local EhFrame *g_eh_top = NULL;
+static _Thread_local uint64_t g_eh_exc = 0;
+static _Thread_local uint64_t g_eh_sel = 0;
+static _Thread_local uint64_t g_eh_lp = 0;
+static _Thread_local uint64_t g_catch_stack[64];
+static _Thread_local int g_catch_sp = 0;
+
+void eh_push(EhFrame *f) {
+    f->prev = g_eh_top;
+    f->site = 0;
+    g_eh_top = f;
+}
+
+void eh_pop(EhFrame *f) {
+    if (g_eh_top == f) {
+        g_eh_top = f->prev;
+    } else {
+        /* Defensive unlink if nested frames exited abnormally */
+        EhFrame *cur = g_eh_top;
+        while (cur && cur->prev != f) cur = cur->prev;
+        if (cur) cur->prev = f->prev;
+    }
+}
+
+EhFrame *eh_top(void) { return g_eh_top; }
+uint64_t eh_cur_exc(void) { return g_eh_exc; }
+uint64_t eh_cur_sel(void) { return g_eh_sel; }
+uint64_t eh_cur_lp(void) { return g_eh_lp; }
+
+/* Binary search for the call site containing `pc`. */
+static const EhSite *eh_find_site(uint64_t pc) {
+    if (!g_eh_sites || g_eh_site_count == 0) return NULL;
+    uint64_t lo = 0, hi = g_eh_site_count;
+    while (lo < hi) {
+        uint64_t mid = lo + (hi - lo) / 2;
+        if (g_eh_sites[mid].end <= pc) lo = mid + 1;
+        else if (g_eh_sites[mid].start > pc) hi = mid;
+        else return &g_eh_sites[mid];
+    }
+    return NULL;
+}
+
+static void eh_log_exc(uint64_t exc) {
+    uint64_t il2cpp_exc = (exc >= GUEST_LO && exc < GUEST_LO + GUEST_SIZE) ? LD64(exc) : 0;
+    if (il2cpp_exc >= GUEST_LO && il2cpp_exc < GUEST_LO + GUEST_SIZE) {
+        uint64_t klass = LD64(il2cpp_exc);
+        const char *kname = (klass >= GUEST_LO && klass < GUEST_LO + GUEST_SIZE)
+                                ? (const char *)(uintptr_t)LD64(klass + 0x10)
+                                : NULL;
+        static int log_cnt = 0;
+        if (log_cnt++ < 25) {
+            LOG("[eh] throw %s (exc=0x%llx)\n", kname ? kname : "?", (unsigned long long)exc);
+        }
+    }
+}
+
+static void eh_raise(uint64_t exc, uint64_t tinfo, bool skip_top) {
+    (void)tinfo;
+    eh_log_exc(exc);
+    EhFrame *f = skip_top && g_eh_top ? g_eh_top->prev : g_eh_top;
+    while (f) {
+        const EhSite *s = f->site ? eh_find_site(f->site) : NULL;
+        if (s) {
+            g_eh_exc = exc;
+            g_eh_sel = (uint64_t)(int64_t)s->sel;
+            g_eh_lp = s->lp;
+            g_eh_top = f;
+            longjmp(f->jb, 1);
+        }
+        f = f->prev;
+    }
+    FATAL("uncaught guest C++ exception exc=0x%llx tinfo=0x%llx\n",
+          (unsigned long long)exc, (unsigned long long)tinfo);
+}
+
+HLE_FUNC("__cxa_allocate_exception", hle_cxa_alloc_exc) {
+    size_t sz = (size_t)c->x[0];
+    uint8_t *p = (uint8_t *)hle_guest_alloc(sz + 128, 16);
+    memset(p, 0, sz + 128);
+    c->x[0] = (uint64_t)(uintptr_t)(p + 128);
+}
+
+HLE_FUNC("__cxa_free_exception", hle_cxa_free_exc) { (void)c; }
+
+HLE_FUNC("__cxa_throw", hle_cxa_throw) {
+    eh_raise(c->x[0], c->x[1], false);
+}
+
+HLE_FUNC("__cxa_rethrow", hle_cxa_rethrow) {
+    uint64_t exc = g_catch_sp > 0 ? g_catch_stack[g_catch_sp - 1] : g_eh_exc;
+    eh_raise(exc, 0, false);
+}
+
+HLE_FUNC("__cxa_begin_catch", hle_cxa_begin_catch) {
+    uint64_t exc = c->x[0];
+    if (g_catch_sp < 64) g_catch_stack[g_catch_sp++] = exc;
+    /* In IL2CPP, __cxa_begin_catch returns the thrown object pointer directly. */
+    c->x[0] = exc;
+}
+
+HLE_FUNC("__cxa_end_catch", hle_cxa_end_catch) {
+    (void)c;
+    if (g_catch_sp > 0) g_catch_sp--;
+}
+
+HLE_FUNC("_Unwind_Resume", hle_unwind_resume) {
+    uint64_t exc = c->x[0] ? c->x[0] : g_eh_exc;
+    eh_raise(exc, 0, true);
+}

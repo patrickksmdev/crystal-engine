@@ -1,0 +1,28 @@
+# Build & generated artifacts
+build/
+generated/
+third_party/
+work/
+game/
+games/
+exefs/
+romfs/
+*.xci
+*.nsp
+*.nca
+prod.keys
+title.keys
+.venv/
+__pycache__/
+*.pyc
+*.o
+*.so
+*.a
+*.elf
+
+# User data / saves / logs
+saves/
+shader_cache/
+*.log
+*.ini
+*.AppImage

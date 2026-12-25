@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(echo_recomp C CXX)
+project(crystal_recomp C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -18,14 +18,14 @@ set(GAME_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "Direc
 file(GLOB GENERATED_SOURCES "${GAME_GENERATED_DIR}/*.c")
 
 if(GENERATED_SOURCES)
-    add_library(echo_game SHARED
+    add_library(crystal_game SHARED
         ${GENERATED_SOURCES}
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gamelib_entry.c"
     )
-    target_include_directories(echo_game PRIVATE
+    target_include_directories(crystal_game PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     )
-    target_compile_options(echo_game PRIVATE
+    target_compile_options(crystal_game PRIVATE
         -O2
         -fPIC
         -Wno-unused-variable
@@ -35,11 +35,11 @@ if(GENERATED_SOURCES)
         -Wno-unused-function
         -Wno-unused-but-set-variable
     )
-    set_target_properties(echo_game PROPERTIES
-        OUTPUT_NAME "echo_game"
+    set_target_properties(crystal_game PROPERTIES
+        OUTPUT_NAME "crystal_game"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
-    target_link_options(echo_game PRIVATE -Wl,--allow-shlib-undefined)
+    target_link_options(crystal_game PRIVATE -Wl,--allow-shlib-undefined)
 endif()
 
 file(GLOB NVN_SOURCES
@@ -57,7 +57,7 @@ set(IMGUI_SOURCES
     "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
 )
 
-add_executable(echo_recomp
+add_executable(crystal_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
@@ -77,8 +77,8 @@ add_executable(echo_recomp
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
 )
-set_target_properties(echo_recomp PROPERTIES ENABLE_EXPORTS TRUE)
-target_include_directories(echo_recomp PRIVATE
+set_target_properties(crystal_recomp PROPERTIES ENABLE_EXPORTS TRUE)
+target_include_directories(crystal_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${IMGUI_DIR}
     ${IMGUI_DIR}/backends
@@ -86,7 +86,7 @@ target_include_directories(echo_recomp PRIVATE
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
 )
-target_link_libraries(echo_recomp PRIVATE
+target_link_libraries(crystal_recomp PRIVATE
     eden_shader
     Threads::Threads
     ${SDL2_LIBRARIES}

@@ -131,7 +131,7 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", hle_vi_create_lay
             win_w = 1280;
             win_h = 720;
         }
-        g_window = SDL_CreateWindow("echo-recomp",
+        g_window = SDL_CreateWindow("Crystal Recomp",
                                     SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                     win_w, win_h,
                                     wflags);

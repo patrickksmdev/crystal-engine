@@ -28,7 +28,8 @@ static bool get_exe_dir(char *out, size_t out_size) {
 bool gamelib_find(const char *game_dir, char *out, size_t out_size) {
     char cand[1280];
 
-    const char *env_lib = getenv("ECHO_GAME_LIB");
+    const char *env_lib = getenv("CRYSTAL_GAME_LIB");
+    if (!env_lib || !env_lib[0]) env_lib = getenv("ECHO_GAME_LIB");
     if (env_lib && env_lib[0] && file_exists(env_lib)) {
         if (out && out_size) snprintf(out, out_size, "%s", env_lib);
         return true;
@@ -43,7 +44,8 @@ bool gamelib_find(const char *game_dir, char *out, size_t out_size) {
         }
     }
 
-    const char *data_dir = getenv("NIER_DATA");
+    const char *data_dir = getenv("CRYSTAL_DATA");
+    if (!data_dir || !data_dir[0]) data_dir = getenv("NIER_DATA");
     if (data_dir && data_dir[0]) {
         snprintf(cand, sizeof(cand), "%s/%s", data_dir, ECHO_GAMELIB_NAME);
         if (file_exists(cand)) {
@@ -76,7 +78,7 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
     char path[1280];
     if (!gamelib_find(game_dir, path, sizeof(path))) {
         if (why && why_size) {
-            snprintf(why, why_size, "%s not found (set ECHO_GAME_LIB or build via Launcher)", ECHO_GAMELIB_NAME);
+            snprintf(why, why_size, "%s not found (set CRYSTAL_GAME_LIB or build via Launcher)", ECHO_GAMELIB_NAME);
         }
         return false;
     }

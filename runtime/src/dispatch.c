@@ -717,8 +717,8 @@ __attribute__((visibility("default"))) void f_7102be60e0(Cpu *c) { ff_atb_clear_
 __attribute__((visibility("default"))) void f_71030f86d0(Cpu *c) { ff_atb_update_gauge_hook(c, 0x71030f86d0ull); }
 __attribute__((visibility("default"))) void f_71030fd2f0(Cpu *c) { ff_atb_clear_hook(c, 0x71030fd2f0ull); }
 
-// FF6 BattleProgressATB
-__attribute__((visibility("default"))) void f_71033263d0(Cpu *c) { ff_atb_update_gauge_hook(c, 0x71033263d0ull); }
+// FF6 BattleProgressATBFF6
+__attribute__((visibility("default"))) void f_710332d410(Cpu *c) { ff_atb_update_gauge_hook(c, 0x710332d410ull); }
 __attribute__((visibility("default"))) void f_710332af30(Cpu *c) { ff_atb_clear_hook(c, 0x710332af30ull); }
 
 int rt_hook(Cpu *c, uint64_t site) {

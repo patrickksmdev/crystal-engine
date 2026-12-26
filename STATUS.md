@@ -112,6 +112,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Hooks em `Last.Management.CheatSettingsClient::GetResultExp/Gil/Abp` com seletores `0x`, `0.5x`, `1x`, `2x`, `4x`, `8x` (`bd15a5f`). Validado in-game.
 - [x] **Turbo unificado na aba `Mods` + `Auto-Turbo in Battle` (FF I–VI):**
   - Card `TURBO MODE` movido da aba `Video` para `Mods`, agrupado com `Auto-Turbo in Battle` via `BattleProgressATB::Update`/`Clear` (FF IV–VI) e `BattleProgressTurn::Update`/`Clear` (FF I–III) (`975ae47`, `55ff4e1`). Validado in-game.
+- [x] **`Require Libra (Scan) for Enemy HP` (FF IV–VI, `F1 → Mods` → `BATTLE UI OVERLAYS`, desligado por padrão):**
+  - Hook em `ScanBattleFunction::AddHpMessageId` (`targetUnitData` em `+0x78` FF4/FF6 e `+0x88` FF5) que mantém barra e números de HP ocultos até o jogador lançar `Libra`/`Scan` naquele tipo de monstro durante a batalha (`66ae559`). Validado in-game no FF V.
 
 ## Comandos úteis
 ```bash

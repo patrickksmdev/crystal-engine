@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/dist/CrystalEngine-x86_64.AppImage (or stops with a ready AppDir
+# Builds build/dist/CrystalEngine-<version>-x86_64.AppImage (or stops with a ready AppDir
 # if appimagetool is not installed).
 # Contains NO game code, assets, saves, or libcrystal_game.so.
 set -euo pipefail
@@ -10,7 +10,7 @@ ARCH="$(uname -m)"
 BUILD_DIR="$ROOT/build"
 DIST_DIR="$BUILD_DIR/dist"
 APPDIR="$DIST_DIR/CrystalEngine.AppDir"
-OUT_APPIMAGE="$DIST_DIR/CrystalEngine-${ARCH}.AppImage"
+OUT_APPIMAGE="$DIST_DIR/CrystalEngine-${VERSION}-${ARCH}.AppImage"
 
 EXE="$BUILD_DIR/crystal_engine"
 if [ ! -x "$EXE" ]; then

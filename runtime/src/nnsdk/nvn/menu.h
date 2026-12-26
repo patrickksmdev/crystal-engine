@@ -38,6 +38,7 @@ bool crystal_menu_libra_bestiary(void);
 bool crystal_menu_enemy_weak(void);
 bool crystal_menu_enemy_loot(void);
 bool crystal_menu_enemy_blue(void);
+bool crystal_menu_skip_logos(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);

@@ -1691,6 +1691,56 @@ __attribute__((visibility("default"))) void f_71026a1620(Cpu *c) { ff_random_ran
 __attribute__((visibility("default"))) void f_71026b09e0(Cpu *c) { ff_random_range_int_hook(c, 0x71026b09e0ull); }  // FF5
 __attribute__((visibility("default"))) void f_71026f43f0(Cpu *c) { ff_random_range_int_hook(c, 0x71026f43f0ull); }  // FF6
 
+// Global Skip Intro Logos hooks (FF1 - FF6; Last.UI.SplashLogoDatas)
+static void ff_splash_bool_false_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && crystal_menu_skip_logos()) {
+        c->x[0] = 0u;
+        return;
+    }
+    if (orig) orig(c);
+}
+
+static void ff_splash_float_zero_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && crystal_menu_skip_logos()) {
+        memset(&c->v[0], 0, 16);
+        return;
+    }
+    if (orig) orig(c);
+}
+
+// FF1 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102ba7250(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102ba7250ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102ba7260(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102ba7260ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102ba72c0(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102ba72c0ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102ba72d0(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102ba72d0ull, "ff1"); }
+// FF2 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102b65ca0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102b65ca0ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102b65cb0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102b65cb0ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102b65d10(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102b65d10ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102b65d20(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102b65d20ull, "ff2"); }
+// FF3 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102a8dad0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102a8dad0ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102a8dae0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102a8dae0ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102a8db40(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102a8db40ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102a8db50(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102a8db50ull, "ff3"); }
+// FF4 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102bfb380(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102bfb380ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102bfb390(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102bfb390ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102bfb3f0(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102bfb3f0ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102bfb400(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102bfb400ull, "ff4"); }
+// FF5 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102d633d0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102d633d0ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d633e0(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102d633e0ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d63440(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102d63440ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d63450(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102d63450ull, "ff5"); }
+// FF6 SplashLogoDatas
+__attribute__((visibility("default"))) void f_7102d10500(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102d10500ull, "ff6"); }
+__attribute__((visibility("default"))) void f_7102d10510(Cpu *c) { ff_splash_bool_false_hook(c, 0x7102d10510ull, "ff6"); }
+__attribute__((visibility("default"))) void f_7102d10570(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102d10570ull, "ff6"); }
+__attribute__((visibility("default"))) void f_7102d10580(Cpu *c) { ff_splash_float_zero_hook(c, 0x7102d10580ull, "ff6"); }
+
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;
     (void)site;

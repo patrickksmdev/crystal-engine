@@ -127,6 +127,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Máscaras exatas por monstro (`runtime/src/blue_magic_data.h`) extraídas de `master_assets_all.bundle` (`ability.csv`, `type_id=504`, `ability_random_group.csv`) + `monster_ai_assets_all.bundle` (`sc_ai_*.json`). Compara com as habilidades já aprendidas pelo grupo (`UserDataManager::get_OwnedCharacterList`) e desenha um **ícone de losango compacto** ao lado esquerdo da barra de HP/ATB: **azul brilhante** quando falta aprender e **cinza** quando já aprendeu todas daquele inimigo (`ed2c0c1`).
 - [x] **Configurações de mods separadas por jogo (`runtime/src/nnsdk/nvn/menu.cpp`):**
   - Vídeo/Áudio/Turbo global ficam em `$CRYSTAL_DATA/crystal_settings.ini`; todos os mods/overlays/multiplicadores ficam isolados em `$CRYSTAL_DATA/crystal_settings_<game_id>.ini` (migrando automaticamente na 1ª leitura se o arquivo por jogo ainda não existir).
+- [x] **`Skip Intro Logos` (FF I–VI, `F1 → Mods` → `TURBO MODE`, desligado por padrão, global):**
+  - Hooks em `Last.UI.SplashLogoDatas::get_IsEbaleImage`/`get_IsFade` (`false`) e `get_WaitTime`/`get_SkipTime` (`0.0f`) em todos os 6 jogos. Pula a exibição e espera das logos da Square Enix/copyright sem alterar `SetupOptimizedMasterData()` nem a transição normal para a tela de título.
 
 ## Comandos úteis
 ```bash

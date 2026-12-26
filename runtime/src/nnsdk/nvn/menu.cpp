@@ -73,7 +73,8 @@ std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal su
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
-std::atomic<bool> g_auto_turbo_battle{false};    // FF4/FF5/FF6: auto-enable turbo during battle
+std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
+std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_in_battle{false};            // set by game-thread BattleProgressATB hooks
 std::mutex g_atb_mu;
 CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
@@ -198,6 +199,8 @@ void load_settings_once() {
                 } else if (key == "turbo_pad_bind") {
                     int tb = atoi(val);
                     g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
+                } else if (key == "skip_logos") {
+                    g_skip_logos.store(atoi(val) != 0, std::memory_order_relaxed);
                 }
             }
             if (load_mods) {
@@ -271,6 +274,7 @@ void save_settings() {
         fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
+        fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
         fclose(f);
     }
     if (FILE* f = fopen(game_p.c_str(), "wb")) {
@@ -844,6 +848,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 save_settings();
             }
         }
+        {
+            bool skip_logos = g_skip_logos.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##skip_logos",
+                    "Skip Intro Logos",
+                    "Skip Square Enix and copyright splash screens on startup (FF I - VI; global setting).",
+                    &skip_logos, false, g_fonts, scale, true)) {
+                g_skip_logos.store(skip_logos, std::memory_order_release);
+                save_settings();
+            }
+        }
 
         int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
         const char* turbo_labels[] = {"2x", "3x", "4x"};
@@ -1266,6 +1281,11 @@ bool crystal_menu_enemy_loot(void) {
 bool crystal_menu_enemy_blue(void) {
     load_settings_once();
     return g_enemy_blue.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_skip_logos(void) {
+    load_settings_once();
+    return g_skip_logos.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {

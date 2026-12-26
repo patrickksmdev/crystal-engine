@@ -37,6 +37,7 @@ bool crystal_menu_require_libra(void);
 bool crystal_menu_libra_bestiary(void);
 bool crystal_menu_enemy_weak(void);
 bool crystal_menu_enemy_loot(void);
+bool crystal_menu_enemy_blue(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -59,6 +60,7 @@ typedef struct {
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
+    uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
 } CrystalEnemyAtbEntry;
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);

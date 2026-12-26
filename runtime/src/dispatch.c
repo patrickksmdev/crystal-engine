@@ -827,6 +827,25 @@ static void ff_ensure_drop_weights(Cpu *c) {
     }
 }
 
+// Extracted from monster_ai_assets_all.bundle + ability.csv (type_id=504)
+static const uint64_t k_ff5_blue_bits[8] = {
+    0xc8ae2b9218000522ull, 0x2814b80b0a6239c0ull, 0x68260400cc3c1688ull, 0x504ae00000165a28ull,
+    0x48160e0111000000ull, 0xc920868586088460ull, 0x0000000000000042ull, 0x3ffffc0000000000ull,
+};
+static const uint64_t k_ff6_blue_bits[8] = {
+    0x3800518580006100ull, 0xc008620491a32804ull, 0x3108b29682000512ull, 0x7680582095200400ull,
+    0x0200c621600c0804ull, 0x40207801801c1000ull, 0x0000000000000000ull, 0x2620000000000000ull,
+};
+
+static uint8_t ff_has_blue_magic(int32_t mid) {
+    if (!g_game_profile || !g_game_profile->id || mid <= 0 || mid >= 512) return 0;
+    const uint64_t *bits = NULL;
+    if (strcmp(g_game_profile->id, "ff5") == 0)      bits = k_ff5_blue_bits;
+    else if (strcmp(g_game_profile->id, "ff6") == 0) bits = k_ff6_blue_bits;
+    else return 0;
+    return (uint8_t)((bits[mid >> 6] >> (mid & 63)) & 1u);
+}
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -836,7 +855,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
     crystal_set_in_battle(true);
     if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() &&
-         !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot()) || !atb_this) return;
+         !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() &&
+         !crystal_menu_enemy_blue()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
@@ -962,10 +982,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         }
 
         uint8_t scanned = 1;
+        int32_t enemy_mid = 0;
+        if (crystal_menu_require_libra() || crystal_menu_enemy_blue()) {
+            enemy_mid = ff_get_enemy_monster_id(c, unit);
+        }
         if (crystal_menu_require_libra()) {
             ff_bestiary_sync_once(c);
-            int32_t mid = ff_get_enemy_monster_id(c, unit);
-            scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
+            scanned = (uint8_t)(enemy_mid > 0 && ff_scanned_contains(enemy_mid));
         }
 
         float ratio = gauge / 100.0f;
@@ -1103,6 +1126,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
         out[out_n].scanned = scanned;
+        out[out_n].has_blue_magic = (crystal_menu_enemy_blue() && enemy_mid > 0)
+                                        ? ff_has_blue_magic(enemy_mid) : 0;
         out_n++;
     }
 

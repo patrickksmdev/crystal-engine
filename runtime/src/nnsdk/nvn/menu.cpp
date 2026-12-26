@@ -61,6 +61,8 @@ std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat 
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
+std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-space enemy HP bars
+std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
 std::mutex g_atb_mu;
 CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
 int g_atb_count = 0;
@@ -185,6 +187,10 @@ void load_settings_once() {
                 g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "enemy_atb") {
                 g_enemy_atb.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "enemy_hp") {
+                g_enemy_hp.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "enemy_hp_text") {
+                g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -212,6 +218,8 @@ void save_settings() {
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -785,9 +793,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_atb",
                     "Show Enemy ATB Bars",
                     "Display an ATB gauge beneath each enemy in battle (FF IV / V / VI).",
-                    &enemy_atb, false, g_fonts, scale, false)) {
+                    &enemy_atb, false, g_fonts, scale, true)) {
                 g_enemy_atb.store(enemy_atb, std::memory_order_release);
-                if (!enemy_atb) crystal_enemy_atb_clear();
+                if (!enemy_atb && !g_enemy_hp.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
+                save_settings();
+            }
+            bool enemy_hp = g_enemy_hp.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##enemy_hp",
+                    "Show Enemy HP Bars",
+                    "Display an HP gauge beneath each enemy in battle (FF IV / V / VI).",
+                    &enemy_hp, false, g_fonts, scale, true)) {
+                g_enemy_hp.store(enemy_hp, std::memory_order_release);
+                if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
+                save_settings();
+            }
+            bool enemy_hp_text = g_enemy_hp_text.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##enemy_hp_text",
+                    "Show Enemy HP Numbers",
+                    "Display numeric HP / MaxHP above enemy HP bars.",
+                    &enemy_hp_text, false, g_fonts, scale, false)) {
+                g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
                 save_settings();
             }
             ImGui::EndChild();
@@ -974,6 +1001,16 @@ bool crystal_menu_ff5_free_commands(void) {
 bool crystal_menu_enemy_atb(void) {
     load_settings_once();
     return g_enemy_atb.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_hp(void) {
+    load_settings_once();
+    return g_enemy_hp.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_hp_text(void) {
+    load_settings_once();
+    return g_enemy_hp_text.load(std::memory_order_relaxed);
 }
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {
@@ -1308,7 +1345,10 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
 }
 
 void draw_enemy_atb_bars(VkExtent2D extent) {
-    if (!g_enemy_atb.load(std::memory_order_relaxed)) return;
+    const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed);
+    const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
+    const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
+    if (!show_atb && !show_hp) return;
     CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1321,30 +1361,61 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
     if (count <= 0) return;
     const float scale = std::clamp(extent.height / 720.0f, 0.75f, 2.5f);
     const float bar_w = 56.0f * scale;
-    const float bar_h = 6.0f * scale;
+    const float hp_h = 6.0f * scale;
+    const float atb_h = 5.0f * scale;
     const float pad = 1.5f * scale;
+    const float gap = 2.0f * scale;
     const float rounding = 2.0f * scale;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float font_sz = 12.0f * scale;
     for (int i = 0; i < count; i++) {
         const auto& e = local[i];
-        float ratio = std::clamp(e.ratio, 0.0f, 1.0f);
         float cx = e.screen_x * (float)extent.width;
         float cy = e.screen_y * (float)extent.height + 10.0f * scale;
         if (cx < -bar_w || cx > (float)extent.width + bar_w ||
-            cy < -bar_h || cy > (float)extent.height + bar_h) {
+            cy < -hp_h - 24.0f * scale || cy > (float)extent.height + hp_h + atb_h + 16.0f * scale) {
             continue;
         }
-        ImVec2 bg_min(cx - bar_w * 0.5f - pad, cy - pad);
-        ImVec2 bg_max(cx + bar_w * 0.5f + pad, cy + bar_h + pad);
-        dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 200), rounding);
-        dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
-        if (ratio > 0.0f) {
-            ImU32 fill_col = e.chanting ? IM_COL32(225, 110, 255, 240)
-                             : e.ready  ? IM_COL32(250, 205, 80, 245)
-                                        : IM_COL32(75, 195, 255, 235);
-            ImVec2 f_min(cx - bar_w * 0.5f, cy);
-            ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, cy + bar_h);
-            dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
+        float cur_y = cy;
+        if (show_hp && e.max_hp > 0) {
+            float hp_ratio = std::clamp((float)e.hp / (float)e.max_hp, 0.0f, 1.0f);
+            if (show_hp_text) {
+                char buf[32];
+                snprintf(buf, sizeof(buf), "%d/%d", e.hp, e.max_hp);
+                ImVec2 ts = font ? font->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
+                ImVec2 tp(cx - ts.x * 0.5f, cur_y - ts.y - 2.0f * scale);
+                dl->AddText(font, font_sz, ImVec2(tp.x + 1.0f, tp.y + 1.0f), IM_COL32(0, 0, 0, 220), buf);
+                dl->AddText(font, font_sz, tp, IM_COL32(245, 248, 255, 240), buf);
+            }
+            ImVec2 bg_min(cx - bar_w * 0.5f - pad, cur_y - pad);
+            ImVec2 bg_max(cx + bar_w * 0.5f + pad, cur_y + hp_h + pad);
+            dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 210), rounding);
+            dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
+            if (hp_ratio > 0.0f) {
+                ImU32 hp_col = hp_ratio > 0.5f  ? IM_COL32(65, 220, 115, 240)
+                             : hp_ratio > 0.25f ? IM_COL32(245, 195, 65, 240)
+                                                : IM_COL32(235, 75, 75, 245);
+                ImVec2 f_min(cx - bar_w * 0.5f, cur_y);
+                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * hp_ratio, cur_y + hp_h);
+                dl->AddRectFilled(f_min, f_max, hp_col, rounding * 0.6f);
+            }
+            cur_y += hp_h + pad + gap;
+        }
+        if (show_atb) {
+            float ratio = std::clamp(e.ratio, 0.0f, 1.0f);
+            ImVec2 bg_min(cx - bar_w * 0.5f - pad, cur_y - pad);
+            ImVec2 bg_max(cx + bar_w * 0.5f + pad, cur_y + atb_h + pad);
+            dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 200), rounding);
+            dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
+            if (ratio > 0.0f) {
+                ImU32 fill_col = e.chanting ? IM_COL32(225, 110, 255, 240)
+                                 : e.ready  ? IM_COL32(250, 205, 80, 245)
+                                            : IM_COL32(75, 195, 255, 235);
+                ImVec2 f_min(cx - bar_w * 0.5f, cur_y);
+                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, cur_y + atb_h);
+                dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
+            }
         }
     }
 }
@@ -1354,7 +1425,8 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const bool menu_open = g_open.load(std::memory_order_acquire);
     const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
     bool has_atb = false;
-    if (!menu_open && !swkbd_open && g_enemy_atb.load(std::memory_order_relaxed)) {
+    if (!menu_open && !swkbd_open &&
+        (g_enemy_atb.load(std::memory_order_relaxed) || g_enemy_hp.load(std::memory_order_relaxed))) {
         std::lock_guard lock(g_atb_mu);
         has_atb = g_atb_count > 0;
     }

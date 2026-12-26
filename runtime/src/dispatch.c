@@ -563,7 +563,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
-    if (!crystal_menu_enemy_atb() || !atb_this) return;
+    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
@@ -652,7 +652,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
         uint64_t info = LD64(unit + g_game_profile->unit_info_off);
         uint64_t param = info ? LD64(info + 0x10) : 0;
-        if (param && (int32_t)LD32(param + 0x14) <= 0) continue;  // skip dead enemies
+        int32_t cur_hp = param ? (int32_t)LD32(param + 0x14) : 0;
+        int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
+        if (param && cur_hp <= 0) continue;  // skip dead enemies
         uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
         if (!entity) continue;
 
@@ -693,6 +695,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].ratio = ratio;
         out[out_n].screen_x = sx / cam_w;
         out[out_n].screen_y = 1.0f - (sy / cam_h);
+        out[out_n].hp = cur_hp;
+        out[out_n].max_hp = max_hp;
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
         out_n++;

@@ -31,12 +31,16 @@ bool crystal_menu_ff5_master_stats(void);
 bool crystal_menu_ff5_all_equip(void);
 bool crystal_menu_ff5_free_commands(void);
 bool crystal_menu_enemy_atb(void);
+bool crystal_menu_enemy_hp(void);
+bool crystal_menu_enemy_hp_text(void);
 
 #define CRYSTAL_MAX_ENEMY_ATB 16
 typedef struct {
     float ratio;      // 0.0f .. 1.0f
     float screen_x;   // normalized 0.0f .. 1.0f (left to right)
     float screen_y;   // normalized 0.0f .. 1.0f (top to bottom)
+    int32_t hp;       // current HP
+    int32_t max_hp;   // max HP
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
 } CrystalEnemyAtbEntry;

@@ -128,7 +128,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **Configurações de mods separadas por jogo (`runtime/src/nnsdk/nvn/menu.cpp`):**
   - Vídeo/Áudio/Turbo global ficam em `$CRYSTAL_DATA/crystal_settings.ini`; todos os mods/overlays/multiplicadores ficam isolados em `$CRYSTAL_DATA/crystal_settings_<game_id>.ini` (migrando automaticamente na 1ª leitura se o arquivo por jogo ainda não existir).
 - [x] **`Skip Intro Logos` (FF I–VI, `F1 → Mods` → `TURBO MODE`, desligado por padrão, global):**
-  - Hooks em `Last.UI.SplashLogoDatas::get_IsEbaleImage`/`get_IsFade` (`false`) e `get_WaitTime`/`get_SkipTime` (`0.0f`) em todos os 6 jogos. Pula a exibição e espera das logos da Square Enix/copyright sem alterar `SetupOptimizedMasterData()` nem a transição normal para a tela de título.
+  - Hook em `Last.UI.SplashController::InitializePlaySplash` nos 6 jogos zerando `SplashLogoDatas->isEnableImage` (`+0x18`) e `isFade` (`+0x19`) diretamente (pois o IL2CPP faz inline da leitura dos campos). Pula a exibição e espera das logos da Square Enix/copyright sem alterar `SetupOptimizedMasterData()` nem a transição para a tela de título.
 
 ## Comandos úteis
 ```bash

@@ -76,6 +76,12 @@ typedef struct GameProfile {
     uint64_t drop_weight_fn;               // Global drop-slot weight lookup(string key) -> int
     uint64_t drop_weight_base;             // First of 8 consecutive GOT slots for slot weight keys
     uint64_t il2cpp_init_meta_fn;          // il2cpp_codegen_initialize_runtime_metadata
+
+    // Area treasure chest tracker (FF1-FF6)
+    uint64_t map_ui_get_treasure_flag;     // Last.Map.MapUIManager::GetTreasureFlag(int)
+    uint64_t user_data_get_area_id;        // Last.Management.UserDataManager::get_CurrentAreaId
+    uint64_t user_data_update_chest_cnt;   // Last.Management.UserDataManager::UpdateOpenChestCount
+    uint64_t area_get_data_mi_slot;        // GOT slot -> MethodInfo* for GetData<Area>
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

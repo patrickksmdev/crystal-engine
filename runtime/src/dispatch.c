@@ -1,6 +1,7 @@
 #include "hle.h"
 #include "game_profile.h"
 #include "blue_magic_data.h"
+#include "treasure_data.h"
 #include "gamelib.h"
 #include <dlfcn.h>
 #include <string.h>
@@ -1724,6 +1725,201 @@ __attribute__((visibility("default"))) void f_7102a8d4b0(Cpu *c) { ff_splash_ini
 __attribute__((visibility("default"))) void f_7102bfad60(Cpu *c) { ff_splash_init_play_hook(c, 0x7102bfad60ull, "ff4"); }
 __attribute__((visibility("default"))) void f_7102d62ce0(Cpu *c) { ff_splash_init_play_hook(c, 0x7102d62ce0ull, "ff5"); }
 __attribute__((visibility("default"))) void f_7102d0fe10(Cpu *c) { ff_splash_init_play_hook(c, 0x7102d0fe10ull, "ff6"); }
+
+// Area treasure chest tracker (FF1 - FF6)
+static int32_t g_treasure_last_area = -1;
+static uint64_t g_treasure_last_ms = 0;
+
+static const TreasureEntry *ff_treasure_table(int *out_count) {
+    if (!g_game_profile || !g_game_profile->id) { *out_count = 0; return NULL; }
+    const char *id = g_game_profile->id;
+    if (strcmp(id, "ff1") == 0) { *out_count = (int)(sizeof(k_ff1_treasures) / sizeof(k_ff1_treasures[0])); return k_ff1_treasures; }
+    if (strcmp(id, "ff2") == 0) { *out_count = (int)(sizeof(k_ff2_treasures) / sizeof(k_ff2_treasures[0])); return k_ff2_treasures; }
+    if (strcmp(id, "ff3") == 0) { *out_count = (int)(sizeof(k_ff3_treasures) / sizeof(k_ff3_treasures[0])); return k_ff3_treasures; }
+    if (strcmp(id, "ff4") == 0) { *out_count = (int)(sizeof(k_ff4_treasures) / sizeof(k_ff4_treasures[0])); return k_ff4_treasures; }
+    if (strcmp(id, "ff5") == 0) { *out_count = (int)(sizeof(k_ff5_treasures) / sizeof(k_ff5_treasures[0])); return k_ff5_treasures; }
+    if (strcmp(id, "ff6") == 0) { *out_count = (int)(sizeof(k_ff6_treasures) / sizeof(k_ff6_treasures[0])); return k_ff6_treasures; }
+    *out_count = 0;
+    return NULL;
+}
+
+static const GameProfile *g_area_cache_profile = NULL;
+static struct { int32_t area_id; char name[64]; } g_area_cache[96];
+static int g_area_cache_count = 0;
+
+static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_cap) {
+    if (!out || out_cap == 0 || area_id <= 0 || !g_game_profile ||
+        !g_game_profile->master_get_inst_fn || !g_game_profile->master_get_inst_mi_slot ||
+        !g_game_profile->master_get_data_fn || !g_game_profile->area_get_data_mi_slot ||
+        !g_game_profile->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
+        if (out && out_cap) out[0] = '\0';
+        return 0;
+    }
+    if (g_area_cache_profile != g_game_profile) {
+        g_area_cache_profile = g_game_profile;
+        g_area_cache_count = 0;
+    }
+    for (int i = 0; i < g_area_cache_count; i++) {
+        if (g_area_cache[i].area_id == area_id) {
+            snprintf(out, out_cap, "%s", g_area_cache[i].name);
+            return out[0] != '\0';
+        }
+    }
+    GuestFn get_inst = ff_resolve_addr(g_game_profile->master_get_inst_fn);
+    GuestFn get_data = ff_resolve_addr(g_game_profile->master_get_data_fn);
+    GuestFn get_msg  = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
+    if (!get_inst || !get_data || !get_msg) {
+        out[0] = '\0';
+        return 0;
+    }
+    uint64_t inst_mi_p = LD64(g_game_profile->master_get_inst_mi_slot);
+    uint64_t inst_mi   = (inst_mi_p >= 0x10000ull) ? LD64(inst_mi_p) : 0;
+    uint64_t data_mi_p = LD64(g_game_profile->area_get_data_mi_slot);
+    uint64_t data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
+    if (data_mi < 0x1000000000ull && g_game_profile->il2cpp_init_meta_fn) {
+        GuestFn init_meta = ff_resolve_addr(g_game_profile->il2cpp_init_meta_fn);
+        if (init_meta) {
+            Cpu sv = *c;
+            c->x[0] = g_game_profile->area_get_data_mi_slot;
+            c->pc = g_game_profile->il2cpp_init_meta_fn;
+            init_meta(c);
+            *c = sv;
+            data_mi_p = LD64(g_game_profile->area_get_data_mi_slot);
+            data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
+        }
+    }
+    if (inst_mi < 0x1000000000ull || data_mi < 0x1000000000ull) {
+        out[0] = '\0';
+        return 0;
+    }
+    char tmp[64] = {0};
+    Cpu sv = *c;
+    c->x[0] = inst_mi;
+    c->pc = g_game_profile->master_get_inst_fn;
+    get_inst(c);
+    uint64_t master_mgr = c->x[0];
+    if (master_mgr >= 0x10000ull) {
+        c->x[0] = master_mgr;
+        c->x[1] = (uint64_t)(uint32_t)area_id;
+        c->x[2] = data_mi;
+        c->pc = g_game_profile->master_get_data_fn;
+        get_data(c);
+        uint64_t area = c->x[0];
+        if (area >= 0x10000ull) {
+            uint64_t str_arr = LD64(area + 0x10);
+            uint32_t str_len = (str_arr >= 0x10000ull) ? LD32(str_arr + 0x18) : 0;
+            uint64_t mes_id  = (str_len > 0) ? LD64(str_arr + 0x20) : 0;
+            if (mes_id >= 0x10000ull) {
+                c->x[0] = g_msg_mgr;
+                c->x[1] = mes_id;
+                c->x[2] = 0;
+                c->x[3] = 0;
+                c->pc = g_game_profile->msg_mgr_get_message;
+                get_msg(c);
+                uint64_t name_str = c->x[0];
+                ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
+            }
+        }
+    }
+    *c = sv;
+    if (tmp[0] != '\0' && g_area_cache_count < 96) {
+        g_area_cache[g_area_cache_count].area_id = area_id;
+        snprintf(g_area_cache[g_area_cache_count].name, sizeof(g_area_cache[0].name), "%s", tmp);
+        g_area_cache_count++;
+    }
+    snprintf(out, out_cap, "%s", tmp);
+    return out[0] != '\0';
+}
+
+static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
+    if (!crystal_menu_treasure_overlay() || !g_game_profile || udm < 0x10000ull ||
+        !g_game_profile->map_ui_get_treasure_flag) {
+        return;
+    }
+    int32_t area_id = (int32_t)LD32(udm + 0x7c);
+    if (area_id <= 0) {
+        if (g_treasure_last_area != 0) {
+            g_treasure_last_area = 0;
+            crystal_treasure_clear();
+        }
+        return;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
+    if (!force && area_id == g_treasure_last_area && now_ms - g_treasure_last_ms < 250ull) {
+        return;
+    }
+    g_treasure_last_area = area_id;
+    g_treasure_last_ms = now_ms;
+
+    int count = 0;
+    const TreasureEntry *tbl = ff_treasure_table(&count);
+    GuestFn get_flag = ff_resolve_addr(g_game_profile->map_ui_get_treasure_flag);
+    if (!tbl || count <= 0 || !get_flag) return;
+
+    CrystalTreasureSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.area_id = area_id;
+
+    Cpu sv = *c;
+    for (int i = 0; i < count; i++) {
+        if ((int32_t)tbl[i].area_id != area_id) continue;
+        int32_t w = (tbl[i].count > 0) ? (int32_t)tbl[i].count : 1;
+        c->x[0] = (uint64_t)tbl[i].flag;
+        c->pc = g_game_profile->map_ui_get_treasure_flag;
+        get_flag(c);
+        int opened = (c->x[0] & 1ull) != 0;
+        if (tbl[i].type == 2) {
+            snap.hidden_total += w;
+            if (opened) snap.hidden_opened += w;
+        } else {
+            snap.chests_total += w;
+            if (opened) snap.chests_opened += w;
+        }
+    }
+    *c = sv;
+
+    ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
+    snap.valid = (snap.chests_total > 0 || snap.hidden_total > 0) ? 1u : 0u;
+    crystal_treasure_set_snapshot(&snap);
+}
+
+static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t udm = c->x[0];
+    orig(c);
+    if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
+        g_user_data_mgr = udm;
+        ff_treasure_refresh(c, udm, 0);
+    }
+}
+
+static void ff_udm_update_chest_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t udm = c->x[0];
+    orig(c);
+    if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
+        g_user_data_mgr = udm;
+        ff_treasure_refresh(c, udm, 1);
+    }
+}
+
+__attribute__((visibility("default"))) void f_7102c21140(Cpu *c) { ff_udm_area_id_hook(c, 0x7102c21140ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102ae7fa0(Cpu *c) { ff_udm_area_id_hook(c, 0x7102ae7fa0ull, "ff2"); }
+__attribute__((visibility("default"))) void f_71029c1c20(Cpu *c) { ff_udm_area_id_hook(c, 0x71029c1c20ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102b46330(Cpu *c) { ff_udm_area_id_hook(c, 0x7102b46330ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102bbd670(Cpu *c) { ff_udm_area_id_hook(c, 0x7102bbd670ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d473f0(Cpu *c) { ff_udm_area_id_hook(c, 0x7102d473f0ull, "ff6"); }
+
+__attribute__((visibility("default"))) void f_7102c28030(Cpu *c) { ff_udm_update_chest_hook(c, 0x7102c28030ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102aeece0(Cpu *c) { ff_udm_update_chest_hook(c, 0x7102aeece0ull, "ff2"); }
+__attribute__((visibility("default"))) void f_71029c8960(Cpu *c) { ff_udm_update_chest_hook(c, 0x71029c8960ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102b4d220(Cpu *c) { ff_udm_update_chest_hook(c, 0x7102b4d220ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102bc51e0(Cpu *c) { ff_udm_update_chest_hook(c, 0x7102bc51e0ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d4f6e0(Cpu *c) { ff_udm_update_chest_hook(c, 0x7102d4f6e0ull, "ff6"); }
 
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;

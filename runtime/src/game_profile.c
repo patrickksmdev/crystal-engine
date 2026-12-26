@@ -42,6 +42,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x7102f76620ull,
         .drop_weight_base = 0x710506b290ull,
         .il2cpp_init_meta_fn = 0x710110ad50ull,
+        .map_ui_get_treasure_flag = 0x7102e59b80ull,
+        .user_data_get_area_id = 0x7102c21140ull,
+        .user_data_update_chest_cnt = 0x7102c28030ull,
+        .area_get_data_mi_slot = 0x7105043700ull,
     },
     {
         .id = "ff2",
@@ -86,6 +90,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x7102d8e9a0ull,
         .drop_weight_base = 0x71050a4388ull,
         .il2cpp_init_meta_fn = 0x710110abf0ull,
+        .map_ui_get_treasure_flag = 0x7102e5ff90ull,
+        .user_data_get_area_id = 0x7102ae7fa0ull,
+        .user_data_update_chest_cnt = 0x7102aeece0ull,
+        .area_get_data_mi_slot = 0x71050745e8ull,
     },
     {
         .id = "ff3",
@@ -132,6 +140,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x7102b706b0ull,
         .drop_weight_base = 0x7105153f98ull,
         .il2cpp_init_meta_fn = 0x710110ace0ull,
+        .map_ui_get_treasure_flag = 0x7102ce72e0ull,
+        .user_data_get_area_id = 0x71029c1c20ull,
+        .user_data_update_chest_cnt = 0x71029c8960ull,
+        .area_get_data_mi_slot = 0x710512afd0ull,
     },
     {
         .id = "ff4",
@@ -181,6 +193,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x71030278d0ull,
         .drop_weight_base = 0x71050db0b8ull,
         .il2cpp_init_meta_fn = 0x710110cfc0ull,
+        .map_ui_get_treasure_flag = 0x7102965c60ull,
+        .user_data_get_area_id = 0x7102b46330ull,
+        .user_data_update_chest_cnt = 0x7102b4d220ull,
+        .area_get_data_mi_slot = 0x71050ae040ull,
     },
     {
         .id = "ff5",
@@ -236,6 +252,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x7102d37340ull,
         .drop_weight_base = 0x71053d6438ull,
         .il2cpp_init_meta_fn = 0x710110c380ull,
+        .map_ui_get_treasure_flag = 0x7102e37de0ull,
+        .user_data_get_area_id = 0x7102bbd670ull,
+        .user_data_update_chest_cnt = 0x7102bc51e0ull,
+        .area_get_data_mi_slot = 0x71053a2608ull,
     },
     {
         .id = "ff6",
@@ -285,6 +305,10 @@ static const GameProfile kProfiles[] = {
         .drop_weight_fn = 0x7102d896d0ull,
         .drop_weight_base = 0x71056d4ac8ull,
         .il2cpp_init_meta_fn = 0x7101114e40ull,
+        .map_ui_get_treasure_flag = 0x7102e360f0ull,
+        .user_data_get_area_id = 0x7102d473f0ull,
+        .user_data_update_chest_cnt = 0x7102d4f6e0ull,
+        .area_get_data_mi_slot = 0x71056a1b18ull,
     },
 };
 

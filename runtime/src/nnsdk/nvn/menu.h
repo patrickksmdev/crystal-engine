@@ -39,6 +39,7 @@ bool crystal_menu_enemy_weak(void);
 bool crystal_menu_enemy_loot(void);
 bool crystal_menu_enemy_blue(void);
 bool crystal_menu_skip_logos(void);
+bool crystal_menu_treasure_overlay(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -63,6 +64,19 @@ typedef struct {
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
     uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
 } CrystalEnemyAtbEntry;
+
+typedef struct {
+    int32_t area_id;
+    int32_t chests_opened;
+    int32_t chests_total;
+    int32_t hidden_opened;
+    int32_t hidden_total;
+    char area_name[64];
+    uint8_t valid;
+} CrystalTreasureSnapshot;
+
+void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot *snap);
+void crystal_treasure_clear(void);
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);
 void crystal_enemy_atb_clear(void);

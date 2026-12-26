@@ -974,18 +974,21 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 if (crystal_ui::setting_toggle_row(
                         "##enemy_weak",
                         "Show Enemy Weaknesses",
-                        "Display elemental weakness tags beneath enemies in battle (FF IV / V / VI; respects Require Libra).",
-                        &enemy_weak, false, g_fonts, scale, g_game_profile->content_get_mes_id_item_name == 0)) {
+                        "Display elemental weakness tags beneath enemies in battle (FF I - VI; respects Require Libra on IV-VI).",
+                        &enemy_weak, false, g_fonts, scale, g_game_profile->master_get_data_fn == 0)) {
                     g_enemy_weak.store(enemy_weak, std::memory_order_release);
                     save_settings();
                 }
             }
-            if (g_game_profile->content_get_mes_id_item_name != 0) {
+            if (g_game_profile->master_get_data_fn != 0) {
                 bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
+                bool has_steal = g_game_profile->steal_item_fn != 0;
                 if (crystal_ui::setting_toggle_row(
                         "##enemy_loot",
-                        "Show Enemy Steal / Drop",
-                        "Display localized Steal and Drop item names beneath enemies in battle (FF IV / V / VI; respects Require Libra).",
+                        has_steal ? "Show Enemy Steal / Drop" : "Show Enemy Drop",
+                        has_steal
+                            ? "Display localized Steal and Drop items with exact drop % beneath enemies in battle."
+                            : "Display localized Drop items with exact drop % beneath enemies in battle.",
                         &enemy_loot, false, g_fonts, scale, false)) {
                     g_enemy_loot.store(enemy_loot, std::memory_order_release);
                     save_settings();
@@ -1578,7 +1581,7 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
     const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->weak_vtable_off != 0;
     const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
-                           g_game_profile && g_game_profile->content_get_mes_id_item_name != 0;
+                           g_game_profile && g_game_profile->master_get_data_fn != 0;
     if (!show_atb && !show_hp && !show_weak && !show_loot) return;
     CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
     int count = 0;

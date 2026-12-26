@@ -705,6 +705,9 @@ static void ff_msg_mgr_hook(Cpu *c, uint64_t addr) {
     orig(c);
 }
 
+__attribute__((visibility("default"))) void f_7102b20190(Cpu *c) { ff_msg_mgr_hook(c, 0x7102b20190ull); }  // FF1 MessageManager::GetMessage
+__attribute__((visibility("default"))) void f_7102bace70(Cpu *c) { ff_msg_mgr_hook(c, 0x7102bace70ull); }  // FF2 MessageManager::GetMessage
+__attribute__((visibility("default"))) void f_7102aeb350(Cpu *c) { ff_msg_mgr_hook(c, 0x7102aeb350ull); }  // FF3 MessageManager::GetMessage
 __attribute__((visibility("default"))) void f_7103063450(Cpu *c) { ff_msg_mgr_hook(c, 0x7103063450ull); }  // FF4 MessageManager::GetMessage
 __attribute__((visibility("default"))) void f_7102d46260(Cpu *c) { ff_msg_mgr_hook(c, 0x7102d46260ull); }  // FF5 MessageManager::GetMessage
 __attribute__((visibility("default"))) void f_710328fdb0(Cpu *c) { ff_msg_mgr_hook(c, 0x710328fdb0ull); }  // FF6 MessageManager::GetMessage
@@ -1192,7 +1195,7 @@ static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
 }
 
 static void ff_turn_update_hp_snapshot(Cpu *c) {
-    if (!g_turn_status_info || !crystal_menu_enemy_hp()) return;
+    if (!g_turn_status_info || (!crystal_menu_enemy_hp() && !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot())) return;
     uint64_t list = LD64(g_turn_status_info + 0x18);  // List<BattleEnemyData>
     if (!list) {
         crystal_enemy_atb_clear();
@@ -1294,14 +1297,135 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         memcpy(&sx, &c->v[0], 4);
         memcpy(&sy, &c->v[1], 4);
 
+        uint32_t weak_mask = 0;
+        if (crystal_menu_enemy_weak() && param && g_game_profile->weak_vtable_off) {
+            uint64_t vt = LD64(param);
+            uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
+            uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
+            if (fn_ptr >= 0x10000ull) {
+                GuestFn fn = ff_resolve_addr(fn_ptr);
+                if (!fn) fn = dispatch_lookup(fn_ptr);
+                if (fn) {
+                    Cpu sv2 = *c;
+                    c->x[0] = param; c->x[1] = mi_ptr; c->pc = fn_ptr;
+                    fn(c);
+                    uint64_t rlist = c->x[0];
+                    *c = sv2;
+                    if (rlist >= 0x10000ull) {
+                        uint64_t ritems = LD64(rlist + 0x18);
+                        int32_t rcnt = (int32_t)LD32(rlist + 0x20);
+                        if (ritems >= 0x10000ull && rcnt > 0 && rcnt < 64) {
+                            for (int32_t ri = 0; ri < rcnt; ri++) {
+                                uint64_t ent = ritems + 0x20 + (uint64_t)ri * 16;
+                                if ((int32_t)LD32(ent + 0x00) < 0) continue;
+                                int32_t attr_id = (int32_t)LD32(ent + 0x08);
+                                int32_t type_id = (int32_t)LD32(ent + 0x0c);
+                                if ((type_id == 1 || type_id == 7 || type_id == 9) &&
+                                    attr_id >= 1 && attr_id < 31) {
+                                    weak_mask |= (1u << (uint32_t)attr_id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         out[out_n].ratio = 0.0f;
         out[out_n].screen_x = sx / cam_w;
         out[out_n].screen_y = 1.0f - (sy / cam_h);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
-        out[out_n].weak_mask = 0;
+        out[out_n].weak_mask = weak_mask;
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
+        out[out_n].steal_text[0] = '\0';
+        out[out_n].drop_count = 0;
+        out[out_n].drop_rate = 0;
+        for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
+        if (crystal_menu_enemy_loot() && g_game_profile->enemy_master_off) {
+            uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+            uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
+            uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
+            if (arr_len > 0x3b) {
+                if (g_game_profile->steal_item_fn != 0) {
+                    int32_t s1 = (int32_t)LD32(arr + 0x100);
+                    int32_t s2 = (int32_t)LD32(arr + 0x104);
+                    out[out_n].steal_id[0] = s1;
+                    out[out_n].steal_id[1] = s2;
+                    char n1[40] = {0}, n2[40] = {0};
+                    int ok1 = (s1 > 0) ? ff_resolve_content_name(c, s1, n1, sizeof(n1)) : 0;
+                    int ok2 = (s2 > 0 && s2 != s1) ? ff_resolve_content_name(c, s2, n2, sizeof(n2)) : 0;
+                    if (ok1 && ok2) {
+                        snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s", n1, n2);
+                    } else if (ok1) {
+                        snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n1);
+                    } else if (ok2) {
+                        snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n2);
+                    }
+                }
+                int32_t drop_rate = 0;
+                if (g_game_profile->monster_get_drop_rate) {
+                    GuestFn get_dr = ff_resolve_addr(g_game_profile->monster_get_drop_rate);
+                    if (get_dr) {
+                        Cpu sv_dr = *c;
+                        c->x[0] = master;
+                        c->x[1] = 0;
+                        c->pc = g_game_profile->monster_get_drop_rate;
+                        get_dr(c);
+                        drop_rate = (int32_t)c->x[0];
+                        *c = sv_dr;
+                    }
+                }
+                ff_ensure_drop_weights(c);
+                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
+                if (base_rate < 0) base_rate = 0;
+                if (base_rate > 100) base_rate = 100;
+                out[out_n].drop_rate = (uint8_t)base_rate;
+                int32_t d_ids[4] = {0, 0, 0, 0};
+                int32_t d_ws[4] = {0, 0, 0, 0};
+                int d_num = 0;
+                int32_t nonempty_w_total = 0;
+                for (int di = 0; di < 8; di++) {
+                    int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
+                    int32_t w = (g_drop_w_total > 0) ? g_drop_w[di] : 0;
+                    if (did <= 0) continue;
+                    nonempty_w_total += w;
+                    int found = -1;
+                    for (int k = 0; k < d_num; k++) {
+                        if (d_ids[k] == did) { found = k; break; }
+                    }
+                    if (found >= 0) {
+                        d_ws[found] += w;
+                    } else if (d_num < 4) {
+                        d_ids[d_num] = did;
+                        d_ws[d_num] = w;
+                        d_num++;
+                    }
+                }
+                int denom = (crystal_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
+                int out_d = 0;
+                for (int k = 0; k < d_num && out_d < 4; k++) {
+                    char d_name[40] = {0};
+                    if (!ff_resolve_content_name(c, d_ids[k], d_name, sizeof(d_name))) continue;
+                    if (denom > 0 && base_rate > 0 && d_ws[k] > 0) {
+                        double pct = (double)base_rate * (double)d_ws[k] / (double)denom;
+                        if (pct < 1.0) {
+                            snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                     "%s (<1%%)", d_name);
+                        } else {
+                            snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                     "%s (%.0f%%)", d_name, pct);
+                        }
+                    } else {
+                        snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                 "%s", d_name);
+                    }
+                    out_d++;
+                }
+                out[out_n].drop_count = (uint8_t)out_d;
+            }
+        }
         out[out_n].ready = 0;
         out[out_n].chanting = 0;
         out[out_n].scanned = 1;

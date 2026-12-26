@@ -30,6 +30,7 @@ static const GameProfile kProfiles[] = {
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
         .monster_get_drop_rate = 0x7102eb4110ull,
+        .drop_lot_item = 0x7102ee8ee0ull,
     },
     {
         .id = "ff2",
@@ -57,6 +58,7 @@ static const GameProfile kProfiles[] = {
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
         .monster_get_drop_rate = 0x7103078e40ull,
+        .drop_lot_item = 0x710308b7d0ull,
     },
     {
         .id = "ff3",
@@ -84,6 +86,7 @@ static const GameProfile kProfiles[] = {
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
         .monster_get_drop_rate = 0x7103027800ull,
+        .drop_lot_item = 0x7102f4f380ull,
     },
     {
         .id = "ff4",

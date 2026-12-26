@@ -1141,6 +1141,9 @@ __attribute__((visibility("default"))) void f_7102e15540(Cpu *c) { ff_drop_rate_
 __attribute__((visibility("default"))) void f_71032396d0(Cpu *c) { ff_drop_rate_hook(c, 0x71032396d0ull); }  // FF5
 __attribute__((visibility("default"))) void f_7102e95bd0(Cpu *c) { ff_drop_rate_hook(c, 0x7102e95bd0ull); }  // FF6
 
+__attribute__((visibility("default"))) void f_7102ee8ee0(Cpu *c) { ff_drop_lot_hook(c, 0x7102ee8ee0ull); }  // FF1
+__attribute__((visibility("default"))) void f_710308b7d0(Cpu *c) { ff_drop_lot_hook(c, 0x710308b7d0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102f4f380(Cpu *c) { ff_drop_lot_hook(c, 0x7102f4f380ull); }  // FF3
 __attribute__((visibility("default"))) void f_7102fef460(Cpu *c) { ff_drop_lot_hook(c, 0x7102fef460ull); }  // FF4
 __attribute__((visibility("default"))) void f_71031a6f10(Cpu *c) { ff_drop_lot_hook(c, 0x71031a6f10ull); }  // FF5
 __attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_hook(c, 0x7103277170ull); }  // FF6

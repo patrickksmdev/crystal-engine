@@ -66,6 +66,7 @@ std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP n
 std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
 std::atomic<bool> g_libra_bestiary{false};       // FF4/FF5/FF6: also reveal monsters unlocked in Bestiary
 std::atomic<bool> g_enemy_weak{false};           // FF4/FF5/FF6: show enemy elemental weaknesses
+std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
@@ -205,6 +206,8 @@ void load_settings_once() {
                 g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "enemy_weak") {
                 g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "drop_100") {
+                g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "exp_mult") {
                 g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             } else if (key == "gil_mult") {
@@ -245,6 +248,7 @@ void save_settings() {
     fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
@@ -856,7 +860,16 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             mult_row("##gil_mult", "Gil Multiplier",
                      "Multiply post-battle Gil rewards.", g_gil_mult, true);
             mult_row("##abp_mult", "ABP / AP Multiplier",
-                     "Multiply post-battle ABP / AP / Magic AP rewards (FF V / VI).", g_abp_mult, false);
+                     "Multiply post-battle ABP / AP / Magic AP rewards (FF V / VI).", g_abp_mult, true);
+            bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##drop_100",
+                    "Always Drop Items (100%)",
+                    "Guarantee item drops from defeated monsters that have a drop table (FF I - VI).",
+                    &drop_100, false, g_fonts, scale, false)) {
+                g_drop_100.store(drop_100, std::memory_order_release);
+                save_settings();
+            }
             ImGui::EndChild();
             ImGui::PopStyleVar();
             ImGui::Spacing();
@@ -1167,6 +1180,11 @@ float crystal_menu_gil_mult(void) {
 float crystal_menu_abp_mult(void) {
     load_settings_once();
     return g_abp_mult.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_drop_100(void) {
+    load_settings_once();
+    return g_drop_100.load(std::memory_order_relaxed);
 }
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {

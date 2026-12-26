@@ -29,6 +29,7 @@ static const GameProfile kProfiles[] = {
         .trans_get_position = 0x7103398e00ull,
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
+        .monster_get_drop_rate = 0x7102eb4110ull,
     },
     {
         .id = "ff2",
@@ -55,6 +56,7 @@ static const GameProfile kProfiles[] = {
         .trans_get_position = 0x7103360e40ull,
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
+        .monster_get_drop_rate = 0x7103078e40ull,
     },
     {
         .id = "ff3",
@@ -81,6 +83,7 @@ static const GameProfile kProfiles[] = {
         .trans_get_position = 0x7103420f70ull,
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
+        .monster_get_drop_rate = 0x7103027800ull,
     },
     {
         .id = "ff4",
@@ -116,6 +119,8 @@ static const GameProfile kProfiles[] = {
         .weak_vtable_off = 0x348u,
         .monster_get_steal1 = 0x7102e15ba0ull,
         .monster_get_steal2 = 0x7102e15c00ull,
+        .monster_get_drop_rate = 0x7102e15540ull,
+        .drop_lot_item = 0x7102fef460ull,
     },
     {
         .id = "ff5",
@@ -157,6 +162,8 @@ static const GameProfile kProfiles[] = {
         .weak_vtable_off = 0x358u,
         .monster_get_steal1 = 0x7103239f50ull,
         .monster_get_steal2 = 0x7103239fd0ull,
+        .monster_get_drop_rate = 0x71032396d0ull,
+        .drop_lot_item = 0x71031a6f10ull,
     },
     {
         .id = "ff6",
@@ -192,6 +199,8 @@ static const GameProfile kProfiles[] = {
         .weak_vtable_off = 0x348u,
         .monster_get_steal1 = 0x7102e96450ull,
         .monster_get_steal2 = 0x7102e964d0ull,
+        .monster_get_drop_rate = 0x7102e95bd0ull,
+        .drop_lot_item = 0x7103277170ull,
     },
 };
 

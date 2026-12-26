@@ -1095,6 +1095,56 @@ __attribute__((visibility("default"))) void f_7102c6ed90(Cpu *c) { ff_turn_clear
 __attribute__((visibility("default"))) void f_7102b84980(Cpu *c) { ff_turn_status_ctor_hook(c, 0x7102b84980ull); }
 __attribute__((visibility("default"))) void f_7102b85440(Cpu *c) { ff_turn_status_clear_hook(c, 0x7102b85440ull); }
 
+// Global Monster::get_DropRate hooks (FF1 - FF6)
+static void ff_drop_rate_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    orig(c);
+    if (g_game_profile && g_game_profile->monster_get_drop_rate == addr &&
+        crystal_menu_drop_100() && (int32_t)c->x[0] > 0) {
+        c->x[0] = 100u;
+    }
+}
+
+// FF4-FF6 BattleItemDropPlug::LotIndividualDropItem(Monster*)
+// If Always Drop is enabled and the weighted roll landed on an empty slot (contentId == 0),
+// pick the first non-empty DropContentId1..8 slot so a real item drops whenever one exists.
+static void ff_drop_lot_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t monster = c->x[1];
+    orig(c);
+    if (!g_game_profile || g_game_profile->drop_lot_item != addr || !crystal_menu_drop_100()) {
+        return;
+    }
+    uint64_t res = c->x[0];
+    if (res < 0x10000ull || monster < 0x10000ull) return;
+    int32_t cur_id = (int32_t)LD32(res + 0x10);
+    if (cur_id != 0) return;
+    uint64_t arr = LD64(monster + 0x18);
+    if (arr < 0x10000ull || (uint32_t)LD32(arr + 0x18) < 0x38u) return;
+    for (int s = 0; s < 8; s++) {
+        int32_t id = (int32_t)LD32(arr + 0xc0 + (uint64_t)s * 8);
+        int32_t val = (int32_t)LD32(arr + 0xc4 + (uint64_t)s * 8);
+        if (id > 0) {
+            ST32(res + 0x10, (uint32_t)id);
+            ST32(res + 0x14, (uint32_t)(val > 0 ? val : 1));
+            break;
+        }
+    }
+}
+
+__attribute__((visibility("default"))) void f_7102eb4110(Cpu *c) { ff_drop_rate_hook(c, 0x7102eb4110ull); }  // FF1
+__attribute__((visibility("default"))) void f_7103078e40(Cpu *c) { ff_drop_rate_hook(c, 0x7103078e40ull); }  // FF2
+__attribute__((visibility("default"))) void f_7103027800(Cpu *c) { ff_drop_rate_hook(c, 0x7103027800ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102e15540(Cpu *c) { ff_drop_rate_hook(c, 0x7102e15540ull); }  // FF4
+__attribute__((visibility("default"))) void f_71032396d0(Cpu *c) { ff_drop_rate_hook(c, 0x71032396d0ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102e95bd0(Cpu *c) { ff_drop_rate_hook(c, 0x7102e95bd0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102fef460(Cpu *c) { ff_drop_lot_hook(c, 0x7102fef460ull); }  // FF4
+__attribute__((visibility("default"))) void f_71031a6f10(Cpu *c) { ff_drop_lot_hook(c, 0x71031a6f10ull); }  // FF5
+__attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_hook(c, 0x7103277170ull); }  // FF6
+
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;
     (void)site;

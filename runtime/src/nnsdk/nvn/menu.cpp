@@ -63,6 +63,9 @@ std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (exp
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
 std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-space enemy HP bars
 std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
+std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
+std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
+std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
 std::mutex g_atb_mu;
 CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
 int g_atb_count = 0;
@@ -191,6 +194,12 @@ void load_settings_once() {
                 g_enemy_hp.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "enemy_hp_text") {
                 g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "exp_mult") {
+                g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+            } else if (key == "gil_mult") {
+                g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+            } else if (key == "abp_mult") {
+                g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -220,6 +229,9 @@ void save_settings() {
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
+    fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
+    fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -783,6 +795,44 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
+        if (g_game_profile && g_game_profile->cheat_get_exp != 0) {
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+            ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
+                              ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+            draw_section_label("REWARD MULTIPLIERS", scale, true);
+            static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
+            static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
+            auto mult_row = [&](const char* id, const char* title, const char* desc,
+                                std::atomic<float>& target, bool divider) {
+                float cur = target.load(std::memory_order_relaxed);
+                int idx = 2;  // default 1x
+                for (int i = 0; i < 6; i++) {
+                    if (std::fabs(cur - kMultSteps[i]) < 0.05f) {
+                        idx = i;
+                        break;
+                    }
+                }
+                const float avail_w = ImGui::GetContentRegionAvail().x;
+                const float ctrl_w = 110.0f * scale;
+                crystal_ui::draw_setting_label_col(title, desc, false, g_fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+                ImGui::SameLine(avail_w - ctrl_w);
+                ImGui::SetNextItemWidth(ctrl_w);
+                if (ImGui::Combo(id, &idx, kMultLabels, 6)) {
+                    target.store(kMultSteps[std::clamp(idx, 0, 5)], std::memory_order_release);
+                    save_settings();
+                }
+                if (divider) ImGui::Separator();
+            };
+            mult_row("##exp_mult", "EXP Multiplier",
+                     "Multiply post-battle EXP (use 0x for low-level challenge).", g_exp_mult, true);
+            mult_row("##gil_mult", "Gil Multiplier",
+                     "Multiply post-battle Gil rewards.", g_gil_mult, true);
+            mult_row("##abp_mult", "ABP / AP Multiplier",
+                     "Multiply post-battle ABP / AP / Magic AP rewards (FF V / VI).", g_abp_mult, false);
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::Spacing();
+        }
         if (g_game_profile && g_game_profile->atb_update_gauge != 0) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
             ImGui::BeginChild("##card_battle_ui", ImVec2(0, 0),
@@ -1011,6 +1061,21 @@ bool crystal_menu_enemy_hp(void) {
 bool crystal_menu_enemy_hp_text(void) {
     load_settings_once();
     return g_enemy_hp_text.load(std::memory_order_relaxed);
+}
+
+float crystal_menu_exp_mult(void) {
+    load_settings_once();
+    return g_exp_mult.load(std::memory_order_relaxed);
+}
+
+float crystal_menu_gil_mult(void) {
+    load_settings_once();
+    return g_gil_mult.load(std::memory_order_relaxed);
+}
+
+float crystal_menu_abp_mult(void) {
+    load_settings_once();
+    return g_abp_mult.load(std::memory_order_relaxed);
 }
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {

@@ -40,6 +40,11 @@ typedef struct GameProfile {
     uint32_t atb_dict_off;          // BattleProgressATB::gaugeStatusDictionary offset
     uint32_t unit_info_off;         // BattleUnitData::BattleUnitDataInfo offset
     uint32_t info_entity_off;       // BattleUnitDataInfo::BattleSpriteEntity offset
+
+    // Global reward multipliers (FF1-FF6; Last.Management.CheatSettingsClient)
+    uint64_t cheat_get_exp;         // CheatSettingsClient::GetResultExp
+    uint64_t cheat_get_gil;         // CheatSettingsClient::GetResultGil
+    uint64_t cheat_get_abp;         // CheatSettingsClient::GetResultAbp
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

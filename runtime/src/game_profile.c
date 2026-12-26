@@ -13,6 +13,9 @@ static const GameProfile kProfiles[] = {
         .gc_heap_lo_ptr = 0x710503e250ull,
         .gc_heap_hi_ptr = 0x710503e258ull,
         .gc_mark_fn = 0x71010efa40ull,
+        .cheat_get_exp = 0x7102ebf390ull,
+        .cheat_get_gil = 0x7102ebf410ull,
+        .cheat_get_abp = 0x7102ebf510ull,
     },
     {
         .id = "ff2",
@@ -23,6 +26,9 @@ static const GameProfile kProfiles[] = {
         .gc_heap_lo_ptr = 0x7105070b38ull,
         .gc_heap_hi_ptr = 0x7105070b40ull,
         .gc_mark_fn = 0x71010ef8e0ull,
+        .cheat_get_exp = 0x7102eec6e0ull,
+        .cheat_get_gil = 0x7102eec760ull,
+        .cheat_get_abp = 0x7102eec860ull,
     },
     {
         .id = "ff3",
@@ -33,6 +39,9 @@ static const GameProfile kProfiles[] = {
         .gc_heap_lo_ptr = 0x7105126ee0ull,
         .gc_heap_hi_ptr = 0x7105126ee8ull,
         .gc_mark_fn = 0x71010ef9d0ull,
+        .cheat_get_exp = 0x7102d6f980ull,
+        .cheat_get_gil = 0x7102d6fa00ull,
+        .cheat_get_abp = 0x7102d6fb00ull,
     },
     {
         .id = "ff4",
@@ -56,6 +65,9 @@ static const GameProfile kProfiles[] = {
         .atb_dict_off = 0x28u,
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
+        .cheat_get_exp = 0x7103193a90ull,
+        .cheat_get_gil = 0x7103193b10ull,
+        .cheat_get_abp = 0x7103193c10ull,
     },
     {
         .id = "ff5",
@@ -85,6 +97,9 @@ static const GameProfile kProfiles[] = {
         .atb_dict_off = 0x28u,
         .unit_info_off = 0x28u,
         .info_entity_off = 0x18u,
+        .cheat_get_exp = 0x7102bde5a0ull,
+        .cheat_get_gil = 0x7102bde630ull,
+        .cheat_get_abp = 0x7102bde750ull,
     },
     {
         .id = "ff6",
@@ -108,6 +123,9 @@ static const GameProfile kProfiles[] = {
         .atb_dict_off = 0x28u,
         .unit_info_off = 0x30u,
         .info_entity_off = 0x18u,
+        .cheat_get_exp = 0x7102f36020ull,
+        .cheat_get_gil = 0x7102f360b0ull,
+        .cheat_get_abp = 0x7102f361d0ull,
     },
 };
 

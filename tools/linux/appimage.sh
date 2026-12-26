@@ -28,13 +28,13 @@ install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
 install -m 644 "$ROOT/tools/linux/crystal-engine.desktop" "$APPDIR/io.github.patrickksmdev.CrystalEngine.desktop"
 mkdir -p "$APPDIR/usr/share/applications"
 install -m 644 "$ROOT/tools/linux/crystal-engine.desktop" "$APPDIR/usr/share/applications/io.github.patrickksmdev.CrystalEngine.desktop"
-if [ -f "$ROOT/tools/linux/echo-recomp.svg" ]; then
-    install -m 644 "$ROOT/tools/linux/echo-recomp.svg" "$APPDIR/crystal-engine.svg"
+if [ -f "$ROOT/tools/linux/crystal-engine.svg" ]; then
+    install -m 644 "$ROOT/tools/linux/crystal-engine.svg" "$APPDIR/crystal-engine.svg"
 fi
-if [ -f "$ROOT/tools/linux/echo-recomp.png" ]; then
-    install -m 644 "$ROOT/tools/linux/echo-recomp.png" "$APPDIR/crystal-engine.png"
+if [ -f "$ROOT/tools/linux/crystal-engine.png" ]; then
+    install -m 644 "$ROOT/tools/linux/crystal-engine.png" "$APPDIR/crystal-engine.png"
     mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-    install -m 644 "$ROOT/tools/linux/echo-recomp.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/crystal-engine.png"
+    install -m 644 "$ROOT/tools/linux/crystal-engine.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/crystal-engine.png"
     ln -sf crystal-engine.png "$APPDIR/.DirIcon"
 fi
 if [ -f "$ROOT/recomplauncher.json" ]; then

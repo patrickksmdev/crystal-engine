@@ -115,6 +115,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **`Require Libra (Scan) for Enemy HP` + `Also Reveal Bestiary Monsters` (FF IV–VI, `F1 → Mods` → `BATTLE UI OVERLAYS`, desligados por padrão):**
   - Hook em `ScanBattleFunction::AddHpMessageId` (`targetUnitData` em `+0x78` FF4/FF6 e `+0x88` FF5) que mantém barra e números de HP ocultos até o jogador lançar `Libra`/`Scan` naquele tipo de monstro durante a batalha (`66ae559`).
   - Toggle separado `Also Reveal Bestiary Monsters` via `PictureBookClient::GetPictureBooks` (`IsRelease = +0x20`, `GroupMonsters = +0x28`), liberando automaticamente inimigos já registrados no Bestiário enquanto mantém inéditos/bosses ocultos até usar `Libra` (`53e217b`). Opções filhas de HP aninhadas na UI. Validado in-game nos 3 jogos.
+- [x] **Fraquezas elementais nos inimigos (FF IV–VI, `F1 → Mods` → `Show Enemy Weaknesses`, desligado por padrão):**
+  - Lê `ConfirmedResistanceAttributeList()` (`Dictionary<AttributeType, ResistanceAttributeType>`) via vtable (`+0x348` FF4/FF6, `+0x358` FF5) e renderiza tags coloridas individuais por elemento abaixo da barra de ATB/HP, respeitando `Require Libra` / Bestiário (`5659cb8`). Validado in-game.
 
 ## Comandos úteis
 ```bash

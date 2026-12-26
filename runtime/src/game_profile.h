@@ -23,7 +23,6 @@ typedef struct GameProfile {
     uint64_t ff5_remove_passive;    // Serial.FF5.Management.JobInfomationData::RemovePassive
     uint64_t ff5_change_parameter;  // Serial.FF5.Management.JobInfomationData::ChangeParameter
     uint64_t ff5_get_param_helper;  // OwnedCharacterData.Parameter helper (used by ResetCorrectionParameter)
-    uint64_t ff5_get_result_abp;    // Last.Management.CheatSettingsClient::GetResultAbp
     uint64_t ff5_can_equipped;      // Serial.FF5.Management.JobInfomationData::CanEquipped
     uint64_t ff5_free_cmd_enabled;  // non-zero when FF5 free-command-slots hooks are mapped for this build
 } GameProfile;

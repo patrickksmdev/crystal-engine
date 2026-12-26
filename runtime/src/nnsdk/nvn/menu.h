@@ -28,7 +28,6 @@ void crystal_menu_set_turbo_held(bool held);
 void crystal_menu_toggle_turbo(void);
 bool crystal_menu_ff5_master_passives(void);
 bool crystal_menu_ff5_master_stats(void);
-bool crystal_menu_ff5_abp_100(void);
 bool crystal_menu_ff5_all_equip(void);
 bool crystal_menu_ff5_free_commands(void);
 uint64_t crystal_game_ticks(uint64_t real_ticks);

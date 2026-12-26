@@ -155,7 +155,6 @@ void rt_dispatch(Cpu *c) {
 
 extern bool crystal_menu_ff5_master_passives(void);
 extern bool crystal_menu_ff5_master_stats(void);
-extern bool crystal_menu_ff5_abp_100(void);
 extern bool crystal_menu_ff5_all_equip(void);
 extern bool crystal_menu_ff5_free_commands(void);
 
@@ -314,23 +313,6 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     c->x[30] = orig_x30;
     c->sp = orig_sp;
     in_hook = 0;
-}
-
-__attribute__((visibility("default")))
-void f_7102bde750(Cpu *c) {  // Last.Management.CheatSettingsClient::GetResultAbp
-    static GuestFn orig = NULL;
-    static int abp_log_count = 0;
-    if (!orig) orig = ff5_resolve_orig("f_7102bde750");
-    if (g_game_profile && g_game_profile->ff5_get_result_abp == 0x7102bde750ull &&
-        crystal_menu_ff5_abp_100()) {
-        uint32_t orig_abp = (uint32_t)c->x[1];
-        if (abp_log_count++ < 20) {
-            LOG("[ff5-mod] ABP override: %u -> 100\n", orig_abp);
-        }
-        c->x[0] = 100u;
-        return;
-    }
-    if (orig) orig(c);
 }
 
 __attribute__((visibility("default")))

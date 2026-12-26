@@ -58,7 +58,6 @@ std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_ff5_master_passives{false};  // FF5: keep mastered job passives on all jobs
 std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat bonuses on all jobs
-std::atomic<bool> g_ff5_abp_100{false};          // FF5: award 100 ABP per battle (test helper)
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
 std::mutex g_vclock_mu;
@@ -176,8 +175,6 @@ void load_settings_once() {
                 g_ff5_master_passives.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "ff5_master_stats") {
                 g_ff5_master_stats.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "ff5_abp_100") {
-                g_ff5_abp_100.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "ff5_all_equip") {
                 g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "ff5_free_commands") {
@@ -206,7 +203,6 @@ void save_settings() {
     fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
     fprintf(f, "ff5_master_passives=%d\n", g_ff5_master_passives.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "ff5_abp_100=%d\n", g_ff5_abp_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
@@ -795,15 +791,6 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 g_ff5_master_stats.store(ms, std::memory_order_release);
                 save_settings();
             }
-            bool abp100 = g_ff5_abp_100.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
-                    "##ff5_abp_100",
-                    "100 ABP per Battle (Test)",
-                    "Override post-battle ABP reward to 100 for quickly testing mastered jobs.",
-                    &abp100, false, g_fonts, scale, true)) {
-                g_ff5_abp_100.store(abp100, std::memory_order_release);
-                save_settings();
-            }
             bool all_eq = g_ff5_all_equip.load(std::memory_order_relaxed);
             if (crystal_ui::setting_toggle_row(
                     "##ff5_all_equip",
@@ -946,11 +933,6 @@ bool crystal_menu_ff5_master_passives(void) {
 bool crystal_menu_ff5_master_stats(void) {
     load_settings_once();
     return g_ff5_master_stats.load(std::memory_order_relaxed);
-}
-
-bool crystal_menu_ff5_abp_100(void) {
-    load_settings_once();
-    return g_ff5_abp_100.load(std::memory_order_relaxed);
 }
 
 bool crystal_menu_ff5_all_equip(void) {

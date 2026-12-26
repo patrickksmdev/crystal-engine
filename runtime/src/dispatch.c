@@ -781,6 +781,49 @@ static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t
     return out[0] != '\0';
 }
 
+static const GameProfile *g_drop_w_profile = NULL;
+static int32_t g_drop_w[8] = {0};
+static int32_t g_drop_w_total = 0;
+
+static void ff_ensure_drop_weights(Cpu *c) {
+    if (!g_game_profile || !g_game_profile->drop_weight_fn || !g_game_profile->drop_weight_base) return;
+    if (g_drop_w_profile == g_game_profile && g_drop_w_total > 0) return;
+    GuestFn get_w = ff_resolve_addr(g_game_profile->drop_weight_fn);
+    GuestFn init_meta = g_game_profile->il2cpp_init_meta_fn
+                            ? ff_resolve_addr(g_game_profile->il2cpp_init_meta_fn) : NULL;
+    if (!get_w) return;
+    static const uint32_t kSlotOff[8] = {0x10, 0x30, 0x38, 0x18, 0x28, 0x08, 0x20, 0x00};
+    Cpu sv = *c;
+    int32_t total = 0;
+    for (int i = 0; i < 8; i++) {
+        uint64_t key_p = LD64(g_game_profile->drop_weight_base + kSlotOff[i]);
+        int32_t w = 0;
+        if (key_p >= 0x10000ull) {
+            uint64_t key = LD64(key_p);
+            if (key < 0x1000000000ull && init_meta) {
+                c->x[0] = key_p;
+                c->pc = g_game_profile->il2cpp_init_meta_fn;
+                init_meta(c);
+                key = LD64(key_p);
+            }
+            if (key >= 0x1000000000ull) {
+                c->x[0] = key;
+                c->x[1] = 0;
+                c->pc = g_game_profile->drop_weight_fn;
+                get_w(c);
+                w = (int32_t)c->x[0];
+            }
+        }
+        g_drop_w[i] = (w > 0) ? w : 0;
+        total += g_drop_w[i];
+    }
+    *c = sv;
+    g_drop_w_total = total;
+    if (total > 0) {
+        g_drop_w_profile = g_game_profile;
+    }
+}
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -1004,30 +1047,54 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                         *c = sv_dr;
                     }
                 }
+                ff_ensure_drop_weights(c);
                 int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
                 if (base_rate < 0) base_rate = 0;
                 if (base_rate > 100) base_rate = 100;
                 out[out_n].drop_rate = (uint8_t)base_rate;
-                // Collect up to 4 distinct drop item names across all 8 slots.
+                // Collect up to 4 distinct drop items across all 8 slots, summing their exact global slot weights.
                 int32_t d_ids[4] = {0, 0, 0, 0};
+                int32_t d_ws[4] = {0, 0, 0, 0};
                 int d_num = 0;
+                int32_t nonempty_w_total = 0;
                 for (int di = 0; di < 8; di++) {
                     int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
+                    int32_t w = (g_drop_w_total > 0) ? g_drop_w[di] : 0;
                     if (did <= 0) continue;
-                    int dup = 0;
+                    nonempty_w_total += w;
+                    int found = -1;
                     for (int k = 0; k < d_num; k++) {
-                        if (d_ids[k] == did) { dup = 1; break; }
+                        if (d_ids[k] == did) { found = k; break; }
                     }
-                    if (!dup && d_num < 4) {
-                        char d_name[40] = {0};
-                        if (ff_resolve_content_name(c, did, d_name, sizeof(d_name))) {
-                            d_ids[d_num] = did;
-                            snprintf(out[out_n].drop_text[d_num], sizeof(out[out_n].drop_text[0]), "%s", d_name);
-                            d_num++;
-                        }
+                    if (found >= 0) {
+                        d_ws[found] += w;
+                    } else if (d_num < 4) {
+                        d_ids[d_num] = did;
+                        d_ws[d_num] = w;
+                        d_num++;
                     }
                 }
-                out[out_n].drop_count = (uint8_t)d_num;
+                int denom = (crystal_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
+                int out_d = 0;
+                for (int k = 0; k < d_num && out_d < 4; k++) {
+                    char d_name[40] = {0};
+                    if (!ff_resolve_content_name(c, d_ids[k], d_name, sizeof(d_name))) continue;
+                    if (denom > 0 && base_rate > 0 && d_ws[k] > 0) {
+                        double pct = (double)base_rate * (double)d_ws[k] / (double)denom;
+                        if (pct < 1.0) {
+                            snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                     "%s (<1%%)", d_name);
+                        } else {
+                            snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                     "%s (%.0f%%)", d_name, pct);
+                        }
+                    } else {
+                        snprintf(out[out_n].drop_text[out_d], sizeof(out[out_n].drop_text[0]),
+                                 "%s", d_name);
+                    }
+                    out_d++;
+                }
+                out[out_n].drop_count = (uint8_t)out_d;
             }
         }
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;

@@ -72,6 +72,9 @@ typedef struct GameProfile {
     uint64_t master_get_inst_mi_slot;      // GOT slot -> MethodInfo* for get_Instance
     uint64_t master_get_data_fn;           // MasterManager::GetData<T>(int)
     uint64_t content_get_data_mi_slot;     // GOT slot -> MethodInfo* for GetData<Content>
+    uint64_t drop_weight_fn;               // Global drop-slot weight lookup(string key) -> int
+    uint64_t drop_weight_base;             // First of 8 consecutive GOT slots for slot weight keys
+    uint64_t il2cpp_init_meta_fn;          // il2cpp_codegen_initialize_runtime_metadata
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

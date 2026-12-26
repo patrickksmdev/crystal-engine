@@ -134,6 +134,9 @@ static const GameProfile kProfiles[] = {
         .master_get_inst_mi_slot = 0x71050ad8c0ull,
         .master_get_data_fn = 0x7102c7a730ull,
         .content_get_data_mi_slot = 0x71050ba168ull,
+        .drop_weight_fn = 0x71030278d0ull,
+        .drop_weight_base = 0x71050db0b8ull,
+        .il2cpp_init_meta_fn = 0x710110cfc0ull,
     },
     {
         .id = "ff5",
@@ -185,6 +188,9 @@ static const GameProfile kProfiles[] = {
         .master_get_inst_mi_slot = 0x71053a1dd0ull,
         .master_get_data_fn = 0x71031d2130ull,
         .content_get_data_mi_slot = 0x71053a2d28ull,
+        .drop_weight_fn = 0x7102d37340ull,
+        .drop_weight_base = 0x71053d6438ull,
+        .il2cpp_init_meta_fn = 0x710110c380ull,
     },
     {
         .id = "ff6",
@@ -230,6 +236,9 @@ static const GameProfile kProfiles[] = {
         .master_get_inst_mi_slot = 0x710569c8e0ull,
         .master_get_data_fn = 0x7102f7c120ull,
         .content_get_data_mi_slot = 0x710569c9c8ull,
+        .drop_weight_fn = 0x7102d896d0ull,
+        .drop_weight_base = 0x71056d4ac8ull,
+        .il2cpp_init_meta_fn = 0x7101114e40ull,
     },
 };
 

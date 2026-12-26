@@ -50,6 +50,7 @@ typedef struct {
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);
 void crystal_enemy_atb_clear(void);
+void crystal_set_in_battle(bool in_battle);
 uint64_t crystal_game_ticks(uint64_t real_ticks);
 int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap);
 

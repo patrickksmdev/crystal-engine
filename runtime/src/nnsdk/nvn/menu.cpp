@@ -66,6 +66,8 @@ std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP n
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
+std::atomic<bool> g_auto_turbo_battle{false};    // FF4/FF5/FF6: auto-enable turbo during battle
+std::atomic<bool> g_in_battle{false};            // set by game-thread BattleProgressATB hooks
 std::mutex g_atb_mu;
 CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
 int g_atb_count = 0;
@@ -200,6 +202,8 @@ void load_settings_once() {
                 g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             } else if (key == "abp_mult") {
                 g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+            } else if (key == "auto_turbo_battle") {
+                g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -232,6 +236,7 @@ void save_settings() {
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
+    fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -863,8 +868,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_hp_text",
                     "Show Enemy HP Numbers",
                     "Display numeric HP / MaxHP above enemy HP bars.",
-                    &enemy_hp_text, false, g_fonts, scale, false)) {
+                    &enemy_hp_text, false, g_fonts, scale, true)) {
                 g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
+                save_settings();
+            }
+            bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##auto_turbo_battle",
+                    "Auto-Turbo in Battle",
+                    "Automatically enable configured Turbo speed during battles and return to 1x afterwards.",
+                    &auto_turbo, false, g_fonts, scale, false)) {
+                g_auto_turbo_battle.store(auto_turbo, std::memory_order_release);
                 save_settings();
             }
             ImGui::EndChild();
@@ -1017,7 +1031,10 @@ void crystal_menu_close(void) {
 
 int crystal_menu_turbo_factor(void) {
     if (g_open.load(std::memory_order_relaxed)) return 1;
-    if (g_turbo_held.load(std::memory_order_relaxed) || g_turbo_toggle.load(std::memory_order_relaxed)) {
+    if (g_turbo_held.load(std::memory_order_relaxed) ||
+        g_turbo_toggle.load(std::memory_order_relaxed) ||
+        (g_auto_turbo_battle.load(std::memory_order_relaxed) &&
+         g_in_battle.load(std::memory_order_relaxed))) {
         return std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4);
     }
     return 1;
@@ -1092,6 +1109,10 @@ void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int cou
 void crystal_enemy_atb_clear(void) {
     std::lock_guard lock(g_atb_mu);
     g_atb_count = 0;
+}
+
+void crystal_set_in_battle(bool in_battle) {
+    g_in_battle.store(in_battle, std::memory_order_relaxed);
 }
 
 void crystal_menu_set_turbo_held(bool held) {

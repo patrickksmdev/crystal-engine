@@ -563,6 +563,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
+    crystal_set_in_battle(true);
     if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
@@ -710,6 +711,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && g_game_profile->atb_clear == addr) {
+        crystal_set_in_battle(false);
         crystal_enemy_atb_clear();
     }
     orig(c);

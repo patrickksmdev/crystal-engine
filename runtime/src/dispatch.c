@@ -658,6 +658,8 @@ static void ff_scan_hook(Cpu *c, uint64_t addr) {
 // FF4/FF5/FF6 ScanBattleFunction::AddHpMessageId
 __attribute__((visibility("default"))) void f_7102d72e70(Cpu *c) { ff_scan_hook(c, 0x7102d72e70ull); }
 __attribute__((visibility("default"))) void f_7102ed14f0(Cpu *c) { ff_scan_hook(c, 0x7102ed14f0ull); }
+__attribute__((visibility("default"))) void f_7102c38b40(Cpu *c) { ff_scan_hook(c, 0x7102c38b40ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102d3d310(Cpu *c) { ff_scan_hook(c, 0x7102d3d310ull); }  // FF3
 __attribute__((visibility("default"))) void f_71031174f0(Cpu *c) { ff_scan_hook(c, 0x71031174f0ull); }
 
 static uint64_t g_msg_mgr = 0;
@@ -1378,8 +1380,15 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         memcpy(&sx, &c->v[0], 4);
         memcpy(&sy, &c->v[1], 4);
 
+        uint8_t scanned = 1;
+        if (crystal_menu_require_libra() && g_game_profile->scan_add_hp_msg != 0) {
+            ff_bestiary_sync_once(c);
+            int32_t mid = ff_get_enemy_monster_id(c, unit);
+            scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
+        }
+
         uint32_t weak_mask = 0;
-        if (crystal_menu_enemy_weak() && param && g_game_profile->weak_vtable_off) {
+        if (crystal_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
             uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
@@ -1424,7 +1433,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
-        if (crystal_menu_enemy_loot() && g_game_profile->enemy_master_off) {
+        if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
             uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
             uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
@@ -1509,7 +1518,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         }
         out[out_n].ready = 0;
         out[out_n].chanting = 0;
-        out[out_n].scanned = 1;
+        out[out_n].scanned = scanned;
         out_n++;
     }
 

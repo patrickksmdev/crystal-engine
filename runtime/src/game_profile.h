@@ -25,6 +25,21 @@ typedef struct GameProfile {
     uint64_t ff5_get_param_helper;  // OwnedCharacterData.Parameter helper (used by ResetCorrectionParameter)
     uint64_t ff5_can_equipped;      // Serial.FF5.Management.JobInfomationData::CanEquipped
     uint64_t ff5_free_cmd_enabled;  // non-zero when FF5 free-command-slots hooks are mapped for this build
+
+    // Optional Enemy ATB overlay hooks (FF4/FF5/FF6; 0 = not applicable)
+    uint64_t atb_update_gauge;      // Last.Battle.BattleProgressATB::UpdateGauge
+    uint64_t atb_clear;             // Last.Battle.BattleProgressATB::Clear
+    uint64_t atb_is_chanting;       // Last.Battle.BattleProgressATB::IsChantTimeActDataByUnit
+    uint64_t cam_get_main;          // UnityEngine.Camera::get_allCameras
+    uint64_t cam_world_to_screen;   // UnityEngine.Camera::WorldToScreenPoint(Vector3)
+    uint64_t obj_get_name;          // UnityEngine.Object::get_name
+    uint64_t cam_get_pixel_w;       // UnityEngine.Camera::get_pixelWidth
+    uint64_t cam_get_pixel_h;       // UnityEngine.Camera::get_pixelHeight
+    uint64_t comp_get_transform;    // UnityEngine.Component::get_transform
+    uint64_t trans_get_position;    // UnityEngine.Transform::get_position
+    uint32_t atb_dict_off;          // BattleProgressATB::gaugeStatusDictionary offset
+    uint32_t unit_info_off;         // BattleUnitData::BattleUnitDataInfo offset
+    uint32_t info_entity_off;       // BattleUnitDataInfo::BattleSpriteEntity offset
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

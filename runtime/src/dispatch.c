@@ -535,6 +535,192 @@ void f_7102b0ced0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand4
     ff5_change_cmd_hook(c, "f_7102b0ced0", 4);
 }
 
+// ---------------------------------------------------------------------------
+// Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
+// ---------------------------------------------------------------------------
+#include "nnsdk/nvn/menu.h"
+
+static GuestFn ff_resolve_addr(uint64_t addr) {
+    char sym[32];
+    snprintf(sym, sizeof(sym), "f_%llx", (unsigned long long)addr);
+    return ff5_resolve_orig(sym);
+}
+
+static int ff_is_enemy_unit(uint64_t unit_ptr) {
+    if (!unit_ptr) return 0;
+    uint64_t klass = LD64(unit_ptr);
+    if (!klass) return 0;
+    uint64_t name_ptr = LD64(klass + 0x10);
+    if (!name_ptr) return 0;
+    const char *name = (const char *)(uintptr_t)name_ptr;
+    return strcmp(name, "BattleEnemyData") == 0;
+}
+
+static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t atb_this = c->x[0];
+    orig(c);
+
+    if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
+    if (!crystal_menu_enemy_atb() || !atb_this) return;
+
+    uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
+    if (!dict) {
+        crystal_enemy_atb_clear();
+        return;
+    }
+    uint64_t entries = LD64(dict + 0x18);
+    int32_t count = (int32_t)LD32(dict + 0x20);
+    if (!entries || count <= 0 || count > 64) {
+        crystal_enemy_atb_clear();
+        return;
+    }
+
+    GuestFn cam_get_all = ff_resolve_addr(g_game_profile->cam_get_main);
+    GuestFn cam_w2s     = ff_resolve_addr(g_game_profile->cam_world_to_screen);
+    GuestFn obj_name    = ff_resolve_addr(g_game_profile->obj_get_name);
+    GuestFn cam_pw      = ff_resolve_addr(g_game_profile->cam_get_pixel_w);
+    GuestFn cam_ph      = ff_resolve_addr(g_game_profile->cam_get_pixel_h);
+    GuestFn comp_get_tr = ff_resolve_addr(g_game_profile->comp_get_transform);
+    GuestFn tr_get_pos  = ff_resolve_addr(g_game_profile->trans_get_position);
+    GuestFn is_chant    = ff_resolve_addr(g_game_profile->atb_is_chanting);
+    if (!cam_get_all || !cam_w2s || !obj_name || !cam_pw || !cam_ph || !comp_get_tr || !tr_get_pos) {
+        return;
+    }
+
+    Cpu saved = *c;
+    // Find "CameraBattle" among active cameras (it renders to a 384x216 pixel-art RT).
+    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->cam_get_main;
+    cam_get_all(c);
+    uint64_t cam_arr = c->x[0];
+    int32_t cam_len = cam_arr ? (int32_t)LD32(cam_arr + 0x18) : 0;
+    uint64_t battle_cam = 0;
+    for (int32_t ci = 0; ci < cam_len; ci++) {
+        uint64_t cam = LD64(cam_arr + 0x20 + (uint64_t)ci * 8);
+        if (!cam) continue;
+        c->x[0] = cam; c->x[1] = 0; c->pc = g_game_profile->obj_get_name;
+        obj_name(c);
+        uint64_t str = c->x[0];
+        if (!str) continue;
+        int32_t sl = (int32_t)LD32(str + 0x10);
+        if (sl == 12) {  // "CameraBattle"
+            static const char kBattleCam[] = "CameraBattle";
+            int match = 1;
+            for (int k = 0; k < 12; k++) {
+                if (LD16(str + 0x14 + (uint64_t)k * 2) != (uint16_t)kBattleCam[k]) {
+                    match = 0;
+                    break;
+                }
+            }
+            if (match) {
+                battle_cam = cam;
+                break;
+            }
+        }
+    }
+    if (!battle_cam) {
+        *c = saved;
+        crystal_enemy_atb_clear();
+        return;
+    }
+
+    // Divide WorldToScreenPoint by CameraBattle's own pixel dimensions (e.g. 384x216).
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_w;
+    cam_pw(c);
+    float cam_w = (float)(int32_t)c->x[0];
+
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_h;
+    cam_ph(c);
+    float cam_h = (float)(int32_t)c->x[0];
+
+    if (cam_w < 1.0f || cam_h < 1.0f) {
+        *c = saved;
+        return;
+    }
+
+    CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
+    int out_n = 0;
+    for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
+        uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
+        if ((int32_t)LD32(ent + 0x00) < 0) continue;
+        uint64_t unit = LD64(ent + 0x08);
+        if (!unit || !ff_is_enemy_unit(unit)) continue;
+        float gauge = 0.0f;
+        uint32_t raw_g = LD32(ent + 0x10);
+        memcpy(&gauge, &raw_g, sizeof(float));
+
+        uint64_t info = LD64(unit + g_game_profile->unit_info_off);
+        uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
+        if (!entity) continue;
+
+        c->x[0] = entity; c->x[1] = 0; c->pc = g_game_profile->comp_get_transform;
+        comp_get_tr(c);
+        uint64_t tr = c->x[0];
+        if (!tr) continue;
+
+        c->x[0] = tr; c->x[1] = 0; c->pc = g_game_profile->trans_get_position;
+        tr_get_pos(c);
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        memcpy(&wx, &c->v[0], 4);
+        memcpy(&wy, &c->v[1], 4);
+        memcpy(&wz, &c->v[2], 4);
+
+        c->x[0] = battle_cam;
+        memset(&c->v[0], 0, 16); memcpy(&c->v[0], &wx, 4);
+        memset(&c->v[1], 0, 16); memcpy(&c->v[1], &wy, 4);
+        memset(&c->v[2], 0, 16); memcpy(&c->v[2], &wz, 4);
+        c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+        cam_w2s(c);
+        float sx = 0.0f, sy = 0.0f;
+        memcpy(&sx, &c->v[0], 4);
+        memcpy(&sy, &c->v[1], 4);
+
+        uint8_t chanting = 0;
+        if (is_chant) {
+            c->x[0] = atb_this; c->x[1] = unit; c->x[2] = 0;
+            c->pc = g_game_profile->atb_is_chanting;
+            is_chant(c);
+            chanting = (uint8_t)(c->x[0] & 1);
+        }
+
+        float ratio = gauge / 100.0f;
+        if (ratio < 0.0f) ratio = 0.0f;
+        if (ratio > 1.0f) ratio = 1.0f;
+
+        out[out_n].ratio = ratio;
+        out[out_n].screen_x = sx / cam_w;
+        out[out_n].screen_y = 1.0f - (sy / cam_h);
+        out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
+        out[out_n].chanting = chanting;
+        out_n++;
+    }
+
+    *c = saved;
+    crystal_enemy_atb_set_snapshot(out, out_n);
+}
+
+static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->atb_clear == addr) {
+        crystal_enemy_atb_clear();
+    }
+    orig(c);
+}
+
+// FF4 BattleProgressATB
+__attribute__((visibility("default"))) void f_7102be28a0(Cpu *c) { ff_atb_update_gauge_hook(c, 0x7102be28a0ull); }
+__attribute__((visibility("default"))) void f_7102be60e0(Cpu *c) { ff_atb_clear_hook(c, 0x7102be60e0ull); }
+
+// FF5 BattleProgressATB
+__attribute__((visibility("default"))) void f_71030f86d0(Cpu *c) { ff_atb_update_gauge_hook(c, 0x71030f86d0ull); }
+__attribute__((visibility("default"))) void f_71030fd2f0(Cpu *c) { ff_atb_clear_hook(c, 0x71030fd2f0ull); }
+
+// FF6 BattleProgressATB
+__attribute__((visibility("default"))) void f_71033263d0(Cpu *c) { ff_atb_update_gauge_hook(c, 0x71033263d0ull); }
+__attribute__((visibility("default"))) void f_710332af30(Cpu *c) { ff_atb_clear_hook(c, 0x710332af30ull); }
+
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;
     (void)site;

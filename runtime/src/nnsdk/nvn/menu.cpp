@@ -60,6 +60,10 @@ std::atomic<bool> g_ff5_master_passives{false};  // FF5: keep mastered job passi
 std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat bonuses on all jobs
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
+std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
+std::mutex g_atb_mu;
+CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
+int g_atb_count = 0;
 std::mutex g_vclock_mu;
 uint64_t g_vclock_last_real = 0;
 uint64_t g_vclock_virt = 0;
@@ -179,6 +183,8 @@ void load_settings_once() {
                 g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "ff5_free_commands") {
                 g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "enemy_atb") {
+                g_enemy_atb.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -205,6 +211,7 @@ void save_settings() {
     fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -768,6 +775,25 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
+        if (g_game_profile && g_game_profile->atb_update_gauge != 0) {
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+            ImGui::BeginChild("##card_battle_ui", ImVec2(0, 0),
+                              ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+            draw_section_label("BATTLE UI OVERLAYS", scale, true);
+            bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##enemy_atb",
+                    "Show Enemy ATB Bars",
+                    "Display an ATB gauge beneath each enemy in battle (FF IV / V / VI).",
+                    &enemy_atb, false, g_fonts, scale, false)) {
+                g_enemy_atb.store(enemy_atb, std::memory_order_release);
+                if (!enemy_atb) crystal_enemy_atb_clear();
+                save_settings();
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::Spacing();
+        }
         if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff5") == 0) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
             ImGui::BeginChild("##card_ff5_mods", ImVec2(0, 0),
@@ -943,6 +969,27 @@ bool crystal_menu_ff5_all_equip(void) {
 bool crystal_menu_ff5_free_commands(void) {
     load_settings_once();
     return g_ff5_free_commands.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_atb(void) {
+    load_settings_once();
+    return g_enemy_atb.load(std::memory_order_relaxed);
+}
+
+void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {
+    std::lock_guard lock(g_atb_mu);
+    if (!entries || count <= 0) {
+        g_atb_count = 0;
+        return;
+    }
+    if (count > CRYSTAL_MAX_ENEMY_ATB) count = CRYSTAL_MAX_ENEMY_ATB;
+    memcpy(g_atb_entries, entries, (size_t)count * sizeof(CrystalEnemyAtbEntry));
+    g_atb_count = count;
+}
+
+void crystal_enemy_atb_clear(void) {
+    std::lock_guard lock(g_atb_mu);
+    g_atb_count = 0;
 }
 
 void crystal_menu_set_turbo_held(bool held) {
@@ -1260,11 +1307,58 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
     ImGui::PopStyleColor(2);
 }
 
+void draw_enemy_atb_bars(VkExtent2D extent) {
+    if (!g_enemy_atb.load(std::memory_order_relaxed)) return;
+    CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
+    int count = 0;
+    {
+        std::lock_guard lock(g_atb_mu);
+        count = g_atb_count;
+        if (count > 0) {
+            memcpy(local, g_atb_entries, (size_t)count * sizeof(CrystalEnemyAtbEntry));
+        }
+    }
+    if (count <= 0) return;
+    const float scale = std::clamp(extent.height / 720.0f, 0.75f, 2.5f);
+    const float bar_w = 56.0f * scale;
+    const float bar_h = 6.0f * scale;
+    const float pad = 1.5f * scale;
+    const float rounding = 2.0f * scale;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    for (int i = 0; i < count; i++) {
+        const auto& e = local[i];
+        float ratio = std::clamp(e.ratio, 0.0f, 1.0f);
+        float cx = e.screen_x * (float)extent.width;
+        float cy = e.screen_y * (float)extent.height + 10.0f * scale;
+        if (cx < -bar_w || cx > (float)extent.width + bar_w ||
+            cy < -bar_h || cy > (float)extent.height + bar_h) {
+            continue;
+        }
+        ImVec2 bg_min(cx - bar_w * 0.5f - pad, cy - pad);
+        ImVec2 bg_max(cx + bar_w * 0.5f + pad, cy + bar_h + pad);
+        dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 200), rounding);
+        dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
+        if (ratio > 0.0f) {
+            ImU32 fill_col = e.chanting ? IM_COL32(225, 110, 255, 240)
+                             : e.ready  ? IM_COL32(250, 205, 80, 245)
+                                        : IM_COL32(75, 195, 255, 235);
+            ImVec2 f_min(cx - bar_w * 0.5f, cy);
+            ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, cy + bar_h);
+            dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
+        }
+    }
+}
+
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
     const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
-    if (!menu_open && !swkbd_open && turbo <= 1) {
+    bool has_atb = false;
+    if (!menu_open && !swkbd_open && g_enemy_atb.load(std::memory_order_relaxed)) {
+        std::lock_guard lock(g_atb_mu);
+        has_atb = g_atb_count > 0;
+    }
+    if (!menu_open && !swkbd_open && turbo <= 1 && !has_atb) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -1311,6 +1405,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         draw_menu_ui(win, extent);
     } else {
         draw_turbo_badge(extent, turbo);
+        draw_enemy_atb_bars(extent);
     }
 
     ImGui::Render();

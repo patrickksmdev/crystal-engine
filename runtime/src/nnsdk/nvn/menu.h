@@ -30,6 +30,19 @@ bool crystal_menu_ff5_master_passives(void);
 bool crystal_menu_ff5_master_stats(void);
 bool crystal_menu_ff5_all_equip(void);
 bool crystal_menu_ff5_free_commands(void);
+bool crystal_menu_enemy_atb(void);
+
+#define CRYSTAL_MAX_ENEMY_ATB 16
+typedef struct {
+    float ratio;      // 0.0f .. 1.0f
+    float screen_x;   // normalized 0.0f .. 1.0f (left to right)
+    float screen_y;   // normalized 0.0f .. 1.0f (top to bottom)
+    uint8_t ready;    // ATB >= 100
+    uint8_t chanting; // currently chanting/casting
+} CrystalEnemyAtbEntry;
+
+void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);
+void crystal_enemy_atb_clear(void);
 uint64_t crystal_game_ticks(uint64_t real_ticks);
 int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap);
 

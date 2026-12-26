@@ -1692,7 +1692,7 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                 cur_y += max_h + 3.0f * scale;
             }
         }
-        if (show_loot && e.scanned && (e.steal_text[0] || e.drop_text[0])) {
+        if (show_loot && e.scanned && (e.steal_text[0] || e.drop_count > 0)) {
             const float lfs = 10.0f * scale;
             auto draw_loot_line = [&](const char* prefix, const char* name, ImU32 col) {
                 char buf[80];
@@ -1707,7 +1707,9 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                 cur_y += ts.y + 2.5f * scale;
             };
             if (e.steal_text[0]) draw_loot_line("S:", e.steal_text, IM_COL32(255, 215, 110, 245));
-            if (e.drop_text[0])  draw_loot_line("D:", e.drop_text,  IM_COL32(145, 235, 175, 245));
+            for (int di = 0; di < e.drop_count; di++) {
+                draw_loot_line(di == 0 ? "D:" : "  ", e.drop_text[di], IM_COL32(145, 235, 175, 245));
+            }
         }
     }
 }

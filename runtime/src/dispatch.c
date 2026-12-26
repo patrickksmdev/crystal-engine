@@ -969,7 +969,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
-        out[out_n].drop_text[0] = '\0';
+        out[out_n].drop_count = 0;
+        for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
         if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
             uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
@@ -1002,30 +1003,44 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                         *c = sv_dr;
                     }
                 }
-                char d_name[40] = {0};
-                int32_t d_weight = 0;
+                // Sum weights and merge duplicate content IDs across all 8 drop slots.
+                int32_t d_ids[4] = {0, 0, 0, 0};
+                int32_t d_weights[4] = {0, 0, 0, 0};
+                int d_num = 0;
                 int32_t d_total_weight = 0;
                 for (int di = 0; di < 8; di++) {
                     int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
                     int32_t dval = (int32_t)LD32(arr + 0xc4 + (uint64_t)di * 8);
                     if (dval > 0) d_total_weight += dval;
-                    if (did > 0 && d_name[0] == '\0') {
-                        if (ff_resolve_content_name(c, did, d_name, sizeof(d_name))) {
-                            d_weight = (dval > 0) ? dval : 0;
-                        }
+                    if (did <= 0) continue;
+                    int found = -1;
+                    for (int k = 0; k < d_num; k++) {
+                        if (d_ids[k] == did) { found = k; break; }
+                    }
+                    if (found >= 0) {
+                        if (dval > 0) d_weights[found] += dval;
+                    } else if (d_num < 4) {
+                        d_ids[d_num] = did;
+                        d_weights[d_num] = (dval > 0) ? dval : 0;
+                        d_num++;
                     }
                 }
-                if (d_name[0] != '\0') {
-                    int pct = drop_rate;
-                    if (crystal_menu_drop_100() && drop_rate > 0) {
-                        pct = 100;
-                    } else if (pct > 0 && d_total_weight > 0 && d_weight > 0 && d_weight < d_total_weight) {
-                        pct = (pct * d_weight + d_total_weight / 2) / d_total_weight;
-                    }
-                    if (pct > 0) {
-                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s (%d%%)", d_name, pct);
+                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
+                for (int k = 0; k < d_num && out[out_n].drop_count < 4; k++) {
+                    char d_name[40] = {0};
+                    if (!ff_resolve_content_name(c, d_ids[k], d_name, sizeof(d_name))) continue;
+                    int idx = out[out_n].drop_count++;
+                    if (base_rate > 0 && d_total_weight > 0 && d_weights[k] > 0) {
+                        int pct = (base_rate * d_weights[k] + d_total_weight / 2) / d_total_weight;
+                        if (pct == 0) {
+                            snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (<1%%)", d_name);
+                        } else {
+                            snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (%d%%)", d_name, pct);
+                        }
+                    } else if (base_rate > 0 && d_num == 1) {
+                        snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (%d%%)", d_name, base_rate);
                     } else {
-                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s", d_name);
+                        snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s", d_name);
                     }
                 }
             }

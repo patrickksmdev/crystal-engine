@@ -1188,7 +1188,7 @@ static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && g_game_profile->turn_status_clear == addr) {
-        if (c->x[0] == g_turn_status_info) g_turn_status_info = 0;
+        // Keep g_turn_status_info: FF1-FF3 reuse the instance across battles without re-running .ctor().
         crystal_enemy_atb_clear();
     }
     orig(c);

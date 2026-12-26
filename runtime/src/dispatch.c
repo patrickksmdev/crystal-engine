@@ -1172,17 +1172,20 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     orig(c);
 }
 
-__attribute__((visibility("default")))
-void f_7102ae92a0(Cpu *c) {  // FF5 BattleFunction52FF5::IsHit (vtable+0x1c8)
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff_resolve_addr(0x7102ae92a0ull);
+static void ff_steal_ismiss_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
     if (g_in_steal > 0 && g_game_profile &&
-        strcmp(g_game_profile->id, "ff5") == 0 && crystal_menu_steal_100()) {
-        c->x[0] = 0u;  // tbnz w0, #0 jumps to fail(2), so 0 = NOT miss (success!)
+        strcmp(g_game_profile->id, game_id) == 0 && crystal_menu_steal_100()) {
+        c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
         return;
     }
-    if (orig) orig(c);
+    orig(c);
 }
+
+__attribute__((visibility("default"))) void f_7103007710(Cpu *c) { ff_steal_ismiss_hook(c, 0x7103007710ull, "ff3"); }  // FF3 BattleBaseFunction::IsMiss
+__attribute__((visibility("default"))) void f_7102980500(Cpu *c) { ff_steal_ismiss_hook(c, 0x7102980500ull, "ff4"); }  // FF4 BattleBaseFunction::IsMiss
+__attribute__((visibility("default"))) void f_7102ae92a0(Cpu *c) { ff_steal_ismiss_hook(c, 0x7102ae92a0ull, "ff5"); }  // FF5 BattleBaseFunction::IsMiss
 
 static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);

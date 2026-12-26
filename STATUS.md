@@ -120,7 +120,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **`Always Drop Items (100%)` (FF I–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
   - Hooks em `Monster::get_DropRate` (força `100%` quando `> 0`) e em `BattleItemDropPlug::LotIndividualDropItem` (se o sorteio ponderado cair em slot vazio `contentId == 0`, usa o primeiro slot não-vazio em `DropContentId1..8`) (`78e918e`, `e25bde1`). Validado in-game em FF IV, V e VI.
 - [x] **`Always Steal (100%)` (FF III–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
-  - Hook em `BattleFunction52*::StealItem` forçando `isSuccess = true` (`x0 = 1`) e retornando `0` em `UnityEngine.Random::Range(int, int)` apenas dentro de `StealItem` (prioriza roubo raro quando disponível) (`933a7a1`). Validado in-game no FF VI.
+  - Hook em `BattleFunction52*::StealItem` (forçando `isSuccess = true` em `x0`/`x1`), em `BattleBaseFunction::IsMiss` (`vtable+0x1c8`: FF3 `0x7103007710`, FF4 `0x7102980500`, FF5 `0x7102ae92a0`, retornando `0` dentro de `StealItem`) e retornando `0` em `UnityEngine.Random::Range(int, int)` apenas dentro de `StealItem` (prioriza roubo raro quando disponível) (`933a7a1`, `51a8f72`). Validado in-game em FF V e FF VI.
 
 ## Comandos úteis
 ```bash

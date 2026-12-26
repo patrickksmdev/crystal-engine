@@ -32,12 +32,12 @@ See [STATUS.md](STATUS.md) for detailed bring-up logs and milestones.
 
 | Game | Title ID | Required Version / Update | Build ID (`main`) | Status |
 | --- | --- | --- | --- | --- |
-| Final Fantasy I | `01000EA014150000` | `v0` (base) | `6b0bd4f481c4114952b2702defc18bcd` | Running in-game |
-| Final Fantasy II | `01006B7014156000` | `v0` (base) | `c3e3f12d5c46367da151be3710fe2b84` | Running in-game |
-| Final Fantasy III | `01002E2014158000` | `v0` (base) | `a2fd98846a80b5918dab52822ad807ae` | Running in-game (`swkbd` OK) |
-| Final Fantasy IV | `01004B301415A000` | `v65536` (Update 1) | `820f132913929855e52b88c24d6aef22` | Playable (Baron Castle) |
-| Final Fantasy V | `0100AA201415C000` | `v65536` (Update 1) | `398e519cea82a9bd850888b1b04fccbc` | Playable (Wind Crystal / Jobs) |
-| Final Fantasy VI | `0100AA001415E000` | `v65536` (Update 1) | `e77331aa7883b5886f853491d38d61ef` | Playable (Narshe / World Map) |
+| Final Fantasy I | `01000EA014150000` | Match `build_id` | `6b0bd4f481c4114952b2702defc18bcd` | Running in-game |
+| Final Fantasy II | `01006B7014156000` | Match `build_id` | `c3e3f12d5c46367da151be3710fe2b84` | Running in-game |
+| Final Fantasy III | `01002E2014158000` | Match `build_id` | `a2fd98846a80b5918dab52822ad807ae` | Running in-game (`swkbd` OK) |
+| Final Fantasy IV | `01004B301415A000` | Match `build_id` | `820f132913929855e52b88c24d6aef22` | Playable (Baron Castle) |
+| Final Fantasy V | `0100AA201415C000` | Match `build_id` | `398e519cea82a9bd850888b1b04fccbc` | Playable (Wind Crystal / Jobs) |
+| Final Fantasy VI | `0100AA001415E000` | `v458752` (`1.2.1_5`) | `e77331aa7883b5886f853491d38d61ef` | Playable (Narshe / World Map) |
 
 ## Requirements (Linux x86-64)
 

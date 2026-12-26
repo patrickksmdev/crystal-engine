@@ -46,9 +46,11 @@ typedef struct GameProfile {
     uint64_t cheat_get_gil;         // CheatSettingsClient::GetResultGil
     uint64_t cheat_get_abp;         // CheatSettingsClient::GetResultAbp
 
-    // Turn-based battle hooks (FF1-FF3; Last.Battle.BattleProgressTurn) for Auto-Turbo in Battle
+    // Turn-based battle hooks (FF1-FF3; Last.Battle.BattleProgressTurn)
     uint64_t turn_update;           // BattleProgressTurn::Update
     uint64_t turn_clear;            // BattleProgressTurn::Clear
+    uint64_t turn_status_ctor;      // BattleStatusControlInfo::.ctor (capture active instance)
+    uint64_t turn_status_clear;     // BattleStatusControlInfo::Clear (release active instance)
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

@@ -849,26 +849,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             ImGui::PopStyleVar();
             ImGui::Spacing();
         }
-        if (g_game_profile && g_game_profile->atb_update_gauge != 0) {
+        if (g_game_profile && (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0)) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
             ImGui::BeginChild("##card_battle_ui", ImVec2(0, 0),
                               ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
             draw_section_label("BATTLE UI OVERLAYS", scale, true);
-            bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
-                    "##enemy_atb",
-                    "Show Enemy ATB Bars",
-                    "Display an ATB gauge beneath each enemy in battle (FF IV / V / VI).",
-                    &enemy_atb, false, g_fonts, scale, true)) {
-                g_enemy_atb.store(enemy_atb, std::memory_order_release);
-                if (!enemy_atb && !g_enemy_hp.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
-                save_settings();
+            if (g_game_profile->atb_update_gauge != 0) {
+                bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_atb",
+                        "Show Enemy ATB Bars",
+                        "Display an ATB gauge beneath each enemy in battle (FF IV / V / VI).",
+                        &enemy_atb, false, g_fonts, scale, true)) {
+                    g_enemy_atb.store(enemy_atb, std::memory_order_release);
+                    if (!enemy_atb && !g_enemy_hp.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
+                    save_settings();
+                }
             }
             bool enemy_hp = g_enemy_hp.load(std::memory_order_relaxed);
             if (crystal_ui::setting_toggle_row(
                     "##enemy_hp",
                     "Show Enemy HP Bars",
-                    "Display an HP gauge beneath each enemy in battle (FF IV / V / VI).",
+                    "Display an HP gauge beneath each enemy in battle (FF I - VI).",
                     &enemy_hp, false, g_fonts, scale, true)) {
                 g_enemy_hp.store(enemy_hp, std::memory_order_release);
                 if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
@@ -1433,7 +1435,8 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
 }
 
 void draw_enemy_atb_bars(VkExtent2D extent) {
-    const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed);
+    const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed) &&
+                          g_game_profile && g_game_profile->atb_update_gauge != 0;
     const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
     if (!show_atb && !show_hp) return;

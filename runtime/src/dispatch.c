@@ -767,14 +767,154 @@ DEFINE_REWARD_HOOKS(ff4, 7103193a90, 7103193b10, 7103193c10)
 DEFINE_REWARD_HOOKS(ff5, 7102bde5a0, 7102bde630, 7102bde750)
 DEFINE_REWARD_HOOKS(ff6, 7102f36020, 7102f360b0, 7102f361d0)
 
-// Turn-based battle state hooks (FF1 - FF3; BattleProgressTurn) for Auto-Turbo in Battle
+// Turn-based battle state & Enemy HP hooks (FF1 - FF3; BattleProgressTurn + BattleStatusControlInfo)
+static uint64_t g_turn_status_info = 0;
+
+static void ff_turn_status_ctor_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    orig(c);
+    if (g_game_profile && g_game_profile->turn_status_ctor == addr && self) {
+        g_turn_status_info = self;
+    }
+}
+
+static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->turn_status_clear == addr) {
+        if (c->x[0] == g_turn_status_info) g_turn_status_info = 0;
+        crystal_enemy_atb_clear();
+    }
+    orig(c);
+}
+
+static void ff_turn_update_hp_snapshot(Cpu *c) {
+    if (!g_turn_status_info || !crystal_menu_enemy_hp()) return;
+    uint64_t list = LD64(g_turn_status_info + 0x18);  // List<BattleEnemyData>
+    if (!list) {
+        crystal_enemy_atb_clear();
+        return;
+    }
+    uint64_t items = LD64(list + 0x10);
+    int32_t count = (int32_t)LD32(list + 0x18);
+    if (!items || count <= 0 || count > 64) {
+        crystal_enemy_atb_clear();
+        return;
+    }
+
+    GuestFn cam_get_all = ff_resolve_addr(g_game_profile->cam_get_main);
+    GuestFn cam_w2s     = ff_resolve_addr(g_game_profile->cam_world_to_screen);
+    GuestFn obj_name    = ff_resolve_addr(g_game_profile->obj_get_name);
+    GuestFn cam_pw      = ff_resolve_addr(g_game_profile->cam_get_pixel_w);
+    GuestFn cam_ph      = ff_resolve_addr(g_game_profile->cam_get_pixel_h);
+    GuestFn comp_get_tr = ff_resolve_addr(g_game_profile->comp_get_transform);
+    GuestFn tr_get_pos  = ff_resolve_addr(g_game_profile->trans_get_position);
+    if (!cam_get_all || !cam_w2s || !obj_name || !cam_pw || !cam_ph || !comp_get_tr || !tr_get_pos) {
+        return;
+    }
+
+    Cpu saved = *c;
+    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->cam_get_main;
+    cam_get_all(c);
+    uint64_t cam_arr = c->x[0];
+    int32_t cam_len = cam_arr ? (int32_t)LD32(cam_arr + 0x18) : 0;
+    uint64_t battle_cam = 0;
+    for (int32_t ci = 0; ci < cam_len; ci++) {
+        uint64_t cam = LD64(cam_arr + 0x20 + (uint64_t)ci * 8);
+        if (!cam) continue;
+        c->x[0] = cam; c->x[1] = 0; c->pc = g_game_profile->obj_get_name;
+        obj_name(c);
+        uint64_t str = c->x[0];
+        if (!str || (int32_t)LD32(str + 0x10) != 12) continue;
+        static const char kBattleCam[] = "CameraBattle";
+        int match = 1;
+        for (int k = 0; k < 12; k++) {
+            if (LD16(str + 0x14 + (uint64_t)k * 2) != (uint16_t)kBattleCam[k]) {
+                match = 0;
+                break;
+            }
+        }
+        if (match) {
+            battle_cam = cam;
+            break;
+        }
+    }
+    if (!battle_cam) {
+        *c = saved;
+        crystal_enemy_atb_clear();
+        return;
+    }
+
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_w;
+    cam_pw(c);
+    float cam_w = (float)(int32_t)c->x[0];
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_h;
+    cam_ph(c);
+    float cam_h = (float)(int32_t)c->x[0];
+    if (cam_w < 1.0f || cam_h < 1.0f) {
+        *c = saved;
+        return;
+    }
+
+    CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
+    int out_n = 0;
+    for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
+        uint64_t unit = LD64(items + 0x20 + (uint64_t)i * 8);
+        if (!unit) continue;
+        uint64_t info = LD64(unit + g_game_profile->unit_info_off);
+        uint64_t param = info ? LD64(info + 0x10) : 0;
+        int32_t cur_hp = param ? (int32_t)LD32(param + 0x14) : 0;
+        int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
+        if (!param || cur_hp <= 0 || max_hp <= 0) continue;
+        uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
+        if (!entity) continue;
+
+        c->x[0] = entity; c->x[1] = 0; c->pc = g_game_profile->comp_get_transform;
+        comp_get_tr(c);
+        uint64_t tr = c->x[0];
+        if (!tr) continue;
+
+        c->x[0] = tr; c->x[1] = 0; c->pc = g_game_profile->trans_get_position;
+        tr_get_pos(c);
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        memcpy(&wx, &c->v[0], 4);
+        memcpy(&wy, &c->v[1], 4);
+        memcpy(&wz, &c->v[2], 4);
+
+        c->x[0] = battle_cam;
+        memset(&c->v[0], 0, 16); memcpy(&c->v[0], &wx, 4);
+        memset(&c->v[1], 0, 16); memcpy(&c->v[1], &wy, 4);
+        memset(&c->v[2], 0, 16); memcpy(&c->v[2], &wz, 4);
+        c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+        cam_w2s(c);
+        float sx = 0.0f, sy = 0.0f;
+        memcpy(&sx, &c->v[0], 4);
+        memcpy(&sy, &c->v[1], 4);
+
+        out[out_n].ratio = 0.0f;
+        out[out_n].screen_x = sx / cam_w;
+        out[out_n].screen_y = 1.0f - (sy / cam_h);
+        out[out_n].hp = cur_hp;
+        out[out_n].max_hp = max_hp;
+        out[out_n].ready = 0;
+        out[out_n].chanting = 0;
+        out_n++;
+    }
+
+    *c = saved;
+    crystal_enemy_atb_set_snapshot(out, out_n);
+}
+
 static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    orig(c);
     if (g_game_profile && g_game_profile->turn_update == addr) {
         crystal_set_in_battle(true);
+        ff_turn_update_hp_snapshot(c);
     }
-    orig(c);
 }
 
 static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
@@ -782,16 +922,25 @@ static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && g_game_profile->turn_clear == addr) {
         crystal_set_in_battle(false);
+        crystal_enemy_atb_clear();
     }
     orig(c);
 }
 
 __attribute__((visibility("default"))) void f_7102a2bee0(Cpu *c) { ff_turn_update_hook(c, 0x7102a2bee0ull); }
 __attribute__((visibility("default"))) void f_7102a2dfe0(Cpu *c) { ff_turn_clear_hook(c, 0x7102a2dfe0ull); }
+__attribute__((visibility("default"))) void f_7102a385d0(Cpu *c) { ff_turn_status_ctor_hook(c, 0x7102a385d0ull); }
+__attribute__((visibility("default"))) void f_7102a39160(Cpu *c) { ff_turn_status_clear_hook(c, 0x7102a39160ull); }
+
 __attribute__((visibility("default"))) void f_7102b84c50(Cpu *c) { ff_turn_update_hook(c, 0x7102b84c50ull); }
 __attribute__((visibility("default"))) void f_7102b86b40(Cpu *c) { ff_turn_clear_hook(c, 0x7102b86b40ull); }
+__attribute__((visibility("default"))) void f_7102f99e70(Cpu *c) { ff_turn_status_ctor_hook(c, 0x7102f99e70ull); }
+__attribute__((visibility("default"))) void f_7102f9a870(Cpu *c) { ff_turn_status_clear_hook(c, 0x7102f9a870ull); }
+
 __attribute__((visibility("default"))) void f_7102c6ca70(Cpu *c) { ff_turn_update_hook(c, 0x7102c6ca70ull); }
 __attribute__((visibility("default"))) void f_7102c6ed90(Cpu *c) { ff_turn_clear_hook(c, 0x7102c6ed90ull); }
+__attribute__((visibility("default"))) void f_7102b84980(Cpu *c) { ff_turn_status_ctor_hook(c, 0x7102b84980ull); }
+__attribute__((visibility("default"))) void f_7102b85440(Cpu *c) { ff_turn_status_clear_hook(c, 0x7102b85440ull); }
 
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;

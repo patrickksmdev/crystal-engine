@@ -133,6 +133,13 @@ std::string ini_path() {
     return data_dir() + "/crystal_settings.ini";
 }
 
+std::string game_ini_path() {
+    if (g_game_profile && g_game_profile->id && g_game_profile->id[0]) {
+        return data_dir() + "/crystal_settings_" + std::string(g_game_profile->id) + ".ini";
+    }
+    return ini_path();
+}
+
 bool flag_exists(const char* name) {
     std::string p = data_dir() + "/" + name;
     return access(p.c_str(), F_OK) == 0;
@@ -153,8 +160,9 @@ void load_settings_once() {
     std::lock_guard lock(g_settings_mu);
     if (g_settings_loaded.load(std::memory_order_relaxed)) return;
 
-    FILE* f = fopen(ini_path().c_str(), "rb");
-    if (f) {
+    auto parse_ini = [](const std::string& path, bool load_global, bool load_mods) {
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) return false;
         char line[256];
         while (fgets(line, sizeof(line), f)) {
             char* eq = strchr(line, '=');
@@ -162,72 +170,87 @@ void load_settings_once() {
             *eq = '\0';
             std::string key(line);
             const char* val = eq + 1;
-            if (key == "volume") {
-                float v = strtof(val, nullptr);
-                g_volume.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed);
-            } else if (key == "mute") {
-                g_mute.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "operation_mode") {
-                g_op_mode.store(atoi(val) ? 1 : 0, std::memory_order_relaxed);
-            } else if (key == "fullscreen") {
-                g_fullscreen.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "window_width") {
-                int w = atoi(val);
-                if (w >= 320 && w <= 7680) g_win_width.store(w, std::memory_order_relaxed);
-            } else if (key == "window_height") {
-                int h = atoi(val);
-                if (h >= 240 && h <= 4320) g_win_height.store(h, std::memory_order_relaxed);
-            } else if (key == "render_scale") {
-                int s = atoi(val);
-                if (s == 0 || (s >= 50 && s <= 250)) g_render_scale.store(s, std::memory_order_relaxed);
-            } else if (key == "fsr_sharpness") {
-                float sh = strtof(val, nullptr);
-                g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
-            } else if (key == "turbo_speed") {
-                int ts = atoi(val);
-                g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
-            } else if (key == "turbo_pad_bind") {
-                int tb = atoi(val);
-                g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
-            } else if (key == "ff5_master_passives") {
-                g_ff5_master_passives.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "ff5_master_stats") {
-                g_ff5_master_stats.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "ff5_all_equip") {
-                g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "ff5_free_commands") {
-                g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_atb") {
-                g_enemy_atb.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_hp") {
-                g_enemy_hp.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_hp_text") {
-                g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "require_libra") {
-                g_require_libra.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "libra_bestiary") {
-                g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_weak") {
-                g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_loot") {
-                g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "enemy_blue") {
-                g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "drop_100") {
-                g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "steal_100") {
-                g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
-            } else if (key == "exp_mult") {
-                g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
-            } else if (key == "gil_mult") {
-                g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
-            } else if (key == "abp_mult") {
-                g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
-            } else if (key == "auto_turbo_battle") {
-                g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
+            if (load_global) {
+                if (key == "volume") {
+                    float v = strtof(val, nullptr);
+                    g_volume.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed);
+                } else if (key == "mute") {
+                    g_mute.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "operation_mode") {
+                    g_op_mode.store(atoi(val) ? 1 : 0, std::memory_order_relaxed);
+                } else if (key == "fullscreen") {
+                    g_fullscreen.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "window_width") {
+                    int w = atoi(val);
+                    if (w >= 320 && w <= 7680) g_win_width.store(w, std::memory_order_relaxed);
+                } else if (key == "window_height") {
+                    int h = atoi(val);
+                    if (h >= 240 && h <= 4320) g_win_height.store(h, std::memory_order_relaxed);
+                } else if (key == "render_scale") {
+                    int s = atoi(val);
+                    if (s == 0 || (s >= 50 && s <= 250)) g_render_scale.store(s, std::memory_order_relaxed);
+                } else if (key == "fsr_sharpness") {
+                    float sh = strtof(val, nullptr);
+                    g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
+                } else if (key == "turbo_speed") {
+                    int ts = atoi(val);
+                    g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
+                } else if (key == "turbo_pad_bind") {
+                    int tb = atoi(val);
+                    g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
+                }
+            }
+            if (load_mods) {
+                if (key == "ff5_master_passives") {
+                    g_ff5_master_passives.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "ff5_master_stats") {
+                    g_ff5_master_stats.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "ff5_all_equip") {
+                    g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "ff5_free_commands") {
+                    g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_atb") {
+                    g_enemy_atb.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_hp") {
+                    g_enemy_hp.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_hp_text") {
+                    g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "require_libra") {
+                    g_require_libra.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "libra_bestiary") {
+                    g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_weak") {
+                    g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_loot") {
+                    g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_blue") {
+                    g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "drop_100") {
+                    g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "steal_100") {
+                    g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "exp_mult") {
+                    g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+                } else if (key == "gil_mult") {
+                    g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+                } else if (key == "abp_mult") {
+                    g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+                } else if (key == "auto_turbo_battle") {
+                    g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
+                }
             }
         }
         fclose(f);
+        return true;
+    };
+
+    const std::string global_p = ini_path();
+    const std::string game_p = game_ini_path();
+    const bool has_per_game = (game_p != global_p) && (access(game_p.c_str(), F_OK) == 0);
+    // Load global video/audio/turbo. If this game doesn't have its own ini yet, migrate mods from global ini once.
+    parse_ini(global_p, true, !has_per_game);
+    if (has_per_game) {
+        parse_ini(game_p, false, true);
     }
     g_settings_loaded.store(true, std::memory_order_release);
 }
@@ -236,36 +259,41 @@ void save_settings() {
     std::lock_guard lock(g_settings_mu);
     std::string dir = data_dir();
     mkdir(dir.c_str(), 0755);
-    FILE* f = fopen(ini_path().c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "volume=%.3f\n", g_volume.load(std::memory_order_relaxed));
-    fprintf(f, "mute=%d\n", g_mute.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "operation_mode=%d\n", g_op_mode.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "fullscreen=%d\n", g_fullscreen.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
-    fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
-    fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
-    fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
-    fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
-    fprintf(f, "ff5_master_passives=%d\n", g_ff5_master_passives.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
-    fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
-    fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
-    fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
-    fclose(f);
+    const std::string global_p = ini_path();
+    const std::string game_p = game_ini_path();
+    if (FILE* f = fopen(global_p.c_str(), "wb")) {
+        fprintf(f, "volume=%.3f\n", g_volume.load(std::memory_order_relaxed));
+        fprintf(f, "mute=%d\n", g_mute.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "operation_mode=%d\n", g_op_mode.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "fullscreen=%d\n", g_fullscreen.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
+        fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
+        fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
+        fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
+        fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
+        fclose(f);
+    }
+    if (FILE* f = fopen(game_p.c_str(), "wb")) {
+        fprintf(f, "ff5_master_passives=%d\n", g_ff5_master_passives.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
+        fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
+        fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
+        fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
+        fclose(f);
+    }
 }
 
 int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Mods
@@ -936,42 +964,41 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 save_settings();
             }
             if (enemy_hp) {
-                const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
                 ImGui::Indent(20.0f * scale);
                 bool enemy_hp_text = g_enemy_hp_text.load(std::memory_order_relaxed);
                 if (crystal_ui::setting_toggle_row(
                         "##enemy_hp_text",
                         "Show Enemy HP Numbers",
                         "Display numeric HP / MaxHP above enemy HP bars.",
-                        &enemy_hp_text, false, g_fonts, scale, has_libra)) {
+                        &enemy_hp_text, false, g_fonts, scale, true)) {
                     g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
                     save_settings();
                 }
-                if (has_libra) {
-                    bool req_libra = g_require_libra.load(std::memory_order_relaxed);
+                ImGui::Unindent(20.0f * scale);
+            }
+            if (g_game_profile->scan_add_hp_msg != 0) {
+                bool req_libra = g_require_libra.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##require_libra",
+                        "Require Libra (Scan)",
+                        "Hide enemy HP, Weaknesses, and Steal/Drop until Libra/Scan is cast on that monster.",
+                        &req_libra, false, g_fonts, scale, req_libra || (g_game_profile->weak_vtable_off != 0))) {
+                    g_require_libra.store(req_libra, std::memory_order_release);
+                    save_settings();
+                }
+                if (req_libra) {
+                    ImGui::Indent(20.0f * scale);
+                    bool libra_best = g_libra_bestiary.load(std::memory_order_relaxed);
                     if (crystal_ui::setting_toggle_row(
-                            "##require_libra",
-                            "Require Libra (Scan) for Enemy HP",
-                            "Hide each enemy's HP bar and numbers until Libra/Scan is cast on that monster type.",
-                            &req_libra, false, g_fonts, scale, req_libra)) {
-                        g_require_libra.store(req_libra, std::memory_order_release);
+                            "##libra_bestiary",
+                            "Also Reveal Bestiary Monsters",
+                            "Automatically reveal enemies already unlocked in your Bestiary.",
+                            &libra_best, false, g_fonts, scale, g_game_profile->weak_vtable_off != 0)) {
+                        g_libra_bestiary.store(libra_best, std::memory_order_release);
                         save_settings();
                     }
-                    if (req_libra) {
-                        ImGui::Indent(20.0f * scale);
-                        bool libra_best = g_libra_bestiary.load(std::memory_order_relaxed);
-                        if (crystal_ui::setting_toggle_row(
-                                "##libra_bestiary",
-                                "Also Reveal Bestiary Monsters",
-                                "Automatically reveal enemies already unlocked in your Bestiary.",
-                                &libra_best, false, g_fonts, scale, false)) {
-                            g_libra_bestiary.store(libra_best, std::memory_order_release);
-                            save_settings();
-                        }
-                        ImGui::Unindent(20.0f * scale);
-                    }
+                    ImGui::Unindent(20.0f * scale);
                 }
-                ImGui::Unindent(20.0f * scale);
             }
             if (g_game_profile->weak_vtable_off != 0) {
                 bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);

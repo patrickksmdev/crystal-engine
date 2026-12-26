@@ -183,6 +183,85 @@ void open_folder(const std::string& path) {
     }
 }
 
+void set_crystal_window_icon(SDL_Window* win) {
+    constexpr int S = 64;
+    std::vector<uint32_t> px(S * S, 0);
+    const float cx = (S - 1) * 0.5f;
+    const float cy = (S - 1) * 0.5f;
+
+    for (int y = 0; y < S; y++) {
+        for (int x = 0; x < S; x++) {
+            float dx = (x - cx) / (S * 0.5f);
+            float dy = (y - cy) / (S * 0.5f);
+            // Dark rounded badge background
+            float r2 = dx * dx + dy * dy;
+            if (r2 > 0.96f) continue;
+
+            // Crystal diamond shape
+            float md = std::fabs(dx) * 1.38f + std::fabs(dy) * 0.98f;
+            uint8_t r = 16, g = 20, b = 30, a = 255;
+            if (r2 > 0.86f) {
+                // Subtle gold rim
+                r = 212; g = 170; b = 78;
+            } else if (md < 0.72f) {
+                // Faceted crystal shading
+                float t = 1.0f - (md / 0.72f);
+                bool left = (dx < 0.0f);
+                bool top = (dy < 0.0f);
+                float facet = (top && left) ? 1.15f : (top ? 0.98f : (left ? 0.80f : 0.68f));
+                float rf = (72.0f + 165.0f * t) * facet;
+                float gf = (158.0f + 92.0f * t) * facet;
+                float bf = (218.0f + 37.0f * t) * facet;
+                // Gold core highlight
+                if (md < 0.22f) {
+                    float c = 1.0f - md / 0.22f;
+                    rf = rf * (1.0f - c * 0.45f) + 255.0f * (c * 0.45f);
+                    gf = gf * (1.0f - c * 0.45f) + 235.0f * (c * 0.45f);
+                    bf = bf * (1.0f - c * 0.45f) + 170.0f * (c * 0.45f);
+                }
+                r = (uint8_t)std::clamp(rf, 0.0f, 255.0f);
+                g = (uint8_t)std::clamp(gf, 0.0f, 255.0f);
+                b = (uint8_t)std::clamp(bf, 0.0f, 255.0f);
+            }
+            px[y * S + x] = ((uint32_t)a << 24) | ((uint32_t)b << 16) | ((uint32_t)g << 8) | r;
+        }
+    }
+    SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
+        px.data(), S, S, 32, S * 4, SDL_PIXELFORMAT_RGBA32);
+    if (surf) {
+        SDL_SetWindowIcon(win, surf);
+        SDL_FreeSurface(surf);
+    }
+}
+
+int count_files_recursive(const std::string& dir_path, int max_count = 999) {
+    DIR* d = opendir(dir_path.c_str());
+    if (!d) return 0;
+    int total = 0;
+    struct dirent* ent;
+    while ((ent = readdir(d)) != nullptr && total < max_count) {
+        if (ent->d_name[0] == '.') continue;
+        std::string full = dir_path + "/" + ent->d_name;
+        struct stat st{};
+        if (stat(full.c_str(), &st) != 0) continue;
+        if (S_ISREG(st.st_mode)) total++;
+        else if (S_ISDIR(st.st_mode)) total += count_files_recursive(full, max_count - total);
+    }
+    closedir(d);
+    return std::min(total, max_count);
+}
+
+ImVec4 game_accent_color(const char* id) {
+    if (!id) return ImVec4(0.95f, 0.76f, 0.34f, 1.0f);
+    if (strcmp(id, "ff1") == 0) return ImVec4(0.36f, 0.68f, 0.98f, 1.0f);  // Crystal blue
+    if (strcmp(id, "ff2") == 0) return ImVec4(0.90f, 0.42f, 0.42f, 1.0f);  // Rebel red
+    if (strcmp(id, "ff3") == 0) return ImVec4(0.42f, 0.84f, 0.74f, 1.0f);  // Wind teal
+    if (strcmp(id, "ff4") == 0) return ImVec4(0.62f, 0.56f, 0.96f, 1.0f);  // Dark knight violet
+    if (strcmp(id, "ff5") == 0) return ImVec4(0.95f, 0.76f, 0.34f, 1.0f);  // Dawn gold
+    if (strcmp(id, "ff6") == 0) return ImVec4(0.45f, 0.82f, 0.56f, 1.0f);  // Magitek emerald
+    return ImVec4(0.95f, 0.76f, 0.34f, 1.0f);
+}
+
 std::string get_exe_dir() {
     char buf[1024];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
@@ -275,10 +354,11 @@ RepoPaths detect_paths(const char* initial_game_dir) {
         }
     }
 
+    // Keep .venv/bin/python3 symlink intact so Python finds pyvenv.cfg (weakly_canonical breaks venvs).
     if (file_ok(out.repo_root + "/../.venv/bin/python3")) {
-        out.python_bin = clean_path(out.repo_root + "/../.venv/bin/python3");
+        out.python_bin = std::filesystem::path(out.repo_root + "/../.venv/bin/python3").lexically_normal().string();
     } else if (file_ok(out.repo_root + "/.venv/bin/python3")) {
-        out.python_bin = clean_path(out.repo_root + "/.venv/bin/python3");
+        out.python_bin = std::filesystem::path(out.repo_root + "/.venv/bin/python3").lexically_normal().string();
     } else {
         out.python_bin = "python3";
     }
@@ -312,6 +392,8 @@ struct GameEntry {
     bool generated = false;
     bool compiled = false;
     bool build_id_match = false;
+    bool has_saves = false;
+    int mod_files = 0;
 };
 
 std::vector<GameEntry> scan_games(const RepoPaths& paths) {
@@ -336,6 +418,9 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         }
         e.has_subsdk0 = file_ok(e.dump_dir + "/exefs/subsdk0");
         e.has_romfs = dir_ok(e.dump_dir + "/romfs");
+        std::string data_dir = crystal_data_dir();
+        e.has_saves = count_files_recursive(data_dir + "/saves/" + profs[i].id, 1) > 0;
+        e.mod_files = count_files_recursive(data_dir + "/mods/" + profs[i].id, 999);
 
         if (file_ok(e.gen_dir + "/main_eh.c") || file_ok(e.gen_dir + "/main_000.c") ||
             file_ok(e.gen_dir + "/main_table.c")) {
@@ -1076,6 +1161,16 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         SDL_Quit();
         return false;
     }
+    set_crystal_window_icon(win);
+
+    std::vector<SDL_GameController*> controllers;
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i)) {
+            if (SDL_GameController* gc = SDL_GameControllerOpen(i)) {
+                controllers.push_back(gc);
+            }
+        }
+    }
 
     LauncherVk vk;
     if (!vk.init(win)) {
@@ -1090,6 +1185,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     apply_crystal_style();
     ImGui_ImplSDL2_InitForVulkan(win);
 
@@ -1129,6 +1225,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     bool clean_rebuild = false;
     bool log_user_toggled = false;
     bool log_open = false;
+    bool open_clean_confirm = false;
     BuildState bstate;
 
     bool quit = false;
@@ -1142,6 +1239,25 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 quit = true;
             } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                 vk.rebuild_swapchain(win);
+            } else if (ev.type == SDL_CONTROLLERDEVICEADDED) {
+                if (SDL_IsGameController(ev.cdevice.which)) {
+                    if (SDL_GameController* gc = SDL_GameControllerOpen(ev.cdevice.which)) {
+                        controllers.push_back(gc);
+                    }
+                }
+            } else if (ev.type == SDL_CONTROLLERDEVICEREMOVED) {
+                SDL_JoystickID jid = ev.cdevice.which;
+                controllers.erase(
+                    std::remove_if(controllers.begin(), controllers.end(),
+                                   [jid](SDL_GameController* gc) {
+                                       SDL_Joystick* j = SDL_GameControllerGetJoystick(gc);
+                                       if (j && SDL_JoystickInstanceID(j) == jid) {
+                                           SDL_GameControllerClose(gc);
+                                           return true;
+                                       }
+                                       return false;
+                                   }),
+                    controllers.end());
             }
         }
 
@@ -1199,9 +1315,11 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                               : g.dumped ? "DUMPED"
                               : "MISSING";
 
+            ImVec4 accent = game_accent_color(g.profile->id);
             if (is_sel) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.20f, 0.25f, 0.36f, 1.0f));
+            ImVec2 row_pos = ImGui::GetCursorScreenPos();
             char label[128];
-            snprintf(label, sizeof(label), "%s##g_%d", g.profile->name, i);
+            snprintf(label, sizeof(label), "  %s##g_%d", g.profile->name, i);
             if (ImGui::Selectable(label, is_sel, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, 36.0f))) {
                 selected = i;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && g.compiled && g.dumped && !bstate.running.load()) {
@@ -1211,7 +1329,13 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     play = true;
                 }
             }
-            if (is_sel) ImGui::PopStyleColor();
+            if (is_sel) {
+                ImGui::GetWindowDrawList()->AddRectFilled(
+                    ImVec2(row_pos.x, row_pos.y + 4.0f),
+                    ImVec2(row_pos.x + 4.0f, row_pos.y + 32.0f),
+                    ImGui::ColorConvertFloat4ToU32(accent), 2.0f);
+                ImGui::PopStyleColor();
+            }
             if (ImGui::IsItemHovered() && g.compiled && g.dumped) {
                 ImGui::SetTooltip("Double-click to launch %s", g.profile->name);
             }
@@ -1241,8 +1365,18 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                                     : g.dumped ? "Dump found — click Build to compile"
                                     : "Game files not found";
             ImGui::TextColored(status_col, "%s", status_text);
-            ImGui::SameLine();
-            ImGui::TextDisabled("  •  %s  •  Title ID: %s", g.profile->id, g.profile->title_id);
+            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::TextDisabled("|");
+            ImGui::SameLine(0.0f, 10.0f);
+            ImGui::TextColored(g.has_saves ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f)
+                                           : ImVec4(0.58f, 0.62f, 0.70f, 1.0f),
+                               "%s", g.has_saves ? "Save found" : "No saves yet");
+            if (g.mod_files > 0) {
+                ImGui::SameLine(0.0f, 10.0f);
+                ImGui::TextDisabled("|");
+                ImGui::SameLine(0.0f, 10.0f);
+                ImGui::TextColored(ImVec4(0.45f, 0.72f, 0.98f, 1.0f), "Mods: %d", g.mod_files);
+            }
 
             ImGui::Spacing();
 
@@ -1264,9 +1398,13 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 ImGui::SameLine();
                 ImGui::BeginDisabled(busy);
                 if (ImGui::Button("Rebuild", ImVec2(110.0f, 44.0f))) {
-                    log_user_toggled = false;
-                    log_open = true;
-                    start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, clean_rebuild);
+                    if (clean_rebuild) {
+                        open_clean_confirm = true;
+                    } else {
+                        log_user_toggled = false;
+                        log_open = true;
+                        start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, false);
+                    }
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                     ImGui::SetTooltip("Incrementally rebuild game code (reuses cached objects & shared subsdk0)");
@@ -1279,9 +1417,13 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
                 if (ImGui::Button("BUILD GAME", ImVec2(170.0f, 44.0f))) {
-                    log_user_toggled = false;
-                    log_open = true;
-                    start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, clean_rebuild);
+                    if (clean_rebuild) {
+                        open_clean_confirm = true;
+                    } else {
+                        log_user_toggled = false;
+                        log_open = true;
+                        start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, false);
+                    }
                 }
                 ImGui::PopStyleColor(4);
                 ImGui::EndDisabled();
@@ -1322,7 +1464,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             // Progress bar (visible while building or after a build)
             if (busy || bstate.progress.load() > 0.0f) {
                 ImGui::Spacing();
-                ImGui::ProgressBar(bstate.progress.load(), ImVec2(-1, 20.0f), "");
+                ImGui::ProgressBar(bstate.progress.load(), ImVec2(-1, 22.0f));
                 ImGui::TextColored(bstate.failed.load() ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
                                                         : ImVec4(0.86f, 0.90f, 0.95f, 1.0f),
                                    "%s", bstate.get_status().c_str());
@@ -1429,6 +1571,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             // Collapsible Advanced / Developer Options
             if (ImGui::CollapsingHeader("Advanced / Developer Options")) {
                 ImGui::Indent(8.0f);
+                ImGui::TextDisabled("Game ID:   %s  |  Title ID: %s", g.profile->id, g.profile->title_id);
                 ImGui::TextDisabled("Dump:      %s", g.dumped ? g.dump_dir.c_str() : "(not found)");
                 if (g.dumped) {
                     ImGui::TextColored(g.build_id_match ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f)
@@ -1490,12 +1633,38 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         }
         ImGui::EndChild();
 
-        // Footer with useful in-game shortcuts
+        // Footer
         ImGui::Separator();
-        ImGui::TextDisabled("In-game: F1 Menu  |  F2 / Back+R Turbo  |  F3 Hold Turbo  |  Tip: Double-click a READY game to launch");
+        ImGui::TextDisabled("Double-click a ready game to launch");
         ImGui::SameLine((float)win_w - 110.0f);
         if (ImGui::Button("Quit", ImVec2(90.0f, 28.0f))) {
             quit = true;
+        }
+
+        if (open_clean_confirm) {
+            ImGui::OpenPopup("Confirm Clean Rebuild");
+            open_clean_confirm = false;
+        }
+        if (ImGui::BeginPopupModal("Confirm Clean Rebuild", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            if (selected >= 0 && selected < (int)games.size()) {
+                GameEntry g = games[selected];
+                ImGui::Text("Clean rebuild will delete cached objects for %s", g.profile->name);
+                ImGui::TextDisabled("and recompile everything from scratch (takes longer).");
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+                if (ImGui::Button("Clean & Rebuild", ImVec2(140.0f, 32.0f))) {
+                    log_user_toggled = false;
+                    log_open = true;
+                    start_build(bstate, paths, g, do_gen, do_jt, do_eh, do_compile, true);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel", ImVec2(100.0f, 32.0f))) {
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndPopup();
         }
 
         ImGui::End();
@@ -1558,6 +1727,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();
     vk.shutdown();
+    for (SDL_GameController* gc : controllers) SDL_GameControllerClose(gc);
     SDL_DestroyWindow(win);
     SDL_Quit();
     return play;

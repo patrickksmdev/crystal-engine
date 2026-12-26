@@ -23,6 +23,7 @@
       "CrystalEngine-x86_64.AppImage",
       "crystal_engine"
     ],
+    "opens": "game",
     "args": [
       "--game",
       "{input:game}"

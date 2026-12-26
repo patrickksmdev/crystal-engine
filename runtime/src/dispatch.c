@@ -556,11 +556,13 @@ static int ff_is_enemy_unit(uint64_t unit_ptr) {
     return strcmp(name, "BattleEnemyData") == 0;
 }
 
-static int32_t g_scanned_monster_ids[64];
+static int32_t g_scanned_monster_ids[512];
 static int g_scanned_monster_count = 0;
+static int g_bestiary_synced = 0;
 
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
+    g_bestiary_synced = 0;
 }
 
 static int ff_scanned_contains(int32_t monster_id) {
@@ -573,9 +575,55 @@ static int ff_scanned_contains(int32_t monster_id) {
 
 static void ff_scanned_add(int32_t monster_id) {
     if (monster_id <= 0 || ff_scanned_contains(monster_id)) return;
-    if (g_scanned_monster_count < 64) {
+    if (g_scanned_monster_count < 512) {
         g_scanned_monster_ids[g_scanned_monster_count++] = monster_id;
     }
+}
+
+static void ff_bestiary_sync_once(Cpu *c) {
+    if (g_bestiary_synced || !crystal_menu_libra_bestiary()) return;
+    g_bestiary_synced = 1;
+    if (!g_game_profile || !g_game_profile->picbook_instance ||
+        !g_game_profile->picbook_get_books || !g_game_profile->monster_get_id) {
+        return;
+    }
+    GuestFn pb_inst = ff_resolve_addr(g_game_profile->picbook_instance);
+    GuestFn pb_books = ff_resolve_addr(g_game_profile->picbook_get_books);
+    GuestFn get_id = ff_resolve_addr(g_game_profile->monster_get_id);
+    if (!pb_inst || !pb_books || !get_id) return;
+
+    Cpu saved = *c;
+    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->picbook_instance;
+    pb_inst(c);
+    uint64_t inst = c->x[0];
+    if (inst < 0x10000ull) { *c = saved; return; }
+
+    c->x[0] = inst; c->x[1] = 0; c->pc = g_game_profile->picbook_get_books;
+    pb_books(c);
+    uint64_t list = c->x[0];
+    if (list < 0x10000ull) { *c = saved; return; }
+
+    uint64_t items = LD64(list + 0x10);
+    int32_t cnt = (int32_t)LD32(list + 0x18);
+    if (items < 0x10000ull || cnt <= 0 || cnt > 1024) { *c = saved; return; }
+
+    for (int32_t i = 0; i < cnt; i++) {
+        uint64_t pb = LD64(items + 0x20 + (uint64_t)i * 8);
+        if (pb < 0x10000ull || !LD8(pb + 0x20)) continue;  // IsRelease
+        uint64_t glist = LD64(pb + 0x28);  // GroupMonsters
+        if (glist < 0x10000ull) continue;
+        uint64_t gitems = LD64(glist + 0x10);
+        int32_t gcnt = (int32_t)LD32(glist + 0x18);
+        if (gitems < 0x10000ull || gcnt <= 0 || gcnt > 64) continue;
+        for (int32_t j = 0; j < gcnt; j++) {
+            uint64_t m = LD64(gitems + 0x20 + (uint64_t)j * 8);
+            if (m < 0x10000ull) continue;
+            c->x[0] = m; c->x[1] = 0; c->pc = g_game_profile->monster_get_id;
+            get_id(c);
+            ff_scanned_add((int32_t)c->x[0]);
+        }
+    }
+    *c = saved;
 }
 
 static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
@@ -746,6 +794,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
         uint8_t scanned = 1;
         if (crystal_menu_require_libra()) {
+            ff_bestiary_sync_once(c);
             int32_t mid = ff_get_enemy_monster_id(c, unit);
             scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
         }

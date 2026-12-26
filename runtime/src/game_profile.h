@@ -55,6 +55,8 @@ typedef struct GameProfile {
     // Libra / Scan hooks (FF4-FF6; Last.Battle.Function.ScanBattleFunction)
     uint64_t scan_add_hp_msg;       // ScanBattleFunction::AddHpMessageId
     uint64_t monster_get_id;        // Last.Data.Master.Monster::get_Id
+    uint64_t picbook_instance;      // Last.Management.PictureBookClient::Instance
+    uint64_t picbook_get_books;     // Last.Management.PictureBookClient::GetPictureBooks
     uint32_t scan_target_off;       // ScanBattleFunction::targetUnitData offset
     uint32_t enemy_master_off;      // BattleEnemyData::MonsterMaster offset
 } GameProfile;

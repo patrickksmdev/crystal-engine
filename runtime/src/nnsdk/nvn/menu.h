@@ -34,6 +34,7 @@ bool crystal_menu_enemy_atb(void);
 bool crystal_menu_enemy_hp(void);
 bool crystal_menu_enemy_hp_text(void);
 bool crystal_menu_require_libra(void);
+bool crystal_menu_libra_bestiary(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);

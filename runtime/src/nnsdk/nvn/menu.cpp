@@ -64,6 +64,7 @@ std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-spac
 std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-space enemy HP bars
 std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
 std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
+std::atomic<bool> g_libra_bestiary{false};       // FF4/FF5/FF6: also reveal monsters unlocked in Bestiary
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
@@ -199,6 +200,8 @@ void load_settings_once() {
                 g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "require_libra") {
                 g_require_libra.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "libra_bestiary") {
+                g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "exp_mult") {
                 g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             } else if (key == "gil_mult") {
@@ -237,6 +240,7 @@ void save_settings() {
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
@@ -875,30 +879,48 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_hp",
                     "Show Enemy HP Bars",
                     "Display an HP gauge beneath each enemy in battle (FF I - VI).",
-                    &enemy_hp, false, g_fonts, scale, true)) {
+                    &enemy_hp, false, g_fonts, scale, enemy_hp)) {
                 g_enemy_hp.store(enemy_hp, std::memory_order_release);
                 if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
                 save_settings();
             }
-            bool enemy_hp_text = g_enemy_hp_text.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
-                    "##enemy_hp_text",
-                    "Show Enemy HP Numbers",
-                    "Display numeric HP / MaxHP above enemy HP bars.",
-                    &enemy_hp_text, false, g_fonts, scale, g_game_profile->scan_add_hp_msg != 0)) {
-                g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
-                save_settings();
-            }
-            if (g_game_profile->scan_add_hp_msg != 0) {
-                bool req_libra = g_require_libra.load(std::memory_order_relaxed);
+            if (enemy_hp) {
+                const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
+                ImGui::Indent(20.0f * scale);
+                bool enemy_hp_text = g_enemy_hp_text.load(std::memory_order_relaxed);
                 if (crystal_ui::setting_toggle_row(
-                        "##require_libra",
-                        "Require Libra (Scan) for Enemy HP",
-                        "Hide each enemy's HP bar and numbers until Libra/Scan is cast on that monster type.",
-                        &req_libra, false, g_fonts, scale, false)) {
-                    g_require_libra.store(req_libra, std::memory_order_release);
+                        "##enemy_hp_text",
+                        "Show Enemy HP Numbers",
+                        "Display numeric HP / MaxHP above enemy HP bars.",
+                        &enemy_hp_text, false, g_fonts, scale, has_libra)) {
+                    g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
                     save_settings();
                 }
+                if (has_libra) {
+                    bool req_libra = g_require_libra.load(std::memory_order_relaxed);
+                    if (crystal_ui::setting_toggle_row(
+                            "##require_libra",
+                            "Require Libra (Scan) for Enemy HP",
+                            "Hide each enemy's HP bar and numbers until Libra/Scan is cast on that monster type.",
+                            &req_libra, false, g_fonts, scale, req_libra)) {
+                        g_require_libra.store(req_libra, std::memory_order_release);
+                        save_settings();
+                    }
+                    if (req_libra) {
+                        ImGui::Indent(20.0f * scale);
+                        bool libra_best = g_libra_bestiary.load(std::memory_order_relaxed);
+                        if (crystal_ui::setting_toggle_row(
+                                "##libra_bestiary",
+                                "Also Reveal Bestiary Monsters",
+                                "Automatically reveal enemies already unlocked in your Bestiary.",
+                                &libra_best, false, g_fonts, scale, false)) {
+                            g_libra_bestiary.store(libra_best, std::memory_order_release);
+                            save_settings();
+                        }
+                        ImGui::Unindent(20.0f * scale);
+                    }
+                }
+                ImGui::Unindent(20.0f * scale);
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();
@@ -1102,6 +1124,11 @@ bool crystal_menu_enemy_hp_text(void) {
 bool crystal_menu_require_libra(void) {
     load_settings_once();
     return g_require_libra.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_libra_bestiary(void) {
+    load_settings_once();
+    return g_libra_bestiary.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {

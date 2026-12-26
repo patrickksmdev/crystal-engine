@@ -736,44 +736,6 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
-
-        ImGui::Spacing();
-
-        // TURBO CARD
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
-        ImGui::BeginChild("##card_turbo", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("TURBO MODE", scale);
-
-        bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
-                                           "Fast-forward gameplay using F2 (toggle) or hold F3.",
-                                           &turbo_on, false, g_fonts, scale)) {
-            g_turbo_toggle.store(turbo_on, std::memory_order_release);
-            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF",
-                    std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
-        }
-
-        int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
-        const char* turbo_labels[] = {"2x", "3x", "4x"};
-        if (draw_combo_row("##m_turbo_spd", "Turbo Speed",
-                           "Target speed multiplier when Turbo is active.",
-                           &turbo_idx, turbo_labels, 3, false, scale)) {
-            g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
-            save_settings();
-        }
-
-        int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
-        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)",
-                                    "L3 (Left Stick)", "R3 (Right Stick)"};
-        if (draw_combo_row("##m_turbo_pad", "Controller Turbo Hotkey",
-                           "Selected button/combo is masked from the game while active.",
-                           &pad_bind, pad_labels, 5, false, scale, false)) {
-            g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
-            save_settings();
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
     } else if (g_active_tab == 1) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_audio", ImVec2(0, 0),
@@ -800,6 +762,55 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
+        // TURBO MODE CARD (moved from Video tab, grouped with Auto-Turbo in Battle)
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_turbo", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+        draw_section_label("TURBO MODE", scale, true);
+
+        bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
+        if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
+                                           "Fast-forward gameplay using F2 (toggle) or hold F3.",
+                                           &turbo_on, false, g_fonts, scale)) {
+            g_turbo_toggle.store(turbo_on, std::memory_order_release);
+            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF",
+                    std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
+        }
+
+        if (g_game_profile && (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0)) {
+            bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##auto_turbo_battle",
+                    "Auto-Turbo in Battle",
+                    "Automatically enable configured Turbo speed during battles and return to 1x afterwards.",
+                    &auto_turbo, false, g_fonts, scale, true)) {
+                g_auto_turbo_battle.store(auto_turbo, std::memory_order_release);
+                save_settings();
+            }
+        }
+
+        int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
+        const char* turbo_labels[] = {"2x", "3x", "4x"};
+        if (draw_combo_row("##m_turbo_spd", "Turbo Speed",
+                           "Target speed multiplier when Turbo is active.",
+                           &turbo_idx, turbo_labels, 3, false, scale)) {
+            g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
+            save_settings();
+        }
+
+        int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)",
+                                    "L3 (Left Stick)", "R3 (Right Stick)"};
+        if (draw_combo_row("##m_turbo_pad", "Controller Turbo Hotkey",
+                           "Selected button/combo is masked from the game while active.",
+                           &pad_bind, pad_labels, 5, false, scale, false)) {
+            g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
+            save_settings();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+
         if (g_game_profile && g_game_profile->cheat_get_exp != 0) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
             ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
@@ -868,17 +879,8 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_hp_text",
                     "Show Enemy HP Numbers",
                     "Display numeric HP / MaxHP above enemy HP bars.",
-                    &enemy_hp_text, false, g_fonts, scale, true)) {
+                    &enemy_hp_text, false, g_fonts, scale, false)) {
                 g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
-                save_settings();
-            }
-            bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
-                    "##auto_turbo_battle",
-                    "Auto-Turbo in Battle",
-                    "Automatically enable configured Turbo speed during battles and return to 1x afterwards.",
-                    &auto_turbo, false, g_fonts, scale, false)) {
-                g_auto_turbo_battle.store(auto_turbo, std::memory_order_release);
                 save_settings();
             }
             ImGui::EndChild();

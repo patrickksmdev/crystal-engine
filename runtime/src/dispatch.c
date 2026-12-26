@@ -767,6 +767,32 @@ DEFINE_REWARD_HOOKS(ff4, 7103193a90, 7103193b10, 7103193c10)
 DEFINE_REWARD_HOOKS(ff5, 7102bde5a0, 7102bde630, 7102bde750)
 DEFINE_REWARD_HOOKS(ff6, 7102f36020, 7102f360b0, 7102f361d0)
 
+// Turn-based battle state hooks (FF1 - FF3; BattleProgressTurn) for Auto-Turbo in Battle
+static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->turn_update == addr) {
+        crystal_set_in_battle(true);
+    }
+    orig(c);
+}
+
+static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->turn_clear == addr) {
+        crystal_set_in_battle(false);
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102a2bee0(Cpu *c) { ff_turn_update_hook(c, 0x7102a2bee0ull); }
+__attribute__((visibility("default"))) void f_7102a2dfe0(Cpu *c) { ff_turn_clear_hook(c, 0x7102a2dfe0ull); }
+__attribute__((visibility("default"))) void f_7102b84c50(Cpu *c) { ff_turn_update_hook(c, 0x7102b84c50ull); }
+__attribute__((visibility("default"))) void f_7102b86b40(Cpu *c) { ff_turn_clear_hook(c, 0x7102b86b40ull); }
+__attribute__((visibility("default"))) void f_7102c6ca70(Cpu *c) { ff_turn_update_hook(c, 0x7102c6ca70ull); }
+__attribute__((visibility("default"))) void f_7102c6ed90(Cpu *c) { ff_turn_clear_hook(c, 0x7102c6ed90ull); }
+
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;
     (void)site;

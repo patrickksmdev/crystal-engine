@@ -16,6 +16,8 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7102ebf390ull,
         .cheat_get_gil = 0x7102ebf410ull,
         .cheat_get_abp = 0x7102ebf510ull,
+        .turn_update = 0x7102a2bee0ull,
+        .turn_clear = 0x7102a2dfe0ull,
     },
     {
         .id = "ff2",
@@ -29,6 +31,8 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7102eec6e0ull,
         .cheat_get_gil = 0x7102eec760ull,
         .cheat_get_abp = 0x7102eec860ull,
+        .turn_update = 0x7102b84c50ull,
+        .turn_clear = 0x7102b86b40ull,
     },
     {
         .id = "ff3",
@@ -42,6 +46,8 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7102d6f980ull,
         .cheat_get_gil = 0x7102d6fa00ull,
         .cheat_get_abp = 0x7102d6fb00ull,
+        .turn_update = 0x7102c6ca70ull,
+        .turn_clear = 0x7102c6ed90ull,
     },
     {
         .id = "ff4",

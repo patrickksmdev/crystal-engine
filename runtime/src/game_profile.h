@@ -68,6 +68,10 @@ typedef struct GameProfile {
     uint64_t random_range_int;      // UnityEngine.Random::Range(int, int) (FF3-FF6)
     uint64_t content_get_mes_id_item_name; // ContentUtitlity::GetMesIdItemName(int) (FF4-FF6)
     uint64_t msg_mgr_get_message;          // MessageManager::GetMessage(string, bool) (FF4-FF6)
+    uint64_t master_get_inst_fn;           // Singleton<MasterManager>::get_Instance
+    uint64_t master_get_inst_mi_slot;      // GOT slot -> MethodInfo* for get_Instance
+    uint64_t master_get_data_fn;           // MasterManager::GetData<T>(int)
+    uint64_t content_get_data_mi_slot;     // GOT slot -> MethodInfo* for GetData<Content>
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

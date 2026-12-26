@@ -675,8 +675,13 @@ static void ff_il2cpp_str_to_utf8(uint64_t str_obj, char *out, size_t out_cap) {
     int32_t len = (int32_t)LD32(str_obj + 0x10);
     if (len <= 0 || len > 120) return;
     size_t pos = 0;
+    int in_tag = 0;
     for (int32_t i = 0; i < len && pos + 4 < out_cap; i++) {
         uint16_t ch = (uint16_t)LD16(str_obj + 0x14 + (uint64_t)i * 2);
+        // Strip inline Pixel Remaster icon tags like "<IC_DRAG>".
+        if (ch == '<') { in_tag = 1; continue; }
+        if (ch == '>' && in_tag) { in_tag = 0; continue; }
+        if (in_tag) continue;
         if (ch < 0x80) {
             out[pos++] = (char)ch;
         } else if (ch < 0x800) {
@@ -706,7 +711,8 @@ __attribute__((visibility("default"))) void f_710328fdb0(Cpu *c) { ff_msg_mgr_ho
 
 static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t out_cap) {
     if (!out || out_cap == 0 || content_id <= 0 || !g_game_profile ||
-        !g_game_profile->content_get_mes_id_item_name ||
+        !g_game_profile->master_get_inst_fn || !g_game_profile->master_get_inst_mi_slot ||
+        !g_game_profile->master_get_data_fn || !g_game_profile->content_get_data_mi_slot ||
         !g_game_profile->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
         if (out && out_cap) out[0] = '\0';
         return 0;
@@ -721,28 +727,49 @@ static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t
             return out[0] != '\0';
         }
     }
-    GuestFn get_mes = ff_resolve_addr(g_game_profile->content_get_mes_id_item_name);
-    GuestFn get_msg = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
-    if (!get_mes || !get_msg) {
+    GuestFn get_inst = ff_resolve_addr(g_game_profile->master_get_inst_fn);
+    GuestFn get_data = ff_resolve_addr(g_game_profile->master_get_data_fn);
+    GuestFn get_msg  = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
+    if (!get_inst || !get_data || !get_msg) {
+        out[0] = '\0';
+        return 0;
+    }
+    uint64_t inst_mi_p = LD64(g_game_profile->master_get_inst_mi_slot);
+    uint64_t inst_mi   = (inst_mi_p >= 0x10000ull) ? LD64(inst_mi_p) : 0;
+    uint64_t data_mi_p = LD64(g_game_profile->content_get_data_mi_slot);
+    uint64_t data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
+    if (inst_mi < 0x10000ull || data_mi < 0x10000ull) {
         out[0] = '\0';
         return 0;
     }
     char tmp[40] = {0};
     Cpu sv = *c;
-    c->x[0] = (uint64_t)(uint32_t)content_id;
-    c->x[1] = 0;
-    c->pc = g_game_profile->content_get_mes_id_item_name;
-    get_mes(c);
-    uint64_t mes_id = c->x[0];
-    if (mes_id >= 0x10000ull) {
-        c->x[0] = g_msg_mgr;
-        c->x[1] = mes_id;
-        c->x[2] = 0;
-        c->x[3] = 0;
-        c->pc = g_game_profile->msg_mgr_get_message;
-        get_msg(c);
-        uint64_t name_str = c->x[0];
-        ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
+    c->x[0] = inst_mi;
+    c->pc = g_game_profile->master_get_inst_fn;
+    get_inst(c);
+    uint64_t master_mgr = c->x[0];
+    if (master_mgr >= 0x10000ull) {
+        c->x[0] = master_mgr;
+        c->x[1] = (uint64_t)(uint32_t)content_id;
+        c->x[2] = data_mi;
+        c->pc = g_game_profile->master_get_data_fn;
+        get_data(c);
+        uint64_t content = c->x[0];
+        if (content >= 0x10000ull) {
+            uint64_t str_arr = LD64(content + 0x10);
+            uint32_t str_len = (str_arr >= 0x10000ull) ? LD32(str_arr + 0x18) : 0;
+            uint64_t mes_id  = (str_len > 0) ? LD64(str_arr + 0x20) : 0;
+            if (mes_id >= 0x10000ull) {
+                c->x[0] = g_msg_mgr;
+                c->x[1] = mes_id;
+                c->x[2] = 0;
+                c->x[3] = 0;
+                c->pc = g_game_profile->msg_mgr_get_message;
+                get_msg(c);
+                uint64_t name_str = c->x[0];
+                ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
+            }
+        }
     }
     *c = sv;
     if (g_loot_cache_count < 256) {
@@ -955,19 +982,51 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                 char n1[40] = {0}, n2[40] = {0};
                 int ok1 = (s1 > 0) ? ff_resolve_content_name(c, s1, n1, sizeof(n1)) : 0;
                 int ok2 = (s2 > 0 && s2 != s1) ? ff_resolve_content_name(c, s2, n2, sizeof(n2)) : 0;
+                const char *steal_pct = crystal_menu_steal_100() ? " (100%)" : "";
                 if (ok1 && ok2) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s", n1, n2);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s%s", n1, n2, steal_pct);
                 } else if (ok1) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n1);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s%s", n1, steal_pct);
                 } else if (ok2) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n2);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s%s", n2, steal_pct);
                 }
+                int32_t drop_rate = 0;
+                if (g_game_profile->monster_get_drop_rate) {
+                    GuestFn get_dr = ff_resolve_addr(g_game_profile->monster_get_drop_rate);
+                    if (get_dr) {
+                        Cpu sv_dr = *c;
+                        c->x[0] = master;
+                        c->x[1] = 0;
+                        c->pc = g_game_profile->monster_get_drop_rate;
+                        get_dr(c);
+                        drop_rate = (int32_t)c->x[0];
+                        *c = sv_dr;
+                    }
+                }
+                char d_name[40] = {0};
+                int32_t d_weight = 0;
+                int32_t d_total_weight = 0;
                 for (int di = 0; di < 8; di++) {
                     int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
-                    if (did > 0) {
-                        if (ff_resolve_content_name(c, did, out[out_n].drop_text, sizeof(out[out_n].drop_text))) {
-                            break;
+                    int32_t dval = (int32_t)LD32(arr + 0xc4 + (uint64_t)di * 8);
+                    if (dval > 0) d_total_weight += dval;
+                    if (did > 0 && d_name[0] == '\0') {
+                        if (ff_resolve_content_name(c, did, d_name, sizeof(d_name))) {
+                            d_weight = (dval > 0) ? dval : 0;
                         }
+                    }
+                }
+                if (d_name[0] != '\0') {
+                    int pct = drop_rate;
+                    if (crystal_menu_drop_100() && drop_rate > 0) {
+                        pct = 100;
+                    } else if (pct > 0 && d_total_weight > 0 && d_weight > 0 && d_weight < d_total_weight) {
+                        pct = (pct * d_weight + d_total_weight / 2) / d_total_weight;
+                    }
+                    if (pct > 0) {
+                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s (%d%%)", d_name, pct);
+                    } else {
+                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s", d_name);
                     }
                 }
             }

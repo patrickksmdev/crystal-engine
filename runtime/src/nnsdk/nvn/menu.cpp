@@ -1695,7 +1695,7 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
         if (show_loot && e.scanned && (e.steal_text[0] || e.drop_text[0])) {
             const float lfs = 10.0f * scale;
             auto draw_loot_line = [&](const char* prefix, const char* name, ImU32 col) {
-                char buf[64];
+                char buf[80];
                 snprintf(buf, sizeof(buf), "%s %s", prefix, name);
                 ImVec2 ts = font ? font->CalcTextSizeA(lfs, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
                 float lx = cx - ts.x * 0.5f;

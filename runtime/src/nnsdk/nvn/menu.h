@@ -52,8 +52,8 @@ typedef struct {
     int32_t max_hp;   // max HP
     uint32_t weak_mask; // bitmask of weak Last.Defaine.AttributeType values
     int32_t steal_id[2]; // StealContentId1/2 (0 = none)
-    char steal_text[48]; // resolved localized steal name(s)
-    char drop_text[48];  // resolved localized drop name
+    char steal_text[64]; // resolved localized steal name(s) + chance
+    char drop_text[64];  // resolved localized drop name + chance
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)

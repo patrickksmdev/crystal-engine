@@ -122,7 +122,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **`Always Steal (100%)` (FF III–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
   - Hook em `BattleFunction52*::StealItem` (forçando `isSuccess = true` em `x0`/`x1`), em `BattleBaseFunction::IsMiss` (`vtable+0x1c8`: FF3 `0x7103007710`, FF4 `0x7102980500`, FF5 `0x7102ae92a0`, retornando `0` dentro de `StealItem`) e retornando `0` em `UnityEngine.Random::Range(int, int)` apenas dentro de `StealItem` (prioriza roubo raro quando disponível) (`933a7a1`, `51a8f72`, `599f9c1`). Validado in-game em FF V e FF VI; exibido com tag `[Experimental]` no menu de FF III e FF IV.
 - [x] **Overlay de Steal / Drop nos inimigos (FF IV–VI, `F1 → Mods` → `Show Enemy Steal / Drop`, desligado por padrão):**
-  - Lê `StealContentId1..2` (`arr + 0x100`) e o primeiro `DropContentId1..8` não vazio (`arr + 0xc0`) direto de `Last.Data.Master.Monster`, resolve o nome localizado via `ContentUtitlity::GetMesIdItemName(int)` + `MessageManager::GetMessage` (com cache de 256 entradas) e renderiza `S:` / `D:` abaixo do inimigo em batalha (respeitando `Require Libra`).
+  - Lê `StealContentId1..2` (`arr + 0x100`), `DropContentId1..8` (`arr + 0xc0`) e `DropRate` direto de `Last.Data.Master.Monster`, resolve o nome localizado via `MasterManager::GetData<Content>` + `MessageManager::GetMessage` (removendo tags `<IC_...>` e com cache de 256 entradas) e renderiza `S:` / `D:` com a chance (%) abaixo do inimigo em batalha (respeitando `Require Libra`, `Always Drop` e `Always Steal`). Validado in-game.
 
 ## Comandos úteis
 ```bash

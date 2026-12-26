@@ -1706,8 +1706,11 @@ static void ff_splash_init_play_hook(Cpu *c, uint64_t addr, const char *game_id)
                 uint64_t view = LD64(items + 0x20 + (uint64_t)i * 8);
                 uint64_t data = (view >= 0x10000ull) ? LD64(view + 0x18) : 0;
                 if (data >= 0x10000ull) {
-                    ST8(data + 0x18, 0u);  // IsEbaleImage = false
-                    ST8(data + 0x19, 0u);  // IsFade = false
+                    ST8(data + 0x18, 1u);   // let InitializePlaySplash call SetActive(false)
+                    ST8(data + 0x19, 0u);   // IsFade = false
+                    ST8(data + 0x1c, 1u);   // IsHiddenWait = true (hides PS4 autosave placeholder)
+                    ST32(data + 0x20, 0u);  // WaitTime = 0.0f
+                    ST32(data + 0x24, 0u);  // SkipTime = 0.0f
                 }
             }
         }

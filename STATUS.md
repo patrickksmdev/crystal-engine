@@ -1,6 +1,6 @@
 # crystal-engine — STATUS
 
-Atualizado em: 2026-12-25
+Atualizado em: 2026-12-26
 
 ## Visão geral
 Engine unificada de recompilação estática x86-64 Linux para a coleção *Final Fantasy I–VI Pixel Remaster* (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), projetada para evoluir para uma base genérica.
@@ -98,6 +98,14 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Correção: trocado `range_hash(src, size)` por `overlay_hash(src, size)` (hash completo até 256 KB). Validado em 2 sessões.
 - [x] AppImage / CI (`v0.1.5` publicada e limpa no VirusTotal; `v0.1.6` com `opens: "game"` e nome padronizado).
 - [x] Port do `ui_theme.h` do `EchoRecomp`, menu F1 reformulado, fontes TTF no launcher e `SendVibrationValue` (`SDL_GameControllerRumble`) — comitados na `main` (`901f297`, `0ad8185`), prontos para `v0.1.7`.
+- [x] **Mods opcionais FF V (via interposição ELF em `runtime/src/dispatch.c`, `F1 → Mods`, desligados por padrão):**
+  - Passivas de job mestre em qualquer job (`ff5_master_passives`, commit `f80fbd7`).
+  - Bônus de status de job mestre em qualquer job (`ff5_master_stats`, commit `f80fbd7`).
+  - Permitir todos os equipamentos em qualquer job (`ff5_all_equip`, commit `f80fbd7`).
+  - **Free Command Slots** — `Atacar` fixo + 3 slots livres com `Itens` (`876`) selecionável na lista e check nativo quando equipado (`ff5_free_commands`, commit `16035a3`). Hack temporário de 100 ABP removido (`bb574b0`).
+- [x] **Barras de ATB nos inimigos (FF IV / V / VI, `F1 → Mods` → `Show Enemy ATB Bars`, desligado por padrão):**
+  - Snapshot *thread-safe* na *game thread* via `BattleProgressATB::Update` (FF IV/V) e `BattleProgressATBFF6::Update` (FF VI), projeção pela câmera `"CameraBattle"` usando `pixelWidth`/`pixelHeight` (`384x216`) e renderização ImGui em *world-space* com cores para carregando/pronto/conjurando (`5140add`, `07d201b`).
+  - Oculta automaticamente a barra quando o inimigo morre (`CurrentHP <= 0`, `00db4c0`). Validado in-game nos 3 jogos.
 
 ## Comandos úteis
 ```bash

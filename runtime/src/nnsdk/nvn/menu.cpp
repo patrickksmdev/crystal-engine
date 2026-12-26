@@ -65,6 +65,7 @@ std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-spac
 std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
 std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
 std::atomic<bool> g_libra_bestiary{false};       // FF4/FF5/FF6: also reveal monsters unlocked in Bestiary
+std::atomic<bool> g_enemy_weak{false};           // FF4/FF5/FF6: show enemy elemental weaknesses
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
@@ -202,6 +203,8 @@ void load_settings_once() {
                 g_require_libra.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "libra_bestiary") {
                 g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "enemy_weak") {
+                g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "exp_mult") {
                 g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             } else if (key == "gil_mult") {
@@ -241,6 +244,7 @@ void save_settings() {
     fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
@@ -879,9 +883,12 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_hp",
                     "Show Enemy HP Bars",
                     "Display an HP gauge beneath each enemy in battle (FF I - VI).",
-                    &enemy_hp, false, g_fonts, scale, enemy_hp)) {
+                    &enemy_hp, false, g_fonts, scale, enemy_hp || (g_game_profile->weak_vtable_off != 0))) {
                 g_enemy_hp.store(enemy_hp, std::memory_order_release);
-                if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
+                if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed) &&
+                    !g_enemy_weak.load(std::memory_order_relaxed)) {
+                    crystal_enemy_atb_clear();
+                }
                 save_settings();
             }
             if (enemy_hp) {
@@ -921,6 +928,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     }
                 }
                 ImGui::Unindent(20.0f * scale);
+            }
+            if (g_game_profile->weak_vtable_off != 0) {
+                bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_weak",
+                        "Show Enemy Weaknesses",
+                        "Display elemental weakness tags beneath enemies in battle (FF IV / V / VI; respects Require Libra).",
+                        &enemy_weak, false, g_fonts, scale, false)) {
+                    g_enemy_weak.store(enemy_weak, std::memory_order_release);
+                    save_settings();
+                }
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();
@@ -1129,6 +1147,11 @@ bool crystal_menu_require_libra(void) {
 bool crystal_menu_libra_bestiary(void) {
     load_settings_once();
     return g_libra_bestiary.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_weak(void) {
+    load_settings_once();
+    return g_enemy_weak.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {
@@ -1486,7 +1509,9 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                           g_game_profile && g_game_profile->atb_update_gauge != 0;
     const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
-    if (!show_atb && !show_hp) return;
+    const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
+                           g_game_profile && g_game_profile->weak_vtable_off != 0;
+    if (!show_atb && !show_hp && !show_weak) return;
     CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1554,6 +1579,49 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                 ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, cur_y + atb_h);
                 dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
             }
+            cur_y += atb_h + pad + gap;
+        }
+        if (show_weak && e.scanned && e.weak_mask != 0) {
+            struct WeakDef { uint32_t bit; const char* lbl; ImU32 col; };
+            static const WeakDef kWeaks[] = {
+                {1u << 1,  "FIRE", IM_COL32(255, 110,  70, 245)},
+                {1u << 2,  "ICE",  IM_COL32(100, 210, 255, 245)},
+                {1u << 3,  "LIT",  IM_COL32(255, 225,  75, 245)},
+                {1u << 4,  "ERTH", IM_COL32(195, 150,  90, 245)},
+                {1u << 5,  "ICE",  IM_COL32(100, 210, 255, 245)},
+                {1u << 6,  "PSN",  IM_COL32(180, 115, 255, 245)},
+                {1u << 7,  "GRND", IM_COL32(195, 150,  90, 245)},
+                {1u << 8,  "HOLY", IM_COL32(255, 250, 210, 245)},
+                {1u << 9,  "WTR",  IM_COL32( 70, 155, 255, 245)},
+                {1u << 10, "WIND", IM_COL32(125, 240, 165, 245)},
+            };
+            const WeakDef* active[10];
+            int wcnt = 0;
+            const float wfs = 10.5f * scale;
+            const float sep_w = 5.0f * scale;
+            float total_w = 0.0f;
+            float max_h = 0.0f;
+            for (const auto& wd : kWeaks) {
+                if ((e.weak_mask & wd.bit) == 0 || wcnt >= 10) continue;
+                ImVec2 ts = font ? font->CalcTextSizeA(wfs, FLT_MAX, 0.0f, wd.lbl) : ImGui::CalcTextSize(wd.lbl);
+                if (wcnt > 0) total_w += sep_w;
+                total_w += ts.x;
+                if (ts.y > max_h) max_h = ts.y;
+                active[wcnt++] = &wd;
+            }
+            if (wcnt > 0) {
+                float x = cx - total_w * 0.5f;
+                float y = cur_y + 1.0f * scale;
+                dl->AddRectFilled(ImVec2(x - 3.0f * scale, y - 1.0f * scale),
+                                  ImVec2(x + total_w + 3.0f * scale, y + max_h + 1.0f * scale),
+                                  IM_COL32(8, 10, 18, 215), rounding);
+                for (int wi = 0; wi < wcnt; wi++) {
+                    ImVec2 ts = font ? font->CalcTextSizeA(wfs, FLT_MAX, 0.0f, active[wi]->lbl)
+                                     : ImGui::CalcTextSize(active[wi]->lbl);
+                    dl->AddText(font, wfs, ImVec2(x, y), active[wi]->col, active[wi]->lbl);
+                    x += ts.x + sep_w;
+                }
+            }
         }
     }
 }
@@ -1564,7 +1632,9 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
     bool has_atb = false;
     if (!menu_open && !swkbd_open &&
-        (g_enemy_atb.load(std::memory_order_relaxed) || g_enemy_hp.load(std::memory_order_relaxed))) {
+        (g_enemy_atb.load(std::memory_order_relaxed) ||
+         g_enemy_hp.load(std::memory_order_relaxed) ||
+         g_enemy_weak.load(std::memory_order_relaxed))) {
         std::lock_guard lock(g_atb_mu);
         has_atb = g_atb_count > 0;
     }

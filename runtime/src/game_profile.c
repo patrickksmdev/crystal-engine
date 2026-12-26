@@ -113,6 +113,9 @@ static const GameProfile kProfiles[] = {
         .picbook_get_books = 0x71030b59d0ull,
         .scan_target_off = 0x78u,
         .enemy_master_off = 0x48u,
+        .weak_vtable_off = 0x348u,
+        .monster_get_steal1 = 0x7102e15ba0ull,
+        .monster_get_steal2 = 0x7102e15c00ull,
     },
     {
         .id = "ff5",
@@ -151,6 +154,9 @@ static const GameProfile kProfiles[] = {
         .picbook_get_books = 0x710318b6a0ull,
         .scan_target_off = 0x88u,
         .enemy_master_off = 0x68u,
+        .weak_vtable_off = 0x358u,
+        .monster_get_steal1 = 0x7103239f50ull,
+        .monster_get_steal2 = 0x7103239fd0ull,
     },
     {
         .id = "ff6",
@@ -183,6 +189,9 @@ static const GameProfile kProfiles[] = {
         .picbook_get_books = 0x7102c3e480ull,
         .scan_target_off = 0x78u,
         .enemy_master_off = 0x60u,
+        .weak_vtable_off = 0x348u,
+        .monster_get_steal1 = 0x7102e96450ull,
+        .monster_get_steal2 = 0x7102e964d0ull,
     },
 };
 

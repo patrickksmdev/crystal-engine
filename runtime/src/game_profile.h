@@ -59,6 +59,9 @@ typedef struct GameProfile {
     uint64_t picbook_get_books;     // Last.Management.PictureBookClient::GetPictureBooks
     uint32_t scan_target_off;       // ScanBattleFunction::targetUnitData offset
     uint32_t enemy_master_off;      // BattleEnemyData::MonsterMaster offset
+    uint32_t weak_vtable_off;       // CharacterParameterBase::ConfirmedResistanceAttributeList vtable offset
+    uint64_t monster_get_steal1;    // Monster::get_StealContentId1
+    uint64_t monster_get_steal2;    // Monster::get_StealContentId2
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

@@ -667,7 +667,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
     crystal_set_in_battle(true);
-    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp()) || !atb_this) return;
+    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() && !crystal_menu_enemy_weak()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
@@ -803,11 +803,48 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         if (ratio < 0.0f) ratio = 0.0f;
         if (ratio > 1.0f) ratio = 1.0f;
 
+        uint32_t weak_mask = 0;
+        if (crystal_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
+            uint64_t vt = LD64(param);
+            uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
+            uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
+            if (fn_ptr >= 0x10000ull) {
+                GuestFn fn = ff_resolve_addr(fn_ptr);
+                if (!fn) fn = dispatch_lookup(fn_ptr);
+                if (!fn) continue;
+                Cpu sv2 = *c;
+                c->x[0] = param; c->x[1] = mi_ptr; c->pc = fn_ptr;
+                fn(c);
+                uint64_t rlist = c->x[0];
+                *c = sv2;
+                if (rlist >= 0x10000ull) {
+                    // ConfirmedResistanceAttributeList returns Dictionary<AttributeType, ResistanceAttributeType>.
+                    uint64_t ritems = LD64(rlist + 0x18);
+                    int32_t rcnt = (int32_t)LD32(rlist + 0x20);
+                    if (ritems >= 0x10000ull && rcnt > 0 && rcnt < 64) {
+                        for (int32_t ri = 0; ri < rcnt; ri++) {
+                            uint64_t ent = ritems + 0x20 + (uint64_t)ri * 16;
+                            if ((int32_t)LD32(ent + 0x00) < 0) continue;
+                            int32_t attr_id = (int32_t)LD32(ent + 0x08);
+                            int32_t type_id = (int32_t)LD32(ent + 0x0c);
+                            if ((type_id == 1 || type_id == 7 || type_id == 9) &&
+                                attr_id >= 1 && attr_id < 31) {
+                                weak_mask |= (1u << (uint32_t)attr_id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         out[out_n].ratio = ratio;
         out[out_n].screen_x = sx / cam_w;
         out[out_n].screen_y = 1.0f - (sy / cam_h);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
+        out[out_n].weak_mask = weak_mask;
+        out[out_n].steal_id[0] = 0;
+        out[out_n].steal_id[1] = 0;
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
         out[out_n].scanned = scanned;
@@ -1010,6 +1047,9 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].screen_y = 1.0f - (sy / cam_h);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
+        out[out_n].weak_mask = 0;
+        out[out_n].steal_id[0] = 0;
+        out[out_n].steal_id[1] = 0;
         out[out_n].ready = 0;
         out[out_n].chanting = 0;
         out[out_n].scanned = 1;

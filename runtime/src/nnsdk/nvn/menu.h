@@ -36,6 +36,7 @@ bool crystal_menu_enemy_hp_text(void);
 bool crystal_menu_require_libra(void);
 bool crystal_menu_libra_bestiary(void);
 bool crystal_menu_enemy_weak(void);
+bool crystal_menu_enemy_loot(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -51,6 +52,8 @@ typedef struct {
     int32_t max_hp;   // max HP
     uint32_t weak_mask; // bitmask of weak Last.Defaine.AttributeType values
     int32_t steal_id[2]; // StealContentId1/2 (0 = none)
+    char steal_text[48]; // resolved localized steal name(s)
+    char drop_text[48];  // resolved localized drop name
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)

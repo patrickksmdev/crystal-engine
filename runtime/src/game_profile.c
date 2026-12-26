@@ -128,6 +128,8 @@ static const GameProfile kProfiles[] = {
         .drop_lot_item = 0x7102fef460ull,
         .steal_item_fn = 0x7102ae1a10ull,
         .random_range_int = 0x71026a1620ull,
+        .content_get_mes_id_item_name = 0x71029e9f00ull,
+        .msg_mgr_get_message = 0x7103063450ull,
     },
     {
         .id = "ff5",
@@ -173,6 +175,8 @@ static const GameProfile kProfiles[] = {
         .drop_lot_item = 0x71031a6f10ull,
         .steal_item_fn = 0x71031f3630ull,
         .random_range_int = 0x71026b09e0ull,
+        .content_get_mes_id_item_name = 0x7102827530ull,
+        .msg_mgr_get_message = 0x7102d46260ull,
     },
     {
         .id = "ff6",
@@ -212,6 +216,8 @@ static const GameProfile kProfiles[] = {
         .drop_lot_item = 0x7103277170ull,
         .steal_item_fn = 0x7102a8e2d0ull,
         .random_range_int = 0x71026f43f0ull,
+        .content_get_mes_id_item_name = 0x710287d2c0ull,
+        .msg_mgr_get_message = 0x710328fdb0ull,
     },
 };
 

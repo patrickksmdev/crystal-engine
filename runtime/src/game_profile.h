@@ -66,6 +66,8 @@ typedef struct GameProfile {
     uint64_t drop_lot_item;         // BattleItemDropPlug::LotIndividualDropItem (FF1-FF6)
     uint64_t steal_item_fn;         // BattleFunction52*::StealItem (FF3-FF6)
     uint64_t random_range_int;      // UnityEngine.Random::Range(int, int) (FF3-FF6)
+    uint64_t content_get_mes_id_item_name; // ContentUtitlity::GetMesIdItemName(int) (FF4-FF6)
+    uint64_t msg_mgr_get_message;          // MessageManager::GetMessage(string, bool) (FF4-FF6)
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

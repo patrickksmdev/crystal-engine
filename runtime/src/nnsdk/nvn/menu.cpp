@@ -66,6 +66,7 @@ std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP n
 std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
 std::atomic<bool> g_libra_bestiary{false};       // FF4/FF5/FF6: also reveal monsters unlocked in Bestiary
 std::atomic<bool> g_enemy_weak{false};           // FF4/FF5/FF6: show enemy elemental weaknesses
+std::atomic<bool> g_enemy_loot{false};           // FF4/FF5/FF6: show enemy steal/drop items
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
@@ -207,6 +208,8 @@ void load_settings_once() {
                 g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "enemy_weak") {
                 g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "enemy_loot") {
+                g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "drop_100") {
                 g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "steal_100") {
@@ -251,6 +254,7 @@ void save_settings() {
     fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
@@ -876,10 +880,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             }
             if (g_game_profile->steal_item_fn != 0) {
                 bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
+                bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0 ||
+                                 strcmp(g_game_profile->id, "ff4") == 0;
+                const char *steal_label = steal_exp
+                    ? "Always Steal (100%) [Experimental]"
+                    : "Always Steal (100%)";
+                const char *steal_desc = steal_exp
+                    ? "Guarantee Steal success and prioritize rare steals (experimental / untested in FF III & IV)."
+                    : "Guarantee Steal success and prioritize rare steals when available (FF III - VI).";
                 if (crystal_ui::setting_toggle_row(
                         "##steal_100",
-                        "Always Steal (100%)",
-                        "Guarantee Steal success and prioritize rare steals when available (FF III - VI).",
+                        steal_label,
+                        steal_desc,
                         &steal_100, false, g_fonts, scale, false)) {
                     g_steal_100.store(steal_100, std::memory_order_release);
                     save_settings();
@@ -963,8 +975,19 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                         "##enemy_weak",
                         "Show Enemy Weaknesses",
                         "Display elemental weakness tags beneath enemies in battle (FF IV / V / VI; respects Require Libra).",
-                        &enemy_weak, false, g_fonts, scale, false)) {
+                        &enemy_weak, false, g_fonts, scale, g_game_profile->content_get_mes_id_item_name == 0)) {
                     g_enemy_weak.store(enemy_weak, std::memory_order_release);
+                    save_settings();
+                }
+            }
+            if (g_game_profile->content_get_mes_id_item_name != 0) {
+                bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_loot",
+                        "Show Enemy Steal / Drop",
+                        "Display localized Steal and Drop item names beneath enemies in battle (FF IV / V / VI; respects Require Libra).",
+                        &enemy_loot, false, g_fonts, scale, false)) {
+                    g_enemy_loot.store(enemy_loot, std::memory_order_release);
                     save_settings();
                 }
             }
@@ -1180,6 +1203,11 @@ bool crystal_menu_libra_bestiary(void) {
 bool crystal_menu_enemy_weak(void) {
     load_settings_once();
     return g_enemy_weak.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_loot(void) {
+    load_settings_once();
+    return g_enemy_loot.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {
@@ -1549,7 +1577,9 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
     const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->weak_vtable_off != 0;
-    if (!show_atb && !show_hp && !show_weak) return;
+    const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
+                           g_game_profile && g_game_profile->content_get_mes_id_item_name != 0;
+    if (!show_atb && !show_hp && !show_weak && !show_loot) return;
     CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1659,7 +1689,25 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                     dl->AddText(font, wfs, ImVec2(x, y), active[wi]->col, active[wi]->lbl);
                     x += ts.x + sep_w;
                 }
+                cur_y += max_h + 3.0f * scale;
             }
+        }
+        if (show_loot && e.scanned && (e.steal_text[0] || e.drop_text[0])) {
+            const float lfs = 10.0f * scale;
+            auto draw_loot_line = [&](const char* prefix, const char* name, ImU32 col) {
+                char buf[64];
+                snprintf(buf, sizeof(buf), "%s %s", prefix, name);
+                ImVec2 ts = font ? font->CalcTextSizeA(lfs, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
+                float lx = cx - ts.x * 0.5f;
+                float ly = cur_y + 1.0f * scale;
+                dl->AddRectFilled(ImVec2(lx - 3.0f * scale, ly - 1.0f * scale),
+                                  ImVec2(lx + ts.x + 3.0f * scale, ly + ts.y + 1.0f * scale),
+                                  IM_COL32(8, 10, 18, 210), rounding);
+                dl->AddText(font, lfs, ImVec2(lx, ly), col, buf);
+                cur_y += ts.y + 2.5f * scale;
+            };
+            if (e.steal_text[0]) draw_loot_line("S:", e.steal_text, IM_COL32(255, 215, 110, 245));
+            if (e.drop_text[0])  draw_loot_line("D:", e.drop_text,  IM_COL32(145, 235, 175, 245));
         }
     }
 }
@@ -1672,7 +1720,8 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     if (!menu_open && !swkbd_open &&
         (g_enemy_atb.load(std::memory_order_relaxed) ||
          g_enemy_hp.load(std::memory_order_relaxed) ||
-         g_enemy_weak.load(std::memory_order_relaxed))) {
+         g_enemy_weak.load(std::memory_order_relaxed) ||
+         g_enemy_loot.load(std::memory_order_relaxed))) {
         std::lock_guard lock(g_atb_mu);
         has_atb = g_atb_count > 0;
     }

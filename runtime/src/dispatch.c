@@ -659,6 +659,101 @@ __attribute__((visibility("default"))) void f_7102d72e70(Cpu *c) { ff_scan_hook(
 __attribute__((visibility("default"))) void f_7102ed14f0(Cpu *c) { ff_scan_hook(c, 0x7102ed14f0ull); }
 __attribute__((visibility("default"))) void f_71031174f0(Cpu *c) { ff_scan_hook(c, 0x71031174f0ull); }
 
+static uint64_t g_msg_mgr = 0;
+static const GameProfile *g_loot_cache_profile = NULL;
+typedef struct {
+    int32_t content_id;
+    char name[40];
+} LootNameCache;
+static LootNameCache g_loot_cache[256];
+static int g_loot_cache_count = 0;
+
+static void ff_il2cpp_str_to_utf8(uint64_t str_obj, char *out, size_t out_cap) {
+    if (!out || out_cap == 0) return;
+    out[0] = '\0';
+    if (str_obj < 0x10000ull) return;
+    int32_t len = (int32_t)LD32(str_obj + 0x10);
+    if (len <= 0 || len > 120) return;
+    size_t pos = 0;
+    for (int32_t i = 0; i < len && pos + 4 < out_cap; i++) {
+        uint16_t ch = (uint16_t)LD16(str_obj + 0x14 + (uint64_t)i * 2);
+        if (ch < 0x80) {
+            out[pos++] = (char)ch;
+        } else if (ch < 0x800) {
+            out[pos++] = (char)(0xC0 | (ch >> 6));
+            out[pos++] = (char)(0x80 | (ch & 0x3F));
+        } else {
+            out[pos++] = (char)(0xE0 | (ch >> 12));
+            out[pos++] = (char)(0x80 | ((ch >> 6) & 0x3F));
+            out[pos++] = (char)(0x80 | (ch & 0x3F));
+        }
+    }
+    out[pos] = '\0';
+}
+
+static void ff_msg_mgr_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->msg_mgr_get_message == addr && c->x[0] >= 0x10000ull) {
+        g_msg_mgr = c->x[0];
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7103063450(Cpu *c) { ff_msg_mgr_hook(c, 0x7103063450ull); }  // FF4 MessageManager::GetMessage
+__attribute__((visibility("default"))) void f_7102d46260(Cpu *c) { ff_msg_mgr_hook(c, 0x7102d46260ull); }  // FF5 MessageManager::GetMessage
+__attribute__((visibility("default"))) void f_710328fdb0(Cpu *c) { ff_msg_mgr_hook(c, 0x710328fdb0ull); }  // FF6 MessageManager::GetMessage
+
+static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t out_cap) {
+    if (!out || out_cap == 0 || content_id <= 0 || !g_game_profile ||
+        !g_game_profile->content_get_mes_id_item_name ||
+        !g_game_profile->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
+        if (out && out_cap) out[0] = '\0';
+        return 0;
+    }
+    if (g_loot_cache_profile != g_game_profile) {
+        g_loot_cache_profile = g_game_profile;
+        g_loot_cache_count = 0;
+    }
+    for (int i = 0; i < g_loot_cache_count; i++) {
+        if (g_loot_cache[i].content_id == content_id) {
+            snprintf(out, out_cap, "%s", g_loot_cache[i].name);
+            return out[0] != '\0';
+        }
+    }
+    GuestFn get_mes = ff_resolve_addr(g_game_profile->content_get_mes_id_item_name);
+    GuestFn get_msg = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
+    if (!get_mes || !get_msg) {
+        out[0] = '\0';
+        return 0;
+    }
+    char tmp[40] = {0};
+    Cpu sv = *c;
+    c->x[0] = (uint64_t)(uint32_t)content_id;
+    c->x[1] = 0;
+    c->pc = g_game_profile->content_get_mes_id_item_name;
+    get_mes(c);
+    uint64_t mes_id = c->x[0];
+    if (mes_id >= 0x10000ull) {
+        c->x[0] = g_msg_mgr;
+        c->x[1] = mes_id;
+        c->x[2] = 0;
+        c->x[3] = 0;
+        c->pc = g_game_profile->msg_mgr_get_message;
+        get_msg(c);
+        uint64_t name_str = c->x[0];
+        ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
+    }
+    *c = sv;
+    if (g_loot_cache_count < 256) {
+        g_loot_cache[g_loot_cache_count].content_id = content_id;
+        snprintf(g_loot_cache[g_loot_cache_count].name, sizeof(g_loot_cache[0].name), "%s", tmp);
+        g_loot_cache_count++;
+    }
+    snprintf(out, out_cap, "%s", tmp);
+    return out[0] != '\0';
+}
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -667,7 +762,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
     crystal_set_in_battle(true);
-    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() && !crystal_menu_enemy_weak()) || !atb_this) return;
+    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() &&
+         !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
@@ -845,6 +941,37 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].weak_mask = weak_mask;
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
+        out[out_n].steal_text[0] = '\0';
+        out[out_n].drop_text[0] = '\0';
+        if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
+            uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+            uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
+            uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
+            if (arr_len > 0x3b) {
+                int32_t s1 = (int32_t)LD32(arr + 0x100);
+                int32_t s2 = (int32_t)LD32(arr + 0x104);
+                out[out_n].steal_id[0] = s1;
+                out[out_n].steal_id[1] = s2;
+                char n1[40] = {0}, n2[40] = {0};
+                int ok1 = (s1 > 0) ? ff_resolve_content_name(c, s1, n1, sizeof(n1)) : 0;
+                int ok2 = (s2 > 0 && s2 != s1) ? ff_resolve_content_name(c, s2, n2, sizeof(n2)) : 0;
+                if (ok1 && ok2) {
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s", n1, n2);
+                } else if (ok1) {
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n1);
+                } else if (ok2) {
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n2);
+                }
+                for (int di = 0; di < 8; di++) {
+                    int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
+                    if (did > 0) {
+                        if (ff_resolve_content_name(c, did, out[out_n].drop_text, sizeof(out[out_n].drop_text))) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
         out[out_n].scanned = scanned;

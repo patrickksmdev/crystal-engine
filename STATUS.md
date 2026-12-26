@@ -93,8 +93,11 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 ### M5 — Polimento, QoL e distribuição
 - [x] Launcher unificado (`--launcher`) com biblioteca dos 6 jogos e build pipeline por jogo.
 - [ ] LayeredFS mods por jogo e input interativo ImGui para `nn::swkbd`.
-- [ ] Investigar flicker menor de porta/ícone no minimapa (canto inferior direito, ex.: Castelo de Baron no FF IV).
-- [ ] AppImage / CI.
+- [x] Corrigir flicker das portas (ex.: Narshe no FF VI, Castelo de Baron no FF IV):
+  - Causa raiz: `BufferCache::get()` em `runtime/src/nnsdk/nvn/executor.cpp` usava `range_hash()`, que acima de 16 KB amostra apenas 64 bytes a cada 2048 bytes (~3% do buffer). Os vertex buffers do tilemap (44 KB e 175 KB) tinham os quads da porta/lareira fora dos bytes amostrados, fazendo o cache devolver cópias antigas da arena.
+  - Correção: trocado `range_hash(src, size)` por `overlay_hash(src, size)` (hash completo até 256 KB). Validado em 2 sessões.
+- [x] AppImage / CI (`v0.1.5` publicada e limpa no VirusTotal; `v0.1.6` com `opens: "game"` e nome padronizado).
+- [x] Port do `ui_theme.h` do `EchoRecomp`, menu F1 reformulado, fontes TTF no launcher e `SendVibrationValue` (`SDL_GameControllerRumble`) — comitados na `main` (`901f297`, `0ad8185`), prontos para `v0.1.7`.
 
 ## Comandos úteis
 ```bash

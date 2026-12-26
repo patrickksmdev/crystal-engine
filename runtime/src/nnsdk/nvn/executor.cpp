@@ -889,7 +889,7 @@ public:
         }
         const auto* src = reinterpret_cast<const uint8_t*>(address);
         const auto hash_t0 = prof ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        uint64_t h = range_hash(src, size);
+        uint64_t h = overlay_hash(src, size);
         if (prof) {
             prof->hashes++;
             prof->hash_bytes += size;

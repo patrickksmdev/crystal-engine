@@ -1172,6 +1172,18 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     orig(c);
 }
 
+__attribute__((visibility("default")))
+void f_7102ae92a0(Cpu *c) {  // FF5 BattleFunction52FF5::IsHit (vtable+0x1c8)
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff_resolve_addr(0x7102ae92a0ull);
+    if (g_in_steal > 0 && g_game_profile &&
+        strcmp(g_game_profile->id, "ff5") == 0 && crystal_menu_steal_100()) {
+        c->x[0] = 0u;  // tbnz w0, #0 jumps to fail(2), so 0 = NOT miss (success!)
+        return;
+    }
+    if (orig) orig(c);
+}
+
 static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;

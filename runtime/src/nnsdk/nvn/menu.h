@@ -40,6 +40,7 @@ float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
 bool crystal_menu_drop_100(void);
+bool crystal_menu_steal_100(void);
 
 #define CRYSTAL_MAX_ENEMY_ATB 16
 typedef struct {

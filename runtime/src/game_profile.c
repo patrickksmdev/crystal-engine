@@ -87,6 +87,8 @@ static const GameProfile kProfiles[] = {
         .info_entity_off = 0x18u,
         .monster_get_drop_rate = 0x7103027800ull,
         .drop_lot_item = 0x7102f4f380ull,
+        .steal_item_fn = 0x7102e395b0ull,
+        .random_range_int = 0x7103401010ull,
     },
     {
         .id = "ff4",
@@ -124,6 +126,8 @@ static const GameProfile kProfiles[] = {
         .monster_get_steal2 = 0x7102e15c00ull,
         .monster_get_drop_rate = 0x7102e15540ull,
         .drop_lot_item = 0x7102fef460ull,
+        .steal_item_fn = 0x7102ae1a10ull,
+        .random_range_int = 0x71026a1620ull,
     },
     {
         .id = "ff5",
@@ -167,6 +171,8 @@ static const GameProfile kProfiles[] = {
         .monster_get_steal2 = 0x7103239fd0ull,
         .monster_get_drop_rate = 0x71032396d0ull,
         .drop_lot_item = 0x71031a6f10ull,
+        .steal_item_fn = 0x71031f3630ull,
+        .random_range_int = 0x71026b09e0ull,
     },
     {
         .id = "ff6",
@@ -204,6 +210,8 @@ static const GameProfile kProfiles[] = {
         .monster_get_steal2 = 0x7102e964d0ull,
         .monster_get_drop_rate = 0x7102e95bd0ull,
         .drop_lot_item = 0x7103277170ull,
+        .steal_item_fn = 0x7102a8e2d0ull,
+        .random_range_int = 0x71026f43f0ull,
     },
 };
 

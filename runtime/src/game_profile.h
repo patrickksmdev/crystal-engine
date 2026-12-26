@@ -63,7 +63,9 @@ typedef struct GameProfile {
     uint64_t monster_get_steal1;    // Monster::get_StealContentId1
     uint64_t monster_get_steal2;    // Monster::get_StealContentId2
     uint64_t monster_get_drop_rate; // Monster::get_DropRate (FF1-FF6)
-    uint64_t drop_lot_item;         // BattleItemDropPlug::LotIndividualDropItem (FF4-FF6)
+    uint64_t drop_lot_item;         // BattleItemDropPlug::LotIndividualDropItem (FF1-FF6)
+    uint64_t steal_item_fn;         // BattleFunction52*::StealItem (FF3-FF6)
+    uint64_t random_range_int;      // UnityEngine.Random::Range(int, int) (FF3-FF6)
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

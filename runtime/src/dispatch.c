@@ -1148,6 +1148,45 @@ __attribute__((visibility("default"))) void f_7102fef460(Cpu *c) { ff_drop_lot_h
 __attribute__((visibility("default"))) void f_71031a6f10(Cpu *c) { ff_drop_lot_hook(c, 0x71031a6f10ull); }  // FF5
 __attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_hook(c, 0x7103277170ull); }  // FF6
 
+// Global Always Steal (100%) hooks (FF3 - FF6)
+static __thread int g_in_steal = 0;
+
+static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->steal_item_fn == addr) {
+        if (crystal_menu_steal_100()) {
+            c->x[0] = 1u;  // force bool isSuccess = true
+        }
+        g_in_steal++;
+        orig(c);
+        g_in_steal--;
+        return;
+    }
+    orig(c);
+}
+
+static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_in_steal > 0 && g_game_profile && g_game_profile->random_range_int == addr &&
+        crystal_menu_steal_100()) {
+        c->x[0] = 0u;  // always pass hit/rare steal check
+        return;
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102e395b0(Cpu *c) { ff_steal_item_hook(c, 0x7102e395b0ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102ae1a10(Cpu *c) { ff_steal_item_hook(c, 0x7102ae1a10ull); }  // FF4
+__attribute__((visibility("default"))) void f_71031f3630(Cpu *c) { ff_steal_item_hook(c, 0x71031f3630ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102a8e2d0(Cpu *c) { ff_steal_item_hook(c, 0x7102a8e2d0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7103401010(Cpu *c) { ff_random_range_int_hook(c, 0x7103401010ull); }  // FF3
+__attribute__((visibility("default"))) void f_71026a1620(Cpu *c) { ff_random_range_int_hook(c, 0x71026a1620ull); }  // FF4
+__attribute__((visibility("default"))) void f_71026b09e0(Cpu *c) { ff_random_range_int_hook(c, 0x71026b09e0ull); }  // FF5
+__attribute__((visibility("default"))) void f_71026f43f0(Cpu *c) { ff_random_range_int_hook(c, 0x71026f43f0ull); }  // FF6
+
 int rt_hook(Cpu *c, uint64_t site) {
     (void)c;
     (void)site;

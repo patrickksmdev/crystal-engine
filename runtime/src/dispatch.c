@@ -982,51 +982,19 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                 char n1[40] = {0}, n2[40] = {0};
                 int ok1 = (s1 > 0) ? ff_resolve_content_name(c, s1, n1, sizeof(n1)) : 0;
                 int ok2 = (s2 > 0 && s2 != s1) ? ff_resolve_content_name(c, s2, n2, sizeof(n2)) : 0;
-                const char *steal_pct = crystal_menu_steal_100() ? " (100%)" : "";
                 if (ok1 && ok2) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s%s", n1, n2, steal_pct);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s / %s", n1, n2);
                 } else if (ok1) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s%s", n1, steal_pct);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n1);
                 } else if (ok2) {
-                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s%s", n2, steal_pct);
+                    snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n2);
                 }
-                int32_t drop_rate = 0;
-                if (g_game_profile->monster_get_drop_rate) {
-                    GuestFn get_dr = ff_resolve_addr(g_game_profile->monster_get_drop_rate);
-                    if (get_dr) {
-                        Cpu sv_dr = *c;
-                        c->x[0] = master;
-                        c->x[1] = 0;
-                        c->pc = g_game_profile->monster_get_drop_rate;
-                        get_dr(c);
-                        drop_rate = (int32_t)c->x[0];
-                        *c = sv_dr;
-                    }
-                }
-                char d_name[40] = {0};
-                int32_t d_weight = 0;
-                int32_t d_total_weight = 0;
                 for (int di = 0; di < 8; di++) {
                     int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
-                    int32_t dval = (int32_t)LD32(arr + 0xc4 + (uint64_t)di * 8);
-                    if (dval > 0) d_total_weight += dval;
-                    if (did > 0 && d_name[0] == '\0') {
-                        if (ff_resolve_content_name(c, did, d_name, sizeof(d_name))) {
-                            d_weight = (dval > 0) ? dval : 0;
+                    if (did > 0) {
+                        if (ff_resolve_content_name(c, did, out[out_n].drop_text, sizeof(out[out_n].drop_text))) {
+                            break;
                         }
-                    }
-                }
-                if (d_name[0] != '\0') {
-                    int pct = drop_rate;
-                    if (crystal_menu_drop_100() && drop_rate > 0) {
-                        pct = 100;
-                    } else if (pct > 0 && d_total_weight > 0 && d_weight > 0 && d_weight < d_total_weight) {
-                        pct = (pct * d_weight + d_total_weight / 2) / d_total_weight;
-                    }
-                    if (pct > 0) {
-                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s (%d%%)", d_name, pct);
-                    } else {
-                        snprintf(out[out_n].drop_text, sizeof(out[out_n].drop_text), "%s", d_name);
                     }
                 }
             }

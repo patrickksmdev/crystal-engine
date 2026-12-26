@@ -117,6 +117,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Toggle separado `Also Reveal Bestiary Monsters` via `PictureBookClient::GetPictureBooks` (`IsRelease = +0x20`, `GroupMonsters = +0x28`), liberando automaticamente inimigos já registrados no Bestiário enquanto mantém inéditos/bosses ocultos até usar `Libra` (`53e217b`). Opções filhas de HP aninhadas na UI. Validado in-game nos 3 jogos.
 - [x] **Fraquezas elementais nos inimigos (FF IV–VI, `F1 → Mods` → `Show Enemy Weaknesses`, desligado por padrão):**
   - Lê `ConfirmedResistanceAttributeList()` (`Dictionary<AttributeType, ResistanceAttributeType>`) via vtable (`+0x348` FF4/FF6, `+0x358` FF5) e renderiza tags coloridas individuais por elemento abaixo da barra de ATB/HP, respeitando `Require Libra` / Bestiário (`5659cb8`). Validado in-game.
+- [x] **`Always Drop Items (100%)` (FF I–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
+  - Hooks em `Monster::get_DropRate` (força `100%` quando `> 0`) e em `BattleItemDropPlug::LotIndividualDropItem` (se o sorteio ponderado cair em slot vazio `contentId == 0`, usa o primeiro slot não-vazio em `DropContentId1..8`) (`78e918e`, `e25bde1`). Validado in-game em FF IV, V e VI.
 
 ## Comandos úteis
 ```bash

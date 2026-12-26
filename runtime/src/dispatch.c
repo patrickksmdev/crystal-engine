@@ -651,6 +651,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         memcpy(&gauge, &raw_g, sizeof(float));
 
         uint64_t info = LD64(unit + g_game_profile->unit_info_off);
+        uint64_t param = info ? LD64(info + 0x10) : 0;
+        if (param && (int32_t)LD32(param + 0x14) <= 0) continue;  // skip dead enemies
         uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
         if (!entity) continue;
 

@@ -10,6 +10,7 @@ typedef struct GameProfile {
     const char *id;          // Short identifier: "ff1" .. "ff6"
     const char *name;        // Display name
     const char *title_id;    // Switch Title ID (hex)
+    const char *required_version; // Required Switch update, e.g. "1.2.0 (v196608)"
     const char *build_id;    // Main NSO build ID (lowercase hex, trailing zeros stripped)
 
     // Boehm GC stack/register marking hook (0 = disabled until discovered for this build)

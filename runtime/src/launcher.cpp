@@ -1559,10 +1559,14 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             if (!g.dumped || !g.build_id_match) {
                 ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.14f, 0.20f, 1.0f));
-                ImGui::BeginChild("##onboarding", ImVec2(0, 128.0f), true);
+                ImGui::BeginChild("##onboarding", ImVec2(0, 148.0f), true);
                 ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.0f),
                                    g.dumped ? "Build ID mismatch detected" : "Setup guide — place your game dump here");
                 ImGui::TextDisabled("%s", g.dump_dir.c_str());
+                if (g.profile->required_version && g.profile->required_version[0]) {
+                    ImGui::TextColored(ImVec4(0.55f, 0.80f, 1.0f, 1.0f),
+                                       "Required update: %s", g.profile->required_version);
+                }
                 ImGui::Spacing();
                 auto check_item = [](bool ok, const char* label) {
                     ImGui::TextColored(ok ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f)
@@ -1656,7 +1660,10 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             // Collapsible Advanced / Developer Options
             if (ImGui::CollapsingHeader("Advanced / Developer Options")) {
                 ImGui::Indent(8.0f);
-                ImGui::TextDisabled("Game ID:   %s  |  Title ID: %s", g.profile->id, g.profile->title_id);
+                ImGui::TextDisabled("Game ID:   %s  |  Title ID: %s  |  Update: %s",
+                                    g.profile->id, g.profile->title_id,
+                                    (g.profile->required_version && g.profile->required_version[0])
+                                        ? g.profile->required_version : "unknown");
                 ImGui::TextDisabled("Dump:      %s", g.dumped ? g.dump_dir.c_str() : "(not found)");
                 if (g.dumped) {
                     ImGui::TextColored(g.build_id_match ? ImVec4(0.32f, 0.85f, 0.56f, 1.0f)

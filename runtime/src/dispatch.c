@@ -1,5 +1,6 @@
 #include "hle.h"
 #include "game_profile.h"
+#include "blue_magic_data.h"
 #include "gamelib.h"
 #include <dlfcn.h>
 #include <string.h>
@@ -827,23 +828,76 @@ static void ff_ensure_drop_weights(Cpu *c) {
     }
 }
 
-// Extracted from monster_ai_assets_all.bundle + ability.csv (type_id=504)
-static const uint64_t k_ff5_blue_bits[8] = {
-    0xc8ae2b9218000522ull, 0x2814b80b0a6239c0ull, 0x68260400cc3c1688ull, 0x504ae00000165a28ull,
-    0x48160e0111000000ull, 0xc920868586088460ull, 0x0000000000000042ull, 0x3ffffc0000000000ull,
-};
-static const uint64_t k_ff6_blue_bits[8] = {
-    0x3800518580006100ull, 0xc008620491a32804ull, 0x3108b29682000512ull, 0x7680582095200400ull,
-    0x0200c621600c0804ull, 0x40207801801c1000ull, 0x0000000000000000ull, 0x2620000000000000ull,
-};
+static uint64_t g_user_data_mgr = 0;
 
-static uint8_t ff_has_blue_magic(int32_t mid) {
-    if (!g_game_profile || !g_game_profile->id || mid <= 0 || mid >= 512) return 0;
-    const uint64_t *bits = NULL;
-    if (strcmp(g_game_profile->id, "ff5") == 0)      bits = k_ff5_blue_bits;
-    else if (strcmp(g_game_profile->id, "ff6") == 0) bits = k_ff6_blue_bits;
-    else return 0;
-    return (uint8_t)((bits[mid >> 6] >> (mid & 63)) & 1u);
+static void ff_user_data_chars_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (c->x[0] >= 0x10000ull && g_game_profile &&
+        ((strcmp(g_game_profile->id, "ff5") == 0 && addr == 0x7102bbd190ull) ||
+         (strcmp(g_game_profile->id, "ff6") == 0 && addr == 0x7102d46f10ull))) {
+        g_user_data_mgr = c->x[0];
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102bbd190(Cpu *c) { ff_user_data_chars_hook(c, 0x7102bbd190ull); }  // FF5 UserDataManager::get_OwnedCharacterList
+__attribute__((visibility("default"))) void f_7102d46f10(Cpu *c) { ff_user_data_chars_hook(c, 0x7102d46f10ull); }  // FF6 UserDataManager::get_OwnedCharacterList
+
+static uint32_t ff_get_learned_blue_mask(void) {
+    if (!g_game_profile || !g_game_profile->id || g_user_data_mgr < 0x10000ull) return 0;
+    const int is_ff6 = (strcmp(g_game_profile->id, "ff6") == 0);
+    if (!is_ff6 && strcmp(g_game_profile->id, "ff5") != 0) return 0;
+    const int32_t *ab_ids = is_ff6 ? k_ff6_blue_ab_ids : k_ff5_blue_ab_ids;
+    const int ab_cnt = is_ff6 ? (int)(sizeof(k_ff6_blue_ab_ids) / sizeof(k_ff6_blue_ab_ids[0]))
+                              : (int)(sizeof(k_ff5_blue_ab_ids) / sizeof(k_ff5_blue_ab_ids[0]));
+    const uint32_t ab_list_off = is_ff6 ? 0x70u : 0x68u;
+    uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
+    if (ch_list < 0x10000ull) return 0;
+    uint64_t ch_items = LD64(ch_list + 0x10);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
+    if (ch_items < 0x10000ull || ch_cnt <= 0 || ch_cnt > 32) return 0;
+    uint32_t learned = 0;
+    for (int32_t ci = 0; ci < ch_cnt; ci++) {
+        uint64_t ch = LD64(ch_items + 0x20 + (uint64_t)ci * 8);
+        if (ch < 0x10000ull) continue;
+        uint64_t ab_list = LD64(ch + ab_list_off);
+        if (ab_list < 0x10000ull) continue;
+        uint64_t ab_items = LD64(ab_list + 0x10);
+        int32_t n = (int32_t)LD32(ab_list + 0x18);
+        if (ab_items < 0x10000ull || n <= 0 || n > 512) continue;
+        for (int32_t ai = 0; ai < n; ai++) {
+            int32_t aid = (int32_t)LD32(ab_items + 0x20 + (uint64_t)ai * 4);
+            for (int bi = 0; bi < ab_cnt; bi++) {
+                if (ab_ids[bi] == aid) {
+                    learned |= (1u << (uint32_t)bi);
+                    break;
+                }
+            }
+        }
+    }
+    return learned;
+}
+
+static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
+    if (!g_game_profile || !g_game_profile->id || mid <= 0) return 0;
+    const BlueMagicEntry *ents = NULL;
+    int cnt = 0;
+    if (strcmp(g_game_profile->id, "ff5") == 0) {
+        ents = k_ff5_blue_entries;
+        cnt = (int)(sizeof(k_ff5_blue_entries) / sizeof(k_ff5_blue_entries[0]));
+    } else if (strcmp(g_game_profile->id, "ff6") == 0) {
+        ents = k_ff6_blue_entries;
+        cnt = (int)(sizeof(k_ff6_blue_entries) / sizeof(k_ff6_blue_entries[0]));
+    } else {
+        return 0;
+    }
+    for (int i = 0; i < cnt; i++) {
+        if ((int32_t)ents[i].mid == mid) {
+            return ((ents[i].mask & ~learned_mask) != 0) ? 1 : 2;
+        }
+    }
+    return 0;
 }
 
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
@@ -934,6 +988,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
     CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
     int out_n = 0;
+    uint32_t learned_blue_mask = crystal_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
     for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
@@ -1127,7 +1182,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].chanting = chanting;
         out[out_n].scanned = scanned;
         out[out_n].has_blue_magic = (crystal_menu_enemy_blue() && enemy_mid > 0)
-                                        ? ff_has_blue_magic(enemy_mid) : 0;
+                                        ? ff_has_blue_magic(enemy_mid, learned_blue_mask) : 0;
         out_n++;
     }
 
@@ -1289,6 +1344,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
 
     CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
     int out_n = 0;
+    uint32_t learned_blue_mask = crystal_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
     for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
         uint64_t unit = LD64(items + 0x20 + (uint64_t)i * 8);
         if (!unit) continue;

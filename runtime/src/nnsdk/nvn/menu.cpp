@@ -1725,20 +1725,23 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                 cur_y += max_h + 3.0f * scale;
             }
         }
-        if (show_blue && e.has_blue_magic) {
-            const char* bl = (strcmp(g_game_profile->id, "ff6") == 0) ? "LORE" : "BLUE";
-            const float bfs = 9.5f * scale;
-            ImVec2 bts = font ? font->CalcTextSizeA(bfs, FLT_MAX, 0.0f, bl) : ImGui::CalcTextSize(bl);
-            float bx = cx - bts.x * 0.5f;
-            float by = cur_y + 1.0f * scale;
-            dl->AddRectFilled(ImVec2(bx - 4.0f * scale, by - 1.0f * scale),
-                              ImVec2(bx + bts.x + 4.0f * scale, by + bts.y + 1.0f * scale),
-                              IM_COL32(20, 75, 170, 235), rounding);
-            dl->AddRect(ImVec2(bx - 4.0f * scale, by - 1.0f * scale),
-                        ImVec2(bx + bts.x + 4.0f * scale, by + bts.y + 1.0f * scale),
-                        IM_COL32(115, 200, 255, 230), rounding, 0, 1.0f);
-            dl->AddText(font, bfs, ImVec2(bx, by), IM_COL32(235, 248, 255, 255), bl);
-            cur_y += bts.y + 3.0f * scale;
+        if (show_blue && e.has_blue_magic != 0) {
+            // Compact diamond orb icon to the left of the enemy's HP/ATB bar:
+            // bright blue = unlearned spell available; muted gray = already learned.
+            const bool unlearned = (e.has_blue_magic == 1);
+            const float r = 5.5f * scale;
+            const float ox = cx - bar_w * 0.5f - pad - r - 4.0f * scale;
+            const float oy = cy + (hp_h * 0.5f);
+            ImVec2 pts[4] = {
+                ImVec2(ox,     oy - r),
+                ImVec2(ox + r, oy),
+                ImVec2(ox,     oy + r),
+                ImVec2(ox - r, oy),
+            };
+            ImU32 fill = unlearned ? IM_COL32(45, 160, 255, 245) : IM_COL32(115, 120, 130, 210);
+            ImU32 edge = unlearned ? IM_COL32(215, 242, 255, 255) : IM_COL32(175, 180, 190, 200);
+            dl->AddConvexPolyFilled(pts, 4, fill);
+            dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
         }
         if (show_loot && e.scanned && (e.steal_text[0] || e.drop_count > 0)) {
             const float lfs = 10.0f * scale;

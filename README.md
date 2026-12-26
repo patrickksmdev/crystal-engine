@@ -1,11 +1,20 @@
 <p align="center">
-  <img src="tools/linux/crystal-engine.png" alt="Crystal Engine Logo" width="128" />
+  <img src="tools/linux/crystal-engine.svg" alt="Crystal Engine Logo" width="128" />
 </p>
 
 <h1 align="center">Crystal Engine</h1>
 
 <p align="center">
   Unified static recompilation engine and toolchain (<strong>AArch64 → C → x86-64 Linux</strong>) for Nintendo Switch games built on <strong>Unity 2020.3.37f1 IL2CPP + Nintendo SDK 14.3.0 + NVN 55.15</strong>, currently targeting the <strong>Final Fantasy I–VI Pixel Remaster</strong> collection.
+</p>
+
+<p align="center">
+  <a href="https://recomplauncher.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg">
+      <img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48">
+    </picture>
+  </a>
 </p>
 
 > **Legal Notice:** This repository contains **no game code, keys, ROMs, or assets**. You must supply your own legally extracted `exefs/` and `romfs/` directories outside the repository.

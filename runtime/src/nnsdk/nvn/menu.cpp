@@ -63,6 +63,7 @@ std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (exp
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
 std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-space enemy HP bars
 std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
+std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
@@ -196,6 +197,8 @@ void load_settings_once() {
                 g_enemy_hp.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "enemy_hp_text") {
                 g_enemy_hp_text.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "require_libra") {
+                g_require_libra.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "exp_mult") {
                 g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
             } else if (key == "gil_mult") {
@@ -233,6 +236,7 @@ void save_settings() {
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
@@ -881,9 +885,20 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##enemy_hp_text",
                     "Show Enemy HP Numbers",
                     "Display numeric HP / MaxHP above enemy HP bars.",
-                    &enemy_hp_text, false, g_fonts, scale, false)) {
+                    &enemy_hp_text, false, g_fonts, scale, g_game_profile->scan_add_hp_msg != 0)) {
                 g_enemy_hp_text.store(enemy_hp_text, std::memory_order_release);
                 save_settings();
+            }
+            if (g_game_profile->scan_add_hp_msg != 0) {
+                bool req_libra = g_require_libra.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##require_libra",
+                        "Require Libra (Scan) for Enemy HP",
+                        "Hide each enemy's HP bar and numbers until Libra/Scan is cast on that monster type.",
+                        &req_libra, false, g_fonts, scale, false)) {
+                    g_require_libra.store(req_libra, std::memory_order_release);
+                    save_settings();
+                }
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();
@@ -1082,6 +1097,11 @@ bool crystal_menu_enemy_hp(void) {
 bool crystal_menu_enemy_hp_text(void) {
     load_settings_once();
     return g_enemy_hp_text.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_require_libra(void) {
+    load_settings_once();
+    return g_require_libra.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {
@@ -1469,7 +1489,7 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
             continue;
         }
         float cur_y = cy;
-        if (show_hp && e.max_hp > 0) {
+        if (show_hp && e.max_hp > 0 && e.scanned) {
             float hp_ratio = std::clamp((float)e.hp / (float)e.max_hp, 0.0f, 1.0f);
             if (show_hp_text) {
                 char buf[32];

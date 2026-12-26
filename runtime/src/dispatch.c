@@ -556,6 +556,61 @@ static int ff_is_enemy_unit(uint64_t unit_ptr) {
     return strcmp(name, "BattleEnemyData") == 0;
 }
 
+static int32_t g_scanned_monster_ids[64];
+static int g_scanned_monster_count = 0;
+
+static void ff_scanned_clear(void) {
+    g_scanned_monster_count = 0;
+}
+
+static int ff_scanned_contains(int32_t monster_id) {
+    if (monster_id <= 0) return 0;
+    for (int i = 0; i < g_scanned_monster_count; i++) {
+        if (g_scanned_monster_ids[i] == monster_id) return 1;
+    }
+    return 0;
+}
+
+static void ff_scanned_add(int32_t monster_id) {
+    if (monster_id <= 0 || ff_scanned_contains(monster_id)) return;
+    if (g_scanned_monster_count < 64) {
+        g_scanned_monster_ids[g_scanned_monster_count++] = monster_id;
+    }
+}
+
+static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
+    if (!unit || !ff_is_enemy_unit(unit) || !g_game_profile ||
+        !g_game_profile->enemy_master_off || !g_game_profile->monster_get_id) {
+        return 0;
+    }
+    uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+    if (master < 0x10000ull) return 0;
+    GuestFn get_id = ff_resolve_addr(g_game_profile->monster_get_id);
+    if (!get_id) return 0;
+    Cpu saved = *c;
+    c->x[0] = master; c->x[1] = 0; c->pc = g_game_profile->monster_get_id;
+    get_id(c);
+    int32_t id = (int32_t)c->x[0];
+    *c = saved;
+    return id;
+}
+
+static void ff_scan_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->scan_add_hp_msg == addr && c->x[0]) {
+        uint64_t unit = LD64(c->x[0] + g_game_profile->scan_target_off);
+        int32_t mid = ff_get_enemy_monster_id(c, unit);
+        if (mid > 0) ff_scanned_add(mid);
+    }
+    orig(c);
+}
+
+// FF4/FF5/FF6 ScanBattleFunction::AddHpMessageId
+__attribute__((visibility("default"))) void f_7102d72e70(Cpu *c) { ff_scan_hook(c, 0x7102d72e70ull); }
+__attribute__((visibility("default"))) void f_7102ed14f0(Cpu *c) { ff_scan_hook(c, 0x7102ed14f0ull); }
+__attribute__((visibility("default"))) void f_71031174f0(Cpu *c) { ff_scan_hook(c, 0x71031174f0ull); }
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -689,6 +744,12 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
             chanting = (uint8_t)(c->x[0] & 1);
         }
 
+        uint8_t scanned = 1;
+        if (crystal_menu_require_libra()) {
+            int32_t mid = ff_get_enemy_monster_id(c, unit);
+            scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
+        }
+
         float ratio = gauge / 100.0f;
         if (ratio < 0.0f) ratio = 0.0f;
         if (ratio > 1.0f) ratio = 1.0f;
@@ -700,6 +761,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].max_hp = max_hp;
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
+        out[out_n].scanned = scanned;
         out_n++;
     }
 
@@ -711,6 +773,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && g_game_profile->atb_clear == addr) {
+        ff_scanned_clear();
         crystal_set_in_battle(false);
         crystal_enemy_atb_clear();
     }
@@ -900,6 +963,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].max_hp = max_hp;
         out[out_n].ready = 0;
         out[out_n].chanting = 0;
+        out[out_n].scanned = 1;
         out_n++;
     }
 

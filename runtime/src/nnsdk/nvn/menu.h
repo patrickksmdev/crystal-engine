@@ -33,6 +33,7 @@ bool crystal_menu_ff5_free_commands(void);
 bool crystal_menu_enemy_atb(void);
 bool crystal_menu_enemy_hp(void);
 bool crystal_menu_enemy_hp_text(void);
+bool crystal_menu_require_libra(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -46,6 +47,7 @@ typedef struct {
     int32_t max_hp;   // max HP
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
+    uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
 } CrystalEnemyAtbEntry;
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);

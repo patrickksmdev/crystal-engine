@@ -51,6 +51,12 @@ typedef struct GameProfile {
     uint64_t turn_clear;            // BattleProgressTurn::Clear
     uint64_t turn_status_ctor;      // BattleStatusControlInfo::.ctor (capture active instance)
     uint64_t turn_status_clear;     // BattleStatusControlInfo::Clear (release active instance)
+
+    // Libra / Scan hooks (FF4-FF6; Last.Battle.Function.ScanBattleFunction)
+    uint64_t scan_add_hp_msg;       // ScanBattleFunction::AddHpMessageId
+    uint64_t monster_get_id;        // Last.Data.Master.Monster::get_Id
+    uint32_t scan_target_off;       // ScanBattleFunction::targetUnitData offset
+    uint32_t enemy_master_off;      // BattleEnemyData::MonsterMaster offset
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

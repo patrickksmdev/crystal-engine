@@ -107,6 +107,10 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7103193a90ull,
         .cheat_get_gil = 0x7103193b10ull,
         .cheat_get_abp = 0x7103193c10ull,
+        .scan_add_hp_msg = 0x7102d72e70ull,
+        .monster_get_id = 0x7102e14600ull,
+        .scan_target_off = 0x78u,
+        .enemy_master_off = 0x48u,
     },
     {
         .id = "ff5",
@@ -139,6 +143,10 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7102bde5a0ull,
         .cheat_get_gil = 0x7102bde630ull,
         .cheat_get_abp = 0x7102bde750ull,
+        .scan_add_hp_msg = 0x7102ed14f0ull,
+        .monster_get_id = 0x71032382a0ull,
+        .scan_target_off = 0x88u,
+        .enemy_master_off = 0x68u,
     },
     {
         .id = "ff6",
@@ -165,6 +173,10 @@ static const GameProfile kProfiles[] = {
         .cheat_get_exp = 0x7102f36020ull,
         .cheat_get_gil = 0x7102f360b0ull,
         .cheat_get_abp = 0x7102f361d0ull,
+        .scan_add_hp_msg = 0x71031174f0ull,
+        .monster_get_id = 0x7102e947a0ull,
+        .scan_target_off = 0x78u,
+        .enemy_master_off = 0x60u,
     },
 };
 

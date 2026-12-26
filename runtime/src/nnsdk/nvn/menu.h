@@ -53,8 +53,9 @@ typedef struct {
     uint32_t weak_mask; // bitmask of weak Last.Defaine.AttributeType values
     int32_t steal_id[2]; // StealContentId1/2 (0 = none)
     char steal_text[64]; // resolved localized steal name(s)
-    char drop_text[4][48]; // up to 4 distinct resolved drop items + chance
+    char drop_text[4][48]; // up to 4 distinct resolved drop item names
     uint8_t drop_count;
+    uint8_t drop_rate;   // overall DropRate (0..100, or 100 when Always Drop is ON)
     uint8_t ready;    // ATB >= 100
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)

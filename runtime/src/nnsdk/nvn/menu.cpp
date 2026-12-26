@@ -1708,7 +1708,12 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
             };
             if (e.steal_text[0]) draw_loot_line("S:", e.steal_text, IM_COL32(255, 215, 110, 245));
             for (int di = 0; di < e.drop_count; di++) {
-                draw_loot_line(di == 0 ? "D:" : "  ", e.drop_text[di], IM_COL32(145, 235, 175, 245));
+                char d_pfx[20] = "  ";
+                if (di == 0) {
+                    if (e.drop_rate > 0) snprintf(d_pfx, sizeof(d_pfx), "D(%d%%):", e.drop_rate);
+                    else                 snprintf(d_pfx, sizeof(d_pfx), "D:");
+                }
+                draw_loot_line(d_pfx, e.drop_text[di], IM_COL32(145, 235, 175, 245));
             }
         }
     }

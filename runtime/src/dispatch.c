@@ -970,6 +970,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
         out[out_n].drop_count = 0;
+        out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
         if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
             uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
@@ -1003,46 +1004,30 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                         *c = sv_dr;
                     }
                 }
-                // Sum weights and merge duplicate content IDs across all 8 drop slots.
+                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
+                if (base_rate < 0) base_rate = 0;
+                if (base_rate > 100) base_rate = 100;
+                out[out_n].drop_rate = (uint8_t)base_rate;
+                // Collect up to 4 distinct drop item names across all 8 slots.
                 int32_t d_ids[4] = {0, 0, 0, 0};
-                int32_t d_weights[4] = {0, 0, 0, 0};
                 int d_num = 0;
-                int32_t d_total_weight = 0;
                 for (int di = 0; di < 8; di++) {
                     int32_t did = (int32_t)LD32(arr + 0xc0 + (uint64_t)di * 8);
-                    int32_t dval = (int32_t)LD32(arr + 0xc4 + (uint64_t)di * 8);
-                    if (dval > 0) d_total_weight += dval;
                     if (did <= 0) continue;
-                    int found = -1;
+                    int dup = 0;
                     for (int k = 0; k < d_num; k++) {
-                        if (d_ids[k] == did) { found = k; break; }
+                        if (d_ids[k] == did) { dup = 1; break; }
                     }
-                    if (found >= 0) {
-                        if (dval > 0) d_weights[found] += dval;
-                    } else if (d_num < 4) {
-                        d_ids[d_num] = did;
-                        d_weights[d_num] = (dval > 0) ? dval : 0;
-                        d_num++;
-                    }
-                }
-                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
-                for (int k = 0; k < d_num && out[out_n].drop_count < 4; k++) {
-                    char d_name[40] = {0};
-                    if (!ff_resolve_content_name(c, d_ids[k], d_name, sizeof(d_name))) continue;
-                    int idx = out[out_n].drop_count++;
-                    if (base_rate > 0 && d_total_weight > 0 && d_weights[k] > 0) {
-                        int pct = (base_rate * d_weights[k] + d_total_weight / 2) / d_total_weight;
-                        if (pct == 0) {
-                            snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (<1%%)", d_name);
-                        } else {
-                            snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (%d%%)", d_name, pct);
+                    if (!dup && d_num < 4) {
+                        char d_name[40] = {0};
+                        if (ff_resolve_content_name(c, did, d_name, sizeof(d_name))) {
+                            d_ids[d_num] = did;
+                            snprintf(out[out_n].drop_text[d_num], sizeof(out[out_n].drop_text[0]), "%s", d_name);
+                            d_num++;
                         }
-                    } else if (base_rate > 0 && d_num == 1) {
-                        snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s (%d%%)", d_name, base_rate);
-                    } else {
-                        snprintf(out[out_n].drop_text[idx], sizeof(out[out_n].drop_text[idx]), "%s", d_name);
                     }
                 }
+                out[out_n].drop_count = (uint8_t)d_num;
             }
         }
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;

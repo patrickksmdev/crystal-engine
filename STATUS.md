@@ -22,7 +22,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - **Perfis por `build_id` (`runtime/src/game_profile.{h,c}`):** todos os 6 jogos registrados com seus `build_id` reais e endereços do Boehm GC (`gc_push_current_stack`, `gc_heap_lo_ptr`, `gc_heap_hi_ptr`, `gc_mark_fn`) extraídos automaticamente pela mesma assinatura de 24 bytes.
   - **Launcher multi-jogo (`--launcher`, `runtime/src/launcher.cpp`):** lista os 6 jogos com status (`READY`, `LIFTED`, `DUMPED`, `MISSING`), validação de `build_id`, botão **PLAY** e pipeline completo de compilação em background (incluindo 2 passadas do `fix_jumptables.py`).
   - **Menu overlay `F1` (`runtime/src/nnsdk/nvn/menu.{h,cpp}`):** limpo para `CRYSTAL-ENGINE` (abas **Video**, **Audio** e **Mods**; removidas opções específicas de UE5/FF Resonance e `Unlock 60 FPS`).
-- **FF VI (`0100AA001415E000`, `v458752`, `1.2.1_5`):** **Jogável no desktop!**
+- **FF VI (`0100AA001415E000`, `v393216`, `1.2.1`):** **Jogável no desktop!**
   - Tela de título, áudio, UI, controle Pro Controller, skip da abertura, Narshe e nomeação de personagens (`nn::swkbd`) funcionando.
   - Geração C: `subsdk0` (`19.984` funções, `95` chunks) e `main` (`260.938` funções, `753` chunks).
   - Jump tables: `6.203 / 6.273 (98,9%)`.
@@ -77,7 +77,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] Limpar menu overlay `F1` (Video, Audio, Mods).
 - [x] Evoluir `HLE_HEAP` de bump allocator para free-list segregada por tamanho (O(1), reutiliza blocos em `free`/`delete`/`StandardAllocator::Free`).
 
-### M3 — Primeiro jogo bootando e jogável (FF VI `v458752`)
+### M3 — Primeiro jogo bootando e jogável (FF VI `v393216`)
 - [x] Geração C, jump tables (`98,9%`), EH trampolins + `musttail`, `libcrystal_game.so`.
 - [x] Tela de título com áudio, UI, controle Pro Controller, skip da abertura, Narshe e nomeação de personagens.
 - [ ] Validar primeira batalha → quick save → estabilidade longa.

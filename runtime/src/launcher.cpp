@@ -30,6 +30,10 @@
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
 
+#ifndef CRYSTAL_ENGINE_VERSION
+#define CRYSTAL_ENGINE_VERSION "dev"
+#endif
+
 namespace {
 
 bool file_ok(const std::string& p) {
@@ -1226,6 +1230,9 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     bool log_user_toggled = false;
     bool log_open = false;
     bool open_clean_confirm = false;
+    std::vector<GameEntry> build_queue;
+    int queue_total = 0;
+    int queue_done = 0;
     BuildState bstate;
 
     bool quit = false;
@@ -1263,9 +1270,32 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
 
         if (bstate.done.exchange(false)) {
             games = scan_games(paths);
+            if (!build_queue.empty() && !bstate.cancel.load() && !bstate.failed.load()) {
+                queue_done++;
+                GameEntry next = build_queue.front();
+                build_queue.erase(build_queue.begin());
+                for (int i = 0; i < (int)games.size(); i++) {
+                    if (strcmp(games[i].profile->id, next.profile->id) == 0) {
+                        selected = i;
+                        break;
+                    }
+                }
+                log_user_toggled = false;
+                log_open = true;
+                start_build(bstate, paths, next, true, true, true, true, false);
+            } else {
+                build_queue.clear();
+                queue_total = 0;
+                queue_done = 0;
+            }
         }
         if (bstate.running.load(std::memory_order_acquire) || bstate.failed.load(std::memory_order_acquire)) {
             if (!log_user_toggled) log_open = true;
+            if (bstate.failed.load(std::memory_order_acquire) || bstate.cancel.load(std::memory_order_acquire)) {
+                build_queue.clear();
+                queue_total = 0;
+                queue_done = 0;
+            }
         }
 
         int win_w = 0, win_h = 0;
@@ -1291,13 +1321,15 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
 
         // Left game list
         int ready_count = 0;
+        int missing_build_count = 0;
         for (const GameEntry& ge : games) {
             if (ge.compiled && ge.dumped) ready_count++;
+            else if (ge.dumped && !ge.compiled) missing_build_count++;
         }
         ImGui::BeginChild("##games_list", ImVec2(sidebar_w, body_h), true);
         ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
         ImGui::SameLine(sidebar_w - 64.0f);
-        ImGui::TextDisabled("v0.1.4");
+        ImGui::TextDisabled("%s", CRYSTAL_ENGINE_VERSION);
         ImGui::TextDisabled("Pixel Remaster Suite (%d/%d)", ready_count, (int)games.size());
         ImGui::Spacing();
         ImGui::Separator();
@@ -1341,6 +1373,47 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             }
             ImGui::SameLine(sidebar_w - 84.0f);
             ImGui::TextColored(badge_col, "%s", badge);
+        }
+        if (missing_build_count > 0) {
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            bool sidebar_busy = bstate.running.load(std::memory_order_acquire);
+            ImGui::BeginDisabled(sidebar_busy);
+            char batch_label[64];
+            snprintf(batch_label, sizeof(batch_label), "Build All Missing (%d)", missing_build_count);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.64f, 0.22f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.74f, 0.30f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.76f, 0.54f, 0.16f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.07f, 0.05f, 1.0f));
+            if (ImGui::Button(batch_label, ImVec2(-1.0f, 34.0f))) {
+                build_queue.clear();
+                for (int i = 0; i < (int)games.size(); i++) {
+                    if (games[i].dumped && !games[i].compiled) {
+                        build_queue.push_back(games[i]);
+                    }
+                }
+                if (!build_queue.empty()) {
+                    queue_total = (int)build_queue.size();
+                    queue_done = 0;
+                    GameEntry first = build_queue.front();
+                    build_queue.erase(build_queue.begin());
+                    for (int i = 0; i < (int)games.size(); i++) {
+                        if (strcmp(games[i].profile->id, first.profile->id) == 0) {
+                            selected = i;
+                            break;
+                        }
+                    }
+                    log_user_toggled = false;
+                    log_open = true;
+                    start_build(bstate, paths, first, true, true, true, true, false);
+                }
+            }
+            ImGui::PopStyleColor(4);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("Compile all dumped games sequentially (reuses shared subsdk0 cache)");
+            }
+            ImGui::EndDisabled();
         }
         ImGui::EndChild();
 
@@ -1440,6 +1513,9 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             if (busy) {
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel", ImVec2(100.0f, 44.0f))) {
+                    build_queue.clear();
+                    queue_total = 0;
+                    queue_done = 0;
                     bstate.cancel.store(true);
                     int pid = bstate.active_pid.load();
                     if (pid > 0) kill(pid, SIGTERM);
@@ -1465,9 +1541,15 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             if (busy || bstate.progress.load() > 0.0f) {
                 ImGui::Spacing();
                 ImGui::ProgressBar(bstate.progress.load(), ImVec2(-1, 22.0f));
-                ImGui::TextColored(bstate.failed.load() ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
-                                                        : ImVec4(0.86f, 0.90f, 0.95f, 1.0f),
-                                   "%s", bstate.get_status().c_str());
+                if (queue_total > 1) {
+                    ImGui::TextColored(bstate.failed.load() ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+                                                            : ImVec4(0.86f, 0.90f, 0.95f, 1.0f),
+                                       "[%d/%d] %s", queue_done + 1, queue_total, bstate.get_status().c_str());
+                } else {
+                    ImGui::TextColored(bstate.failed.load() ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+                                                            : ImVec4(0.86f, 0.90f, 0.95f, 1.0f),
+                                       "%s", bstate.get_status().c_str());
+                }
             }
 
             // Onboarding card when dump is missing or build_id mismatches

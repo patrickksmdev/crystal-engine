@@ -12,6 +12,25 @@ pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(VULKAN REQUIRED vulkan)
 pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
 
+# Determine version string dynamically from git tags unless explicitly overridden.
+set(CRYSTAL_ENGINE_VERSION "" CACHE STRING "Override Crystal Engine display version")
+if(NOT CRYSTAL_ENGINE_VERSION)
+    execute_process(
+        COMMAND git describe --tags --abbrev=0
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE CRYSTAL_GIT_TAG
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+        RESULT_VARIABLE CRYSTAL_GIT_RC
+    )
+    if(CRYSTAL_GIT_RC EQUAL 0 AND CRYSTAL_GIT_TAG)
+        set(CRYSTAL_ENGINE_VERSION "${CRYSTAL_GIT_TAG}")
+    else()
+        set(CRYSTAL_ENGINE_VERSION "dev")
+    endif()
+endif()
+message(STATUS "Crystal Engine version: ${CRYSTAL_ENGINE_VERSION}")
+
 add_subdirectory(runtime/recompiler)
 
 set(GAME_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "Directory containing generated C sources for the active game")
@@ -78,6 +97,9 @@ add_executable(crystal_engine
     ${NVN_SOURCES}
 )
 set_target_properties(crystal_engine PROPERTIES ENABLE_EXPORTS TRUE)
+target_compile_definitions(crystal_engine PRIVATE
+    CRYSTAL_ENGINE_VERSION="${CRYSTAL_ENGINE_VERSION}"
+)
 target_include_directories(crystal_engine PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${IMGUI_DIR}

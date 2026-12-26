@@ -119,6 +119,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Lê `ConfirmedResistanceAttributeList()` (`Dictionary<AttributeType, ResistanceAttributeType>`) via vtable (`+0x348` FF4/FF6, `+0x358` FF5) e renderiza tags coloridas individuais por elemento abaixo da barra de ATB/HP, respeitando `Require Libra` / Bestiário (`5659cb8`). Validado in-game.
 - [x] **`Always Drop Items (100%)` (FF I–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
   - Hooks em `Monster::get_DropRate` (força `100%` quando `> 0`) e em `BattleItemDropPlug::LotIndividualDropItem` (se o sorteio ponderado cair em slot vazio `contentId == 0`, usa o primeiro slot não-vazio em `DropContentId1..8`) (`78e918e`, `e25bde1`). Validado in-game em FF IV, V e VI.
+- [x] **`Always Steal (100%)` (FF III–VI, `F1 → Mods` → `REWARD MULTIPLIERS`, desligado por padrão):**
+  - Hook em `BattleFunction52*::StealItem` forçando `isSuccess = true` (`x0 = 1`) e retornando `0` em `UnityEngine.Random::Range(int, int)` apenas dentro de `StealItem` (prioriza roubo raro quando disponível) (`933a7a1`). Validado in-game no FF VI.
 
 ## Comandos úteis
 ```bash

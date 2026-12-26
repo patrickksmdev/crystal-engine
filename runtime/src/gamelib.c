@@ -125,3 +125,7 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
 const EchoGameLibTables *gamelib_tables(void) {
     return g_tables;
 }
+
+void *gamelib_handle(void) {
+    return g_lib_handle;
+}

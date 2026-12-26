@@ -48,6 +48,9 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size);
 /* Returns the loaded tables (NULL before gamelib_load succeeds). */
 const EchoGameLibTables *gamelib_tables(void);
 
+/* Returns the dlopen handle for libcrystal_game.so (NULL before gamelib_load succeeds). */
+void *gamelib_handle(void);
+
 #ifdef __cplusplus
 }
 #endif

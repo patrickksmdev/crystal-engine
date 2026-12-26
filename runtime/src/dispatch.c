@@ -1,5 +1,7 @@
 #include "hle.h"
 #include "game_profile.h"
+#include "gamelib.h"
+#include <dlfcn.h>
 #include <string.h>
 #include <time.h>
 
@@ -140,6 +142,206 @@ void rt_dispatch(Cpu *c) {
               (unsigned long long)c->x[30]);
     }
     fn(c);
+}
+
+// ---------------------------------------------------------------------------
+// FF5 Gameplay Mod Hooks (ELF PLT/GOT interposition)
+//
+// Direct ARM64 BL/B calls inside libcrystal_game.so compile to PLT32 calls
+// against the exported f_71xxxxxxxx symbols (bypassing rt_dispatch). Defining
+// matching symbols here intercepts BOTH direct calls and indirect calls via
+// main_table.c, without editing generated/*.c or rebuilding libcrystal_game.so.
+// ---------------------------------------------------------------------------
+
+extern bool crystal_menu_ff5_master_passives(void);
+extern bool crystal_menu_ff5_master_stats(void);
+extern bool crystal_menu_ff5_abp_100(void);
+extern bool crystal_menu_ff5_all_equip(void);
+
+static GuestFn ff5_resolve_orig(const char *sym_name) {
+    void *h = gamelib_handle();
+    GuestFn fn = h ? (GuestFn)dlsym(h, sym_name) : NULL;
+    return fn;
+}
+
+static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const char *label) {
+    static __thread int in_hook = 0;
+    static int log_count = 0;
+    GuestFn orig = ff5_resolve_orig(sym_name);
+    if (!orig) return;
+
+    if (!g_game_profile || g_game_profile->ff5_add_passive == 0 || in_hook) {
+        orig(c);
+        return;
+    }
+    uint32_t job_id = (uint32_t)c->x[2];
+    if (job_id == 1u || job_id == 22u || !crystal_menu_ff5_master_passives()) {
+        orig(c);
+        return;
+    }
+
+    uint64_t orig_x0 = c->x[0];
+    uint64_t orig_x1 = c->x[1];
+    uint64_t orig_x30 = c->x[30];
+    uint64_t orig_sp = c->sp;
+    uint64_t owner = orig_x1 ? LD64(orig_x1) : 0;
+    uint64_t eq_list = owner ? LD64(owner + 0x20) : 0;
+    int32_t cnt_before = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
+    in_hook = 1;
+    orig(c);
+    eq_list = owner ? LD64(owner + 0x20) : 0;
+    int32_t cnt_after_job = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
+    c->x[0] = orig_x0;
+    c->x[1] = orig_x1;
+    c->x[2] = 1u;  // Freelancer (Suppin): apply/remove all mastered job passives
+    c->x[30] = orig_x30;
+    c->sp = orig_sp;
+    c->pc = addr;
+    orig(c);
+    eq_list = owner ? LD64(owner + 0x20) : 0;
+    int32_t cnt_after_master = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
+    c->x[30] = orig_x30;
+    c->sp = orig_sp;
+    in_hook = 0;
+    if (log_count++ < 20) {
+        LOG("[ff5-mod] %s mastered passives for job %u (eq_abilities: %d -> %d -> %d)\n",
+            label, job_id, cnt_before, cnt_after_job, cnt_after_master);
+    }
+}
+
+__attribute__((visibility("default")))
+void f_7102b229b0(Cpu *c) {  // JobInfomationData::AddPassive
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102b229b0");
+    if (!g_game_profile || g_game_profile->ff5_add_passive != 0x7102b229b0ull) {
+        if (orig) orig(c);
+        return;
+    }
+    ff5_passive_hook(c, 0x7102b229b0ull, "f_7102b229b0", "Add");
+}
+
+__attribute__((visibility("default")))
+void f_7102b21d90(Cpu *c) {  // JobInfomationData::RemovePassive
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102b21d90");
+    if (!g_game_profile || g_game_profile->ff5_remove_passive != 0x7102b21d90ull) {
+        if (orig) orig(c);
+        return;
+    }
+    ff5_passive_hook(c, 0x7102b21d90ull, "f_7102b21d90", "Remove");
+}
+
+__attribute__((visibility("default")))
+void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
+    static __thread int in_hook = 0;
+    static int stat_log_count = 0;
+    static GuestFn orig = NULL;
+    static GuestFn get_param = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102b23600");
+    if (!orig) return;
+
+    if (!g_game_profile || g_game_profile->ff5_change_parameter != 0x7102b23600ull || in_hook) {
+        orig(c);
+        return;
+    }
+    uint32_t job_id = (uint32_t)c->x[2];
+    if (job_id == 1u || job_id == 22u || !crystal_menu_ff5_master_stats()) {
+        orig(c);
+        return;
+    }
+
+    uint64_t orig_x0 = c->x[0];
+    uint64_t orig_x1 = c->x[1];
+    uint64_t orig_x30 = c->x[30];
+    uint64_t orig_sp = c->sp;
+    in_hook = 1;
+    // 1) Apply current job's stat corrections normally.
+    orig(c);
+    // 2) Read the 4 job-stat correction ints via the game's Parameter helper.
+    static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
+    int32_t saved_stats[4] = {0, 0, 0, 0};
+    int have_param = 0;
+    uint64_t param_obj = 0;
+    if (!get_param && g_game_profile->ff5_get_param_helper) {
+        get_param = ff5_resolve_orig("f_7102c94cc0");
+    }
+    if (get_param && orig_x1) {
+        uint64_t owner = LD64(orig_x1);
+        uint64_t param_container = owner ? LD64(owner + 0x80) : 0;
+        if (param_container) {
+            c->x[0] = param_container;
+            c->x[1] = 0;
+            c->x[30] = orig_x30;
+            c->sp = orig_sp;
+            c->pc = g_game_profile->ff5_get_param_helper;
+            get_param(c);
+            param_obj = c->x[0];
+            if (param_obj) {
+                for (int i = 0; i < 4; i++) {
+                    saved_stats[i] = (int32_t)LD32(param_obj + kStatOffsets[i]);
+                }
+                have_param = 1;
+            }
+        }
+    }
+    if (have_param) {
+        // 3) Re-run as Freelancer (jobId=1) to compute max(mastered jobs) corrections.
+        c->x[0] = orig_x0;
+        c->x[1] = orig_x1;
+        c->x[2] = 1u;
+        c->x[30] = orig_x30;
+        c->sp = orig_sp;
+        c->pc = 0x7102b23600ull;
+        orig(c);
+        // 4) Keep the maximum of current job vs mastered jobs for each stat.
+        for (int i = 0; i < 4; i++) {
+            int32_t cur = (int32_t)LD32(param_obj + kStatOffsets[i]);
+            if (saved_stats[i] > cur) {
+                ST32(param_obj + kStatOffsets[i], (uint32_t)saved_stats[i]);
+            }
+        }
+        if (stat_log_count++ < 20) {
+            LOG("[ff5-mod] Applied mastered stat bonuses for job %u (job=%d/%d/%d/%d -> final=%d/%d/%d/%d)\n",
+                job_id,
+                saved_stats[0], saved_stats[1], saved_stats[2], saved_stats[3],
+                (int32_t)LD32(param_obj + kStatOffsets[0]),
+                (int32_t)LD32(param_obj + kStatOffsets[1]),
+                (int32_t)LD32(param_obj + kStatOffsets[2]),
+                (int32_t)LD32(param_obj + kStatOffsets[3]));
+        }
+    }
+    c->x[30] = orig_x30;
+    c->sp = orig_sp;
+    in_hook = 0;
+}
+
+__attribute__((visibility("default")))
+void f_7102bde750(Cpu *c) {  // Last.Management.CheatSettingsClient::GetResultAbp
+    static GuestFn orig = NULL;
+    static int abp_log_count = 0;
+    if (!orig) orig = ff5_resolve_orig("f_7102bde750");
+    if (g_game_profile && g_game_profile->ff5_get_result_abp == 0x7102bde750ull &&
+        crystal_menu_ff5_abp_100()) {
+        uint32_t orig_abp = (uint32_t)c->x[1];
+        if (abp_log_count++ < 20) {
+            LOG("[ff5-mod] ABP override: %u -> 100\n", orig_abp);
+        }
+        c->x[0] = 100u;
+        return;
+    }
+    if (orig) orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_7102b26950(Cpu *c) {  // JobInfomationData::CanEquipped
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102b26950");
+    if (g_game_profile && g_game_profile->ff5_can_equipped == 0x7102b26950ull &&
+        crystal_menu_ff5_all_equip()) {
+        c->x[0] = 1u;
+        return;
+    }
+    if (orig) orig(c);
 }
 
 int rt_hook(Cpu *c, uint64_t site) {

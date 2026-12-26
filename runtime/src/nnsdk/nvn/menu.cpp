@@ -56,6 +56,10 @@ std::atomic<int> g_turbo_speed{2};          // configured turbo multiplier (2..4
 std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
 std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
 std::atomic<bool> g_turbo_held{false};      // held with F3
+std::atomic<bool> g_ff5_master_passives{false};  // FF5: keep mastered job passives on all jobs
+std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat bonuses on all jobs
+std::atomic<bool> g_ff5_abp_100{false};          // FF5: award 100 ABP per battle (test helper)
+std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::mutex g_vclock_mu;
 uint64_t g_vclock_last_real = 0;
 uint64_t g_vclock_virt = 0;
@@ -167,6 +171,14 @@ void load_settings_once() {
             } else if (key == "turbo_pad_bind") {
                 int tb = atoi(val);
                 g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
+            } else if (key == "ff5_master_passives") {
+                g_ff5_master_passives.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "ff5_master_stats") {
+                g_ff5_master_stats.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "ff5_abp_100") {
+                g_ff5_abp_100.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "ff5_all_equip") {
+                g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -189,6 +201,10 @@ void save_settings() {
     fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
     fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
     fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
+    fprintf(f, "ff5_master_passives=%d\n", g_ff5_master_passives.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_abp_100=%d\n", g_ff5_abp_100.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -752,6 +768,51 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
+        if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff5") == 0) {
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+            ImGui::BeginChild("##card_ff5_mods", ImVec2(0, 0),
+                              ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+            draw_section_label("FF V GAMEPLAY MODS", scale, true);
+            bool mp = g_ff5_master_passives.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##ff5_master_passives",
+                    "Mastered Job Passives on All Jobs",
+                    "Keep passive abilities from mastered jobs active regardless of current job. Switch job to refresh.",
+                    &mp, false, g_fonts, scale, true)) {
+                g_ff5_master_passives.store(mp, std::memory_order_release);
+                save_settings();
+            }
+            bool ms = g_ff5_master_stats.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##ff5_master_stats",
+                    "Mastered Job Stat Bonuses on All Jobs",
+                    "Keep highest Strength/Agility/Vitality/Magic bonuses from mastered jobs on any job. Switch job to refresh.",
+                    &ms, false, g_fonts, scale, true)) {
+                g_ff5_master_stats.store(ms, std::memory_order_release);
+                save_settings();
+            }
+            bool abp100 = g_ff5_abp_100.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##ff5_abp_100",
+                    "100 ABP per Battle (Test)",
+                    "Override post-battle ABP reward to 100 for quickly testing mastered jobs.",
+                    &abp100, false, g_fonts, scale, true)) {
+                g_ff5_abp_100.store(abp100, std::memory_order_release);
+                save_settings();
+            }
+            bool all_eq = g_ff5_all_equip.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##ff5_all_equip",
+                    "Allow All Equipment on All Jobs",
+                    "Allow every job to equip any weapon, shield, or armor.",
+                    &all_eq, false, g_fonts, scale, false)) {
+                g_ff5_all_equip.store(all_eq, std::memory_order_release);
+                save_settings();
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::Spacing();
+        }
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
@@ -862,6 +923,26 @@ int crystal_menu_turbo_factor(void) {
 int crystal_menu_turbo_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+}
+
+bool crystal_menu_ff5_master_passives(void) {
+    load_settings_once();
+    return g_ff5_master_passives.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_ff5_master_stats(void) {
+    load_settings_once();
+    return g_ff5_master_stats.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_ff5_abp_100(void) {
+    load_settings_once();
+    return g_ff5_abp_100.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_ff5_all_equip(void) {
+    load_settings_once();
+    return g_ff5_all_equip.load(std::memory_order_relaxed);
 }
 
 void crystal_menu_set_turbo_held(bool held) {

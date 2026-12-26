@@ -53,6 +53,12 @@ static const GameProfile kProfiles[] = {
         .gc_heap_lo_ptr = 0x710539fc48ull,
         .gc_heap_hi_ptr = 0x710539fc50ull,
         .gc_mark_fn = 0x71010f1070ull,
+        .ff5_add_passive = 0x7102b229b0ull,
+        .ff5_remove_passive = 0x7102b21d90ull,
+        .ff5_change_parameter = 0x7102b23600ull,
+        .ff5_get_param_helper = 0x7102c94cc0ull,
+        .ff5_get_result_abp = 0x7102bde750ull,
+        .ff5_can_equipped = 0x7102b26950ull,
     },
     {
         .id = "ff6",

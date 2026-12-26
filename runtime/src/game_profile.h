@@ -17,6 +17,14 @@ typedef struct GameProfile {
     uint64_t gc_heap_lo_ptr;
     uint64_t gc_heap_hi_ptr;
     uint64_t gc_mark_fn;
+
+    // Optional gameplay mod hooks (0 = not applicable / disabled)
+    uint64_t ff5_add_passive;       // Serial.FF5.Management.JobInfomationData::AddPassive
+    uint64_t ff5_remove_passive;    // Serial.FF5.Management.JobInfomationData::RemovePassive
+    uint64_t ff5_change_parameter;  // Serial.FF5.Management.JobInfomationData::ChangeParameter
+    uint64_t ff5_get_param_helper;  // OwnedCharacterData.Parameter helper (used by ResetCorrectionParameter)
+    uint64_t ff5_get_result_abp;    // Last.Management.CheatSettingsClient::GetResultAbp
+    uint64_t ff5_can_equipped;      // Serial.FF5.Management.JobInfomationData::CanEquipped
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

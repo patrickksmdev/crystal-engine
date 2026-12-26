@@ -976,13 +976,43 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 }
                 ImGui::Unindent(20.0f * scale);
             }
-            if (g_game_profile->scan_add_hp_msg != 0) {
+            const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
+            const bool has_blue = g_game_profile->id &&
+                                  (strcmp(g_game_profile->id, "ff5") == 0 ||
+                                   strcmp(g_game_profile->id, "ff6") == 0);
+            if (g_game_profile->weak_vtable_off != 0) {
+                bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_weak",
+                        "Show Enemy Weaknesses",
+                        "Display elemental weakness tags beneath enemies in battle (FF I - VI; respects Require Libra on II-VI).",
+                        &enemy_weak, false, g_fonts, scale,
+                        (g_game_profile->master_get_data_fn != 0) || has_libra || has_blue)) {
+                    g_enemy_weak.store(enemy_weak, std::memory_order_release);
+                    save_settings();
+                }
+            }
+            if (g_game_profile->master_get_data_fn != 0) {
+                bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
+                bool has_steal = g_game_profile->steal_item_fn != 0;
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_loot",
+                        has_steal ? "Show Enemy Steal / Drop" : "Show Enemy Drop",
+                        has_steal
+                            ? "Display localized Steal and Drop items with exact drop % beneath enemies in battle."
+                            : "Display localized Drop items with exact drop % beneath enemies in battle.",
+                        &enemy_loot, false, g_fonts, scale, has_libra || has_blue)) {
+                    g_enemy_loot.store(enemy_loot, std::memory_order_release);
+                    save_settings();
+                }
+            }
+            if (has_libra) {
                 bool req_libra = g_require_libra.load(std::memory_order_relaxed);
                 if (crystal_ui::setting_toggle_row(
                         "##require_libra",
                         "Require Libra (Scan)",
                         "Hide enemy HP, Weaknesses, and Steal/Drop until Libra/Scan is cast on that monster.",
-                        &req_libra, false, g_fonts, scale, req_libra || (g_game_profile->weak_vtable_off != 0))) {
+                        &req_libra, false, g_fonts, scale, req_libra || has_blue)) {
                     g_require_libra.store(req_libra, std::memory_order_release);
                     save_settings();
                 }
@@ -993,53 +1023,25 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                             "##libra_bestiary",
                             "Also Reveal Bestiary Monsters",
                             "Automatically reveal enemies already unlocked in your Bestiary.",
-                            &libra_best, false, g_fonts, scale, g_game_profile->weak_vtable_off != 0)) {
+                            &libra_best, false, g_fonts, scale, has_blue)) {
                         g_libra_bestiary.store(libra_best, std::memory_order_release);
                         save_settings();
                     }
                     ImGui::Unindent(20.0f * scale);
                 }
             }
-            if (g_game_profile->weak_vtable_off != 0) {
-                bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);
+            if (has_blue) {
+                bool enemy_blue = g_enemy_blue.load(std::memory_order_relaxed);
+                bool is_ff6 = strcmp(g_game_profile->id, "ff6") == 0;
                 if (crystal_ui::setting_toggle_row(
-                        "##enemy_weak",
-                        "Show Enemy Weaknesses",
-                        "Display elemental weakness tags beneath enemies in battle (FF I - VI; respects Require Libra on IV-VI).",
-                        &enemy_weak, false, g_fonts, scale, g_game_profile->master_get_data_fn == 0)) {
-                    g_enemy_weak.store(enemy_weak, std::memory_order_release);
+                        "##enemy_blue",
+                        is_ff6 ? "Show Lore (Strago) Indicator" : "Show Blue Magic Indicator",
+                        is_ff6
+                            ? "Display a blue/gray diamond icon on enemies that can teach a Strago Lore."
+                            : "Display a blue/gray diamond icon on enemies that can teach a Blue Magic spell.",
+                        &enemy_blue, false, g_fonts, scale, false)) {
+                    g_enemy_blue.store(enemy_blue, std::memory_order_release);
                     save_settings();
-                }
-            }
-            if (g_game_profile->master_get_data_fn != 0) {
-                bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
-                bool has_steal = g_game_profile->steal_item_fn != 0;
-                bool has_blue = g_game_profile->id &&
-                                (strcmp(g_game_profile->id, "ff5") == 0 ||
-                                 strcmp(g_game_profile->id, "ff6") == 0);
-                if (crystal_ui::setting_toggle_row(
-                        "##enemy_loot",
-                        has_steal ? "Show Enemy Steal / Drop" : "Show Enemy Drop",
-                        has_steal
-                            ? "Display localized Steal and Drop items with exact drop % beneath enemies in battle."
-                            : "Display localized Drop items with exact drop % beneath enemies in battle.",
-                        &enemy_loot, false, g_fonts, scale, has_blue)) {
-                    g_enemy_loot.store(enemy_loot, std::memory_order_release);
-                    save_settings();
-                }
-                if (has_blue) {
-                    bool enemy_blue = g_enemy_blue.load(std::memory_order_relaxed);
-                    bool is_ff6 = strcmp(g_game_profile->id, "ff6") == 0;
-                    if (crystal_ui::setting_toggle_row(
-                            "##enemy_blue",
-                            is_ff6 ? "Show Lore (Strago) Indicator" : "Show Blue Magic Indicator",
-                            is_ff6
-                                ? "Display a blue badge on enemies that can teach a Strago Lore."
-                                : "Display a blue badge on enemies that can teach a Blue Magic spell.",
-                            &enemy_blue, false, g_fonts, scale, false)) {
-                        g_enemy_blue.store(enemy_blue, std::memory_order_release);
-                        save_settings();
-                    }
                 }
             }
             ImGui::EndChild();

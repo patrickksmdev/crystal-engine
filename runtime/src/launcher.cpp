@@ -29,6 +29,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
+#include "ui_theme.h"
 
 #ifndef CRYSTAL_ENGINE_VERSION
 #define CRYSTAL_ENGINE_VERSION "dev"
@@ -1190,7 +1191,9 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    crystal_ui::UiFonts ui_fonts = crystal_ui::load_ui_fonts();
     apply_crystal_style();
+    io.FontGlobalScale = ui_fonts.font_scale(1.0f);
     ImGui_ImplSDL2_InitForVulkan(win);
 
     ImGui_ImplVulkan_InitInfo init{};

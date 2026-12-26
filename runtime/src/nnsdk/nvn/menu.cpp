@@ -24,6 +24,7 @@
 #include "nnsdk/nvn/flags.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/runtime.h"
+#include "../../ui_theme.h"
 
 extern "C" {
 extern char** g_launch_argv;
@@ -192,6 +193,7 @@ void save_settings() {
 }
 
 int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Mods
+crystal_ui::UiFonts g_fonts{};
 
 void apply_style(float scale) {
     ImGuiStyle& s = ImGui::GetStyle();
@@ -199,7 +201,7 @@ void apply_style(float scale) {
     ImGui::StyleColorsDark(&s);
     s.WindowRounding = 14.0f;
     s.ChildRounding = 10.0f;
-    s.FrameRounding = 7.0f;
+    s.FrameRounding = 8.0f;
     s.GrabRounding = 6.0f;
     s.PopupRounding = 8.0f;
     s.TabRounding = 7.0f;
@@ -210,17 +212,15 @@ void apply_style(float scale) {
     s.WindowPadding = ImVec2(0.0f, 0.0f);
     s.FramePadding = ImVec2(12.0f, 7.0f);
     s.ItemSpacing = ImVec2(10.0f, 8.0f);
-    s.ScrollbarSize = 12.0f;
+    s.ScrollbarSize = 10.0f;
 
     ImVec4* c = s.Colors;
-    const ImVec4 gold(0.95f, 0.76f, 0.34f, 1.00f);
-    const ImVec4 gold_dim(0.68f, 0.52f, 0.22f, 1.00f);
-    c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.08f, 0.11f, 0.96f);
-    c[ImGuiCol_ChildBg] = ImVec4(0.09f, 0.11f, 0.15f, 0.92f);
-    c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.09f, 0.13f, 0.98f);
-    c[ImGuiCol_Border] = ImVec4(0.32f, 0.38f, 0.50f, 0.30f);
-    c[ImGuiCol_Text] = ImVec4(0.95f, 0.94f, 0.90f, 1.00f);
-    c[ImGuiCol_TextDisabled] = ImVec4(0.58f, 0.62f, 0.70f, 1.00f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.065f, 0.078f, 0.112f, 0.985f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.088f, 0.105f, 0.148f, 0.96f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.09f, 0.13f, 0.99f);
+    c[ImGuiCol_Border] = ImVec4(0.32f, 0.38f, 0.52f, 0.28f);
+    c[ImGuiCol_Text] = crystal_ui::kText;
+    c[ImGuiCol_TextDisabled] = crystal_ui::kTextMuted;
     c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.16f, 0.22f, 1.00f);
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.24f, 0.33f, 1.00f);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.24f, 0.30f, 0.42f, 1.00f);
@@ -230,37 +230,93 @@ void apply_style(float scale) {
     c[ImGuiCol_Header] = ImVec4(0.18f, 0.23f, 0.33f, 1.00f);
     c[ImGuiCol_HeaderHovered] = ImVec4(0.24f, 0.30f, 0.42f, 1.00f);
     c[ImGuiCol_HeaderActive] = ImVec4(0.29f, 0.36f, 0.50f, 1.00f);
-    c[ImGuiCol_CheckMark] = gold;
-    c[ImGuiCol_SliderGrab] = gold_dim;
-    c[ImGuiCol_SliderGrabActive] = gold;
-    c[ImGuiCol_PlotHistogram] = gold;
-    c[ImGuiCol_Separator] = ImVec4(0.32f, 0.38f, 0.50f, 0.28f);
+    c[ImGuiCol_CheckMark] = crystal_ui::kAccent;
+    c[ImGuiCol_SliderGrab] = crystal_ui::kAccentDim;
+    c[ImGuiCol_SliderGrabActive] = crystal_ui::kAccent;
+    c[ImGuiCol_PlotHistogram] = crystal_ui::kAccent;
+    c[ImGuiCol_Separator] = ImVec4(0.32f, 0.38f, 0.52f, 0.24f);
     c[ImGuiCol_TitleBg] = ImVec4(0.06f, 0.07f, 0.10f, 1.00f);
     c[ImGuiCol_TitleBgActive] = ImVec4(0.06f, 0.07f, 0.10f, 1.00f);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.06f, 0.09f, 0.55f);
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.35f, 0.39f, 0.48f, 0.80f);
-    c[ImGuiCol_ScrollbarGrabHovered] = gold_dim;
-    c[ImGuiCol_ScrollbarGrabActive] = gold;
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.06f, 0.09f, 0.40f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.34f, 0.39f, 0.49f, 0.72f);
+    c[ImGuiCol_ScrollbarGrabHovered] = crystal_ui::kAccentDim;
+    c[ImGuiCol_ScrollbarGrabActive] = crystal_ui::kAccent;
 
     s.ScaleAllSizes(scale);
-    ImGui::GetIO().FontGlobalScale = scale;
+    ImGui::GetIO().FontGlobalScale = g_fonts.font_scale(scale);
 }
 
-void draw_section_label(const char* title, const char* tag = nullptr) {
-    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "%s", title);
-    if (tag && tag[0]) {
-        ImGui::SameLine();
-        ImGui::TextDisabled("  [%s]", tag);
+void draw_section_label(const char* title, float scale, bool restart_all = false) {
+    crystal_ui::push_bold(g_fonts);
+    ImGui::SetWindowFontScale(0.86f);
+    ImGui::TextColored(crystal_ui::kAccent, "%s", title);
+    ImGui::SetWindowFontScale(1.0f);
+    crystal_ui::pop_bold(g_fonts);
+    if (restart_all) {
+        ImGui::SameLine(0.0f, 8.0f * scale);
+        crystal_ui::draw_badge("Restart", IM_COL32(238, 175, 62, 42), IM_COL32(246, 198, 102, 240), scale, 0.76f);
     }
-    ImGui::Separator();
     ImGui::Spacing();
+    crystal_ui::draw_row_divider(0.24f);
+    ImGui::Dummy(ImVec2(0, 6.0f * scale));
 }
 
 void draw_desc(const char* text) {
+    ImGui::SetWindowFontScale(0.90f);
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", text);
+    ImGui::TextColored(crystal_ui::kTextMuted, "%s", text);
     ImGui::PopTextWrapPos();
+    ImGui::SetWindowFontScale(1.0f);
     ImGui::Spacing();
+}
+
+void draw_slider_float_row(const char* id, const char* title, const char* desc, float* val, float min_v, float max_v,
+                           const char* fmt, bool needs_restart, float scale, bool* changed_out,
+                           bool divider_after = true) {
+    const float start_x = ImGui::GetCursorPosX();
+    const float avail = std::max(240.0f * scale, ImGui::GetContentRegionAvail().x);
+    const float ctrl_w = std::min(210.0f * scale, avail * 0.44f);
+    const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
+    float row_y = ImGui::GetCursorPosY();
+    crystal_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
+    float end_y = ImGui::GetCursorPosY();
+
+    ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
+                               row_y + std::max(0.0f, ((end_y - row_y) - 32.0f * scale) * 0.5f)));
+    ImGui::SetNextItemWidth(ctrl_w);
+    if (ImGui::SliderFloat(id, val, min_v, max_v, fmt)) {
+        *changed_out = true;
+    }
+
+    ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
+    if (divider_after) {
+        crystal_ui::draw_row_divider();
+        ImGui::Dummy(ImVec2(0, 6.0f * scale));
+    }
+}
+
+bool draw_combo_row(const char* id, const char* title, const char* desc, int* cur_idx,
+                    const char* const* items, int count, bool needs_restart, float scale,
+                    bool divider_after = true) {
+    const float start_x = ImGui::GetCursorPosX();
+    const float avail = std::max(240.0f * scale, ImGui::GetContentRegionAvail().x);
+    const float ctrl_w = std::min(230.0f * scale, avail * 0.46f);
+    const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
+    float row_y = ImGui::GetCursorPosY();
+    crystal_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
+    float end_y = ImGui::GetCursorPosY();
+
+    ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
+                               row_y + std::max(0.0f, ((end_y - row_y) - 32.0f * scale) * 0.5f)));
+    ImGui::SetNextItemWidth(ctrl_w);
+    bool changed = ImGui::Combo(id, cur_idx, items, count);
+
+    ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
+    if (divider_after) {
+        crystal_ui::draw_row_divider();
+        ImGui::Dummy(ImVec2(0, 6.0f * scale));
+    }
+    return changed;
 }
 
 bool draw_nav_button(const char* label, bool selected, float width, float height) {
@@ -359,6 +415,7 @@ bool ensure_imgui_locked(nvn::VkContext* c, SDL_Window* win, VkFormat format, ui
     io.IniFilename = nullptr;  // keep ImGui layout stateless
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    g_fonts = crystal_ui::load_ui_fonts();
 
     if (!ImGui_ImplSDL2_InitForVulkan(win)) {
         NVN_LOG("[menu] ImGui_ImplSDL2_InitForVulkan failed\n");
@@ -445,14 +502,18 @@ void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout old_layout,
 }
 
 void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
-    // Subtle dark scrim over the game frame so the panel stands out cleanly.
+    // Stronger dark scrim over the game frame so menus stay crisp and readable.
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
-                                                  IM_COL32(6, 8, 12, 145));
+                                                  IM_COL32(5, 7, 11, 212));
 
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
-    const float w = std::clamp(extent.width * 0.60f, 620.0f * scale, 880.0f * scale);
-    const float h = std::clamp(extent.height * 0.72f, 440.0f * scale, 620.0f * scale);
-    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    const float margin = 28.0f * scale;
+    const float max_w = std::max(320.0f, static_cast<float>(extent.width) - margin * 2.0f);
+    const float max_h = std::max(240.0f, static_cast<float>(extent.height) - margin * 2.0f);
+    const float w = std::min(max_w, std::clamp(extent.width * 0.72f, 680.0f * scale, 960.0f * scale));
+    const float h = std::min(max_h, std::clamp(extent.height * 0.78f, 460.0f * scale, 650.0f * scale));
+    const ImVec2 win_pos((extent.width - w) * 0.5f, (extent.height - h) * 0.5f);
+    ImGui::SetNextWindowPos(win_pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
     bool open = g_open.load(std::memory_order_relaxed);
@@ -464,27 +525,40 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         return;
     }
 
-    const float sidebar_w = 195.0f * scale;
-    const float footer_h = 48.0f * scale;
+    const float sidebar_w = 198.0f * scale;
+    const float footer_h = 52.0f * scale;
     const float body_h = h - footer_h;
 
-    // Left navigation rail
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.06f, 0.09f, 0.96f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
-    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), false);
-    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
-    ImGui::TextDisabled("%s", (g_game_profile && g_game_profile->name) ? g_game_profile->name : "Pixel Remaster");
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-
     const char* tabs[] = {"Video", "Audio", "Mods"};
+
+    // Left navigation rail
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.048f, 0.058f, 0.088f, 0.99f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
+    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+    crystal_ui::push_bold(g_fonts);
+    ImGui::SetWindowFontScale(1.04f);
+    ImGui::TextColored(crystal_ui::kAccent, "CRYSTAL-ENGINE");
+    ImGui::SetWindowFontScale(1.0f);
+    crystal_ui::pop_bold(g_fonts);
+    ImGui::SetWindowFontScale(0.86f);
+    ImGui::TextColored(crystal_ui::kTextDim, "%s",
+                       (g_game_profile && g_game_profile->name) ? g_game_profile->name : "Pixel Remaster");
+    ImGui::TextColored(crystal_ui::kTextDim, "Settings • %s", CRYSTAL_ENGINE_VERSION);
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Spacing();
+    crystal_ui::draw_row_divider(0.24f);
+    ImGui::Dummy(ImVec2(0, 6.0f * scale));
+
+    int next_tab = g_active_tab;
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
     for (int i = 0; i < 3; ++i) {
+        if (g_active_tab == i) crystal_ui::push_bold(g_fonts);
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
-            g_active_tab = i;
+            next_tab = i;
         }
+        if (g_active_tab == i) crystal_ui::pop_bold(g_fonts);
+        ImGui::Dummy(ImVec2(0, 2.0f * scale));
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
@@ -492,25 +566,45 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
     ImGui::SameLine(0.0f, 0.0f);
 
+    // Subtle vertical divider between sidebar and content
+    {
+        ImVec2 sp = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(sp, ImVec2(sp.x, sp.y + body_h),
+                                            IM_COL32(95, 110, 140, 58), 1.0f);
+    }
+
     // Right content panel
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.08f, 0.11f, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22.0f * scale, 20.0f * scale));
-    ImGui::BeginChild("##content", ImVec2(w - sidebar_w, body_h), false);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.065f, 0.078f, 0.112f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * scale, 20.0f * scale));
+    ImGui::BeginChild("##content", ImVec2(w - sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+    if (next_tab != g_active_tab) {
+        g_active_tab = next_tab;
+        ImGui::SetScrollY(0.0f);
+    }
+
+    // Active tab header
+    crystal_ui::push_bold(g_fonts);
+    ImGui::SetWindowFontScale(1.36f);
+    ImGui::TextColored(crystal_ui::kText, "%s", tabs[g_active_tab]);
+    ImGui::SetWindowFontScale(1.0f);
+    crystal_ui::pop_bold(g_fonts);
+    ImGui::Dummy(ImVec2(0, 8.0f * scale));
 
     if (g_active_tab == 0) {
         // DISPLAY CARD
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_display", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("DISPLAY", "LIVE");
+        draw_section_label("DISPLAY", scale);
 
         Uint32 flags = win ? SDL_GetWindowFlags(win) : 0;
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
-        if (ImGui::Checkbox("Fullscreen Borderless  (F11 / Alt+Enter)", &is_fs)) {
+        if (crystal_ui::setting_toggle_row("##m_fs", "Fullscreen Borderless",
+                                           "Switches between borderless desktop fullscreen and a resizable window (F11 / Alt+Enter).",
+                                           &is_fs, false, g_fonts, scale)) {
             hle_vi_toggle_fullscreen();
             if (g_open.load(std::memory_order_relaxed)) SDL_ShowCursor(SDL_ENABLE);
         }
-        draw_desc("Switches between borderless desktop fullscreen and a resizable window. Saved automatically.");
 
         int cur_w = g_win_width.load(std::memory_order_relaxed);
         int cur_h = g_win_height.load(std::memory_order_relaxed);
@@ -524,110 +618,150 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         char custom_label[64];
         const char* preview = (cur_idx >= 0) ? kResolutionPresets[cur_idx].label : custom_label;
         if (cur_idx < 0) snprintf(custom_label, sizeof(custom_label), "%d x %d (Custom)", cur_w, cur_h);
-        if (ImGui::BeginCombo("Window Resolution", preview)) {
-            for (int i = 0; i < kNumResolutionPresets; ++i) {
-                bool selected = (i == cur_idx);
-                if (ImGui::Selectable(kResolutionPresets[i].label, selected)) {
-                    hle_vi_set_window_size(kResolutionPresets[i].width, kResolutionPresets[i].height);
-                }
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-        char swap_info[128];
+        char swap_info[144];
         if (is_fs) {
             snprintf(swap_info, sizeof(swap_info),
-                     "Active swapchain: %ux%u (fullscreen uses desktop resolution; preset applies in windowed mode).",
+                     "Active swapchain: %ux%u (fullscreen uses desktop resolution).",
                      extent.width, extent.height);
         } else {
             snprintf(swap_info, sizeof(swap_info), "Active swapchain: %ux%u.", extent.width, extent.height);
         }
-        draw_desc(swap_info);
+        {
+            const float start_x = ImGui::GetCursorPosX();
+            const float avail = std::max(240.0f * scale, ImGui::GetContentRegionAvail().x);
+            const float ctrl_w = std::min(230.0f * scale, avail * 0.46f);
+            const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
+            float row_y = ImGui::GetCursorPosY();
+            crystal_ui::draw_setting_label_col("Window Resolution", swap_info, false, g_fonts, left_w, scale);
+            float end_y = ImGui::GetCursorPosY();
+            ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
+                                       row_y + std::max(0.0f, ((end_y - row_y) - 32.0f * scale) * 0.5f)));
+            ImGui::SetNextItemWidth(ctrl_w);
+            if (ImGui::BeginCombo("##m_res", preview)) {
+                for (int i = 0; i < kNumResolutionPresets; ++i) {
+                    bool selected = (i == cur_idx);
+                    if (ImGui::Selectable(kResolutionPresets[i].label, selected)) {
+                        hle_vi_set_window_size(kResolutionPresets[i].width, kResolutionPresets[i].height);
+                    }
+                    if (selected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 4.0f * scale));
+        }
         ImGui::EndChild();
         ImGui::PopStyleVar();
 
         ImGui::Spacing();
 
         // PERFORMANCE & QUALITY CARD
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_quality", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("PERFORMANCE & IMAGE QUALITY");
+        draw_section_label("PERFORMANCE & IMAGE QUALITY", scale);
 
         bool show_fps = !flag_exists("sin_fps");
-        if (ImGui::Checkbox("Show FPS Counter", &show_fps)) {
+        if (crystal_ui::setting_toggle_row("##m_fps", "Show FPS Counter",
+                                           "Displays the live frame rate overlay on screen.",
+                                           &show_fps, false, g_fonts, scale)) {
             set_flag_file("sin_fps", !show_fps);
         }
-        draw_desc("Displays the live frame rate overlay on screen. [LIVE]");
 
         float sharp_pct = (1.0f - std::clamp(g_fsr_sharpness.load(std::memory_order_relaxed), 0.0f, 1.0f)) * 100.0f;
-        if (ImGui::SliderFloat("FSR Sharpness", &sharp_pct, 0.0f, 100.0f, "%.0f%%")) {
+        bool sharp_changed = false;
+        draw_slider_float_row("##m_sharp", "FSR Sharpness",
+                              "Adjusts AMD RCAS sharpening intensity (default 75%).",
+                              &sharp_pct, 0.0f, 100.0f, "%.0f%%", false, scale, &sharp_changed);
+        if (sharp_changed) {
             float stops = std::clamp(1.0f - (sharp_pct / 100.0f), 0.0f, 1.0f);
             g_fsr_sharpness.store(stops, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Adjusts AMD RCAS sharpening intensity (default 75%). [LIVE]");
 
         int op_mode = g_op_mode.load(std::memory_order_relaxed);
-        const char* modes[] = {"Handheld (720p profile)", "Docked (1080p profile)"};
-        if (ImGui::Combo("Console Mode", &op_mode, modes, 2)) {
+        const char* modes[] = {"Handheld (720p)", "Docked (1080p)"};
+        if (draw_combo_row("##m_opmode", "Console Mode",
+                           "Selects the Switch operation profile reported to the game.",
+                           &op_mode, modes, 2, true, scale, false)) {
             g_op_mode.store(op_mode, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Selects the Switch operation profile reported to the game. [RESTART]");
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+
+        ImGui::Spacing();
+
+        // TURBO CARD
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_turbo", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+        draw_section_label("TURBO MODE", scale);
 
         bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
-        if (ImGui::Checkbox("Enable Turbo  (F2)", &turbo_on)) {
+        if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
+                                           "Fast-forward gameplay using F2 (toggle) or hold F3.",
+                                           &turbo_on, false, g_fonts, scale)) {
             g_turbo_toggle.store(turbo_on, std::memory_order_release);
-            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF", std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
+            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF",
+                    std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
 
         int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
         const char* turbo_labels[] = {"2x", "3x", "4x"};
-        if (ImGui::Combo("Turbo Speed", &turbo_idx, turbo_labels, 3)) {
+        if (draw_combo_row("##m_turbo_spd", "Turbo Speed",
+                           "Target speed multiplier when Turbo is active.",
+                           &turbo_idx, turbo_labels, 3, false, scale)) {
             g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
             save_settings();
         }
 
         int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
-        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)", "L3 (Left Stick Click)", "R3 (Right Stick Click)"};
-        if (ImGui::Combo("Controller Turbo Hotkey", &pad_bind, pad_labels, 5)) {
+        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)",
+                                    "L3 (Left Stick)", "R3 (Right Stick)"};
+        if (draw_combo_row("##m_turbo_pad", "Controller Turbo Hotkey",
+                           "Selected button/combo is masked from the game while active.",
+                           &pad_bind, pad_labels, 5, false, scale, false)) {
             g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Keyboard: F2 (toggle) or hold F3. Controller binding is saved automatically. [LIVE]");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 1) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_audio", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("AUDIO OUTPUT", "LIVE");
+        draw_section_label("AUDIO OUTPUT", scale);
 
         float vol_pct = g_volume.load(std::memory_order_relaxed) * 100.0f;
-        if (ImGui::SliderFloat("Master Volume", &vol_pct, 0.0f, 100.0f, "%.0f%%")) {
+        bool vol_changed = false;
+        draw_slider_float_row("##m_vol", "Master Volume",
+                              "Controls the SDL2 stereo downmix output volume in real time.",
+                              &vol_pct, 0.0f, 100.0f, "%.0f%%", false, scale, &vol_changed);
+        if (vol_changed) {
             g_volume.store(std::clamp(vol_pct / 100.0f, 0.0f, 1.0f), std::memory_order_release);
             save_settings();
         }
-        draw_desc("Controls the SDL2 stereo downmix output volume in real time.");
 
         bool mute = g_mute.load(std::memory_order_relaxed);
-        if (ImGui::Checkbox("Mute Audio", &mute)) {
+        if (crystal_ui::setting_toggle_row("##m_mute", "Mute Audio",
+                                           "Silences all game audio immediately without losing your volume level.",
+                                           &mute, false, g_fonts, scale, false)) {
             g_mute.store(mute, std::memory_order_release);
             save_settings();
         }
-        draw_desc("Silences all game audio immediately without losing your volume level.");
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-        draw_section_label("LAYEREDFS MODS", "RESTART");
+        draw_section_label("LAYEREDFS MODS", scale, true);
 
-        ImGui::TextDisabled("Folder: %s", crystal_fs_mods_dir());
+        ImGui::SetWindowFontScale(0.86f);
+        ImGui::TextColored(crystal_ui::kTextDim, "%s", crystal_fs_mods_dir());
+        ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine();
-        if (ImGui::SmallButton("Refresh")) {
+        if (crystal_ui::secondary_button("Refresh##mods", ImVec2(0, 0))) {
             crystal_fs_reload_mods();
         }
         ImGui::Spacing();
@@ -637,9 +771,10 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         } else {
             for (int i = 0; i < count; i++) {
                 bool en = crystal_fs_mod_enabled(i);
-                char label[300];
-                snprintf(label, sizeof label, "%s##mod_%d", crystal_fs_mod_name(i), i);
-                if (ImGui::Checkbox(label, &en)) {
+                char id_buf[32];
+                snprintf(id_buf, sizeof id_buf, "##mod_%d", i);
+                if (crystal_ui::setting_toggle_row(id_buf, crystal_fs_mod_name(i), nullptr,
+                                                   &en, false, g_fonts, scale, i + 1 < count)) {
                     crystal_fs_mod_set_enabled(i, en);
                 }
             }
@@ -654,28 +789,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    // Footer bar
-    ImGui::Separator();
-    ImGui::SetCursorPos(ImVec2(20.0f * scale, body_h + 11.0f * scale));
-    ImGui::TextDisabled("F1 / Back+Start: Toggle   |   Esc: Close   |   F11: Fullscreen");
+    // Footer bar with keycap hints
+    crystal_ui::draw_row_divider(0.24f);
+    ImGui::SetCursorPos(ImVec2(20.0f * scale, body_h + 15.0f * scale));
+    crystal_ui::draw_keycap_hint("F1", "Toggle", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    crystal_ui::draw_keycap_hint("Esc", "Close", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    crystal_ui::draw_keycap_hint("F11", "Fullscreen", scale);
+
     ImGui::SameLine(w - 236.0f * scale);
-    ImGui::SetCursorPosY(body_h + 7.0f * scale);
-    if (ImGui::Button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
+    ImGui::SetCursorPosY(body_h + 10.0f * scale);
+    if (crystal_ui::secondary_button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
             fflush(NULL);
             execv("/proc/self/exe", g_launch_argv);
         }
     }
     ImGui::SameLine(w - 116.0f * scale);
-    ImGui::SetCursorPosY(body_h + 7.0f * scale);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.66f, 0.25f, 0.95f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.76f, 0.34f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.78f, 0.58f, 0.20f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.08f, 0.10f, 1.00f));
-    if (ImGui::Button("Close", ImVec2(96.0f * scale, 32.0f * scale))) {
+    ImGui::SetCursorPosY(body_h + 10.0f * scale);
+    if (crystal_ui::primary_button("Close", ImVec2(96.0f * scale, 32.0f * scale))) {
         open = false;
     }
-    ImGui::PopStyleColor(4);
 
     ImGui::End();
     if (!open) crystal_menu_close();

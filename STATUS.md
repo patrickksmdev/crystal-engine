@@ -106,6 +106,12 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **Barras de ATB nos inimigos (FF IV / V / VI, `F1 → Mods` → `Show Enemy ATB Bars`, desligado por padrão):**
   - Snapshot *thread-safe* na *game thread* via `BattleProgressATB::Update` (FF IV/V) e `BattleProgressATBFF6::Update` (FF VI), projeção pela câmera `"CameraBattle"` usando `pixelWidth`/`pixelHeight` (`384x216`) e renderização ImGui em *world-space* com cores para carregando/pronto/conjurando (`5140add`, `07d201b`).
   - Oculta automaticamente a barra quando o inimigo morre (`CurrentHP <= 0`, `00db4c0`). Validado in-game nos 3 jogos.
+- [x] **Barras de HP dos inimigos + números `HP / MaxHP` (FF I–VI, `F1 → Mods` → `Show Enemy HP Bars` / `Show Enemy HP Numbers`, desligados por padrão):**
+  - FF IV–VI compartilham o snapshot de ATB (`2e48e9d`); FF I–III usam `BattleStatusControlInfo` (`+0x18`) + `BattleProgressTurn::Update` pela mesma `"CameraBattle"` (ocultando moldura de ATB em jogos por turno). Validado in-game em todos os 6 jogos.
+- [x] **Multiplicadores globais EXP / Gil / PH (FF I–VI, `F1 → Mods` → `REWARD MULTIPLIERS`):**
+  - Hooks em `Last.Management.CheatSettingsClient::GetResultExp/Gil/Abp` com seletores `0x`, `0.5x`, `1x`, `2x`, `4x`, `8x` (`bd15a5f`). Validado in-game.
+- [x] **Turbo unificado na aba `Mods` + `Auto-Turbo in Battle` (FF I–VI):**
+  - Card `TURBO MODE` movido da aba `Video` para `Mods`, agrupado com `Auto-Turbo in Battle` via `BattleProgressATB::Update`/`Clear` (FF IV–VI) e `BattleProgressTurn::Update`/`Clear` (FF I–III) (`975ae47`, `55ff4e1`). Validado in-game.
 
 ## Comandos úteis
 ```bash

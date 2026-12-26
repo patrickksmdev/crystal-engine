@@ -133,7 +133,7 @@ static const GameProfile kProfiles[] = {
         .master_get_inst_fn = 0x71032137b0ull,
         .master_get_inst_mi_slot = 0x71050ad8c0ull,
         .master_get_data_fn = 0x7102c7a730ull,
-        .content_get_data_mi_slot = 0x71050b82a8ull,
+        .content_get_data_mi_slot = 0x71050ba168ull,
     },
     {
         .id = "ff5",

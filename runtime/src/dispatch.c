@@ -1156,7 +1156,13 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && g_game_profile->steal_item_fn == addr) {
         if (crystal_menu_steal_100()) {
-            c->x[0] = 1u;  // force bool isSuccess = true
+            // Static signature: (bool isSuccess, caster, target) -> x0 is 0 or 1.
+            // Instance signature: (this, bool isSuccess, caster, target) -> x0 is ptr, x1 is 0 or 1.
+            if (c->x[0] <= 1u) {
+                c->x[0] = 1u;
+            } else if (c->x[1] <= 1u) {
+                c->x[1] = 1u;
+            }
         }
         g_in_steal++;
         orig(c);
@@ -1176,6 +1182,23 @@ static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     }
     orig(c);
 }
+
+static void ff_steal_hit_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && crystal_menu_steal_100()) {
+        g_in_steal++;
+        orig(c);
+        g_in_steal--;
+        return;
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102e392e0(Cpu *c) { ff_steal_hit_hook(c, 0x7102e392e0ull); }  // FF3 HitCalc
+__attribute__((visibility("default"))) void f_7102ae1740(Cpu *c) { ff_steal_hit_hook(c, 0x7102ae1740ull); }  // FF4 HitCalc
+__attribute__((visibility("default"))) void f_71031f32d0(Cpu *c) { ff_steal_hit_hook(c, 0x71031f32d0ull); }  // FF5 HitCalc
+__attribute__((visibility("default"))) void f_7102a8e1b0(Cpu *c) { ff_steal_hit_hook(c, 0x7102a8e1b0ull); }  // FF6 HitCalc
 
 __attribute__((visibility("default"))) void f_7102e395b0(Cpu *c) { ff_steal_item_hook(c, 0x7102e395b0ull); }  // FF3
 __attribute__((visibility("default"))) void f_7102ae1a10(Cpu *c) { ff_steal_item_hook(c, 0x7102ae1a10ull); }  // FF4

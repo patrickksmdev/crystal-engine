@@ -1,6 +1,12 @@
-# Crystal Engine
+<p align="center">
+  <img src="tools/linux/crystal-engine.png" alt="Crystal Engine Logo" width="128" />
+</p>
 
-Unified static recompilation engine and toolchain (**AArch64 → C → x86-64 Linux**) for Nintendo Switch games built on **Unity 2020.3.37f1 IL2CPP + Nintendo SDK 14.3.0 + NVN 55.15**, currently targeting the **Final Fantasy I–VI Pixel Remaster** collection.
+<h1 align="center">Crystal Engine</h1>
+
+<p align="center">
+  Unified static recompilation engine and toolchain (<strong>AArch64 → C → x86-64 Linux</strong>) for Nintendo Switch games built on <strong>Unity 2020.3.37f1 IL2CPP + Nintendo SDK 14.3.0 + NVN 55.15</strong>, currently targeting the <strong>Final Fantasy I–VI Pixel Remaster</strong> collection.
+</p>
 
 > **Legal Notice:** This repository contains **no game code, keys, ROMs, or assets**. You must supply your own legally extracted `exefs/` and `romfs/` directories outside the repository.
 >
@@ -14,21 +20,24 @@ Unified static recompilation engine and toolchain (**AArch64 → C → x86-64 Li
 - **NVN-over-Vulkan renderer:** Powered by the Eden shader recompiler, dynamic `vkCmdSetDepthBias` (`nvnCommandBufferSetPolygonOffsetClamp`), FSR 1 RCAS sharpening, and native **60 FPS** presentation.
 - **Unity IL2CPP & C++ Exceptions:** Full Itanium C++ ABI exception unwinder based on `.eh_frame` + `.gcc_except_table` (LSDA) with trampoline landing-pad resolution, plus HLE implementations for `nn::pl` shared fonts, `nn::swkbd`, `nn::hid` controller events, `nn::os` threads/semaphores, and `nn::mem::StandardAllocator`.
 - **Per-game isolated saves:** Saves are stored in `$CRYSTAL_DATA/saves/<game_id>/` so games sharing identical hashed save filenames never overwrite each other.
-- **In-game settings overlay (`F1`):** Clean Dear ImGui sidebar with **Video**, **Audio**, and **Mods** tabs, saved to `$CRYSTAL_DATA/crystal_settings.ini`.
+- **In-game settings overlay (`F1`):** Clean Dear ImGui sidebar with **Video**, **Audio**, and **Mods** tabs. Video/Audio/global Turbo settings are saved to `$CRYSTAL_DATA/crystal_settings.ini`, while per-game mod settings are isolated in `$CRYSTAL_DATA/crystal_settings_<game_id>.ini`.
+- **Optional opt-in mods & battle QoL (`F1 → Mods`):** Turbo + Auto-Turbo in Battle, Skip Intro Logos, EXP/Gil/ABP multipliers (`0x`–`8x`), Always Drop (100%) / Always Steal (100%), Enemy HP/ATB bars, Weaknesses, localized Drop/Steal items with exact global drop %, Require Libra (Scan) + Bestiary reveal, Blue Magic (FF5) / Lore (FF6) learned/unlearned diamond indicator, and FF5 job/command mods.
 - **LayeredFS mods:** Place mods under `$CRYSTAL_DATA/mods/<mod_name>/romfs/`.
 
-## Game Compatibility
+## Game Compatibility & Required Updates
+
+> **Important:** Match the exact update version (`build_id`) below for each game so all runtime hooks and mod profiles activate properly.
 
 See [STATUS.md](STATUS.md) for detailed bring-up logs and milestones.
 
-| Game | Title ID | Build ID (`main`) | Status |
-| --- | --- | --- | --- |
-| Final Fantasy I | `01000EA014150000` | `6b0bd4f481c4114952b2702defc18bcd` | Running in-game |
-| Final Fantasy II | `01006B7014156000` | `c3e3f12d5c46367da151be3710fe2b84` | Running in-game |
-| Final Fantasy III | `01002E2014158000` | `a2fd98846a80b5918dab52822ad807ae` | Running in-game (`swkbd` OK) |
-| Final Fantasy IV | `01004B301415A000` | `820f132913929855e52b88c24d6aef22` | Running in-game (Baron Castle) |
-| Final Fantasy V | `0100AA201415C000` | `398e519cea82a9bd850888b1b04fccbc` | Running in-game |
-| Final Fantasy VI | `0100AA001415E000` | `e77331aa7883b5886f853491d38d61ef` | Playable through Narshe & naming screen |
+| Game | Title ID | Required Version / Update | Build ID (`main`) | Status |
+| --- | --- | --- | --- | --- |
+| Final Fantasy I | `01000EA014150000` | `v0` (base) | `6b0bd4f481c4114952b2702defc18bcd` | Running in-game |
+| Final Fantasy II | `01006B7014156000` | `v0` (base) | `c3e3f12d5c46367da151be3710fe2b84` | Running in-game |
+| Final Fantasy III | `01002E2014158000` | `v0` (base) | `a2fd98846a80b5918dab52822ad807ae` | Running in-game (`swkbd` OK) |
+| Final Fantasy IV | `01004B301415A000` | `v65536` (Update 1) | `820f132913929855e52b88c24d6aef22` | Playable (Baron Castle) |
+| Final Fantasy V | `0100AA201415C000` | `v65536` (Update 1) | `398e519cea82a9bd850888b1b04fccbc` | Playable (Wind Crystal / Jobs) |
+| Final Fantasy VI | `0100AA001415E000` | `v65536` (Update 1) | `e77331aa7883b5886f853491d38d61ef` | Playable (Narshe / World Map) |
 
 ## Requirements (Linux x86-64)
 

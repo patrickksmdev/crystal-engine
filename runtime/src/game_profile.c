@@ -59,6 +59,7 @@ static const GameProfile kProfiles[] = {
         .ff5_get_param_helper = 0x7102c94cc0ull,
         .ff5_get_result_abp = 0x7102bde750ull,
         .ff5_can_equipped = 0x7102b26950ull,
+        .ff5_free_cmd_enabled = 1ull,
     },
     {
         .id = "ff6",

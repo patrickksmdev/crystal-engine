@@ -60,6 +60,7 @@ std::atomic<bool> g_ff5_master_passives{false};  // FF5: keep mastered job passi
 std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat bonuses on all jobs
 std::atomic<bool> g_ff5_abp_100{false};          // FF5: award 100 ABP per battle (test helper)
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
+std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
 std::mutex g_vclock_mu;
 uint64_t g_vclock_last_real = 0;
 uint64_t g_vclock_virt = 0;
@@ -179,6 +180,8 @@ void load_settings_once() {
                 g_ff5_abp_100.store(atoi(val) != 0, std::memory_order_relaxed);
             } else if (key == "ff5_all_equip") {
                 g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
+            } else if (key == "ff5_free_commands") {
+                g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -205,6 +208,7 @@ void save_settings() {
     fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_abp_100=%d\n", g_ff5_abp_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
     fclose(f);
 }
 
@@ -805,8 +809,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     "##ff5_all_equip",
                     "Allow All Equipment on All Jobs",
                     "Allow every job to equip any weapon, shield, or armor.",
-                    &all_eq, false, g_fonts, scale, false)) {
+                    &all_eq, false, g_fonts, scale, true)) {
                 g_ff5_all_equip.store(all_eq, std::memory_order_release);
+                save_settings();
+            }
+            bool free_cmd = g_ff5_free_commands.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##ff5_free_commands",
+                    "Free Command Slots (Experimental)",
+                    "Unlock job command slots 2-4 and enable multi-ability slot mode. Switch job to refresh.",
+                    &free_cmd, false, g_fonts, scale, false)) {
+                g_ff5_free_commands.store(free_cmd, std::memory_order_release);
                 save_settings();
             }
             ImGui::EndChild();
@@ -943,6 +956,11 @@ bool crystal_menu_ff5_abp_100(void) {
 bool crystal_menu_ff5_all_equip(void) {
     load_settings_once();
     return g_ff5_all_equip.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_ff5_free_commands(void) {
+    load_settings_once();
+    return g_ff5_free_commands.load(std::memory_order_relaxed);
 }
 
 void crystal_menu_set_turbo_held(bool held) {

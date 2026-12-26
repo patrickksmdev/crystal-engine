@@ -157,6 +157,7 @@ extern bool crystal_menu_ff5_master_passives(void);
 extern bool crystal_menu_ff5_master_stats(void);
 extern bool crystal_menu_ff5_abp_100(void);
 extern bool crystal_menu_ff5_all_equip(void);
+extern bool crystal_menu_ff5_free_commands(void);
 
 static GuestFn ff5_resolve_orig(const char *sym_name) {
     void *h = gamelib_handle();
@@ -342,6 +343,214 @@ void f_7102b26950(Cpu *c) {  // JobInfomationData::CanEquipped
         return;
     }
     if (orig) orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_7102bfd130(Cpu *c) {  // CommandSortData::IsPossibleMultiAbilityJob
+    static GuestFn orig = NULL;
+    static int multi_log_count = 0;
+    if (!orig) orig = ff5_resolve_orig("f_7102bfd130");
+    // When called from SortBattleCommand (0x7102bfcea4), keep vanilla sorting to
+    // avoid comparator exceptions / HLE_HEAP exhaustion when loading saves with
+    // custom or duplicated command lists.
+    if (c->x[30] == 0x7102bfcea8ull) {
+        if (orig) orig(c);
+        return;
+    }
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        if (multi_log_count++ < 10) {
+            LOG("[ff5-mod] IsPossibleMultiAbilityJob(job=%u) -> 1\n", (uint32_t)c->x[1]);
+        }
+        c->x[0] = 1u;
+        return;
+    }
+    if (orig) orig(c);
+}
+
+static __thread int g_ff5_in_remove_job_cmd = 0;
+
+__attribute__((visibility("default")))
+void f_7102d25920(Cpu *c) {  // OwnedCharacterClient::RemoveJobCommand
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102d25920");
+    if (!orig) return;
+    g_ff5_in_remove_job_cmd++;
+    orig(c);
+    g_ff5_in_remove_job_cmd--;
+}
+
+static void ff5_list_add_unique_int(Cpu *c, uint64_t list_ptr, int32_t value, const char *label) {
+    static int add_log_count = 0;
+    if (!list_ptr) return;
+    uint64_t items = LD64(list_ptr + 0x10);
+    int32_t size = (int32_t)LD32(list_ptr + 0x18);
+    if (!items || size < 0 || size > 4096) return;
+    int32_t cap = (int32_t)LD32(items + 0x18);
+    for (int32_t i = 0; i < size; i++) {
+        if ((int32_t)LD32(items + 0x20 + (uint64_t)i * 4) == value) return;
+    }
+    if (size < cap) {
+        ST32(items + 0x20 + (uint64_t)size * 4, (uint32_t)value);
+        ST32(list_ptr + 0x18, (uint32_t)(size + 1));
+        if (add_log_count++ < 10) {
+            LOG("[ff5-mod] Injected %d into %s (size %d -> %d, cap %d)\n",
+                value, label, size, size + 1, cap);
+        }
+        return;
+    }
+    // Slow path: list is full, grow via List<int>.Add(value, MethodInfo*).
+    GuestFn list_add = ff5_resolve_orig("f_7103b28430");
+    uint64_t mi = LD64(0x7105394928ull);
+    if (list_add && mi) {
+        uint64_t orig_x0 = c->x[0];
+        uint64_t orig_x30 = c->x[30];
+        uint64_t orig_sp = c->sp;
+        c->x[0] = list_ptr;
+        c->x[1] = (uint32_t)value;
+        c->x[2] = mi;
+        c->x[30] = orig_x30;
+        c->sp = orig_sp;
+        c->pc = 0x7103b28430ull;
+        list_add(c);
+        c->x[0] = orig_x0;
+        c->x[30] = orig_x30;
+        c->sp = orig_sp;
+        if (add_log_count++ < 10) {
+            LOG("[ff5-mod] Grew & injected %d into %s (size %d -> %d)\n",
+                value, label, size, (int32_t)LD32(list_ptr + 0x18));
+        }
+    }
+}
+
+__attribute__((visibility("default")))
+void f_71029a3a30(Cpu *c) {  // JobInfomationProvider::GetLearnedAbilityAllIds
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_71029a3a30");
+    if (!orig) return;
+    orig(c);
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        // Mark Item (876) as learned so AbilityChangeController enables it.
+        ff5_list_add_unique_int(c, c->x[0], 876, "GetLearnedAbilityAllIds");
+    }
+}
+
+__attribute__((visibility("default")))
+void f_71029a3910(Cpu *c) {  // JobInfomationProvider::GetLearnedJobAbilitys
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_71029a3910");
+    if (!orig) return;
+    orig(c);
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        // Ensure Item (876, type=7, cmd=3) is in the selectable ability list.
+        ff5_list_add_unique_int(c, c->x[0], 876, "GetLearnedJobAbilitys");
+    }
+}
+
+__attribute__((visibility("default")))
+void f_7102d26dc0(Cpu *c) {  // OwnedCharacterClient::SetJobAbility(this, charId, slotIndex, contentId)
+    static GuestFn orig = NULL;
+    static GuestFn add_ability = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102d26dc0");
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        uint32_t char_id = (uint32_t)c->x[1];
+        uint32_t content_id = (uint32_t)c->x[3];
+        if (content_id == 876u && char_id > 0u && char_id < 64u) {
+            if (!add_ability) add_ability = ff5_resolve_orig("f_7102d11b70");
+            if (add_ability) {
+                uint64_t orig_x0 = c->x[0];
+                uint64_t orig_x1 = c->x[1];
+                uint64_t orig_x2 = c->x[2];
+                uint64_t orig_x3 = c->x[3];
+                uint64_t orig_x30 = c->x[30];
+                uint64_t orig_sp = c->sp;
+                c->x[0] = orig_x0;
+                c->x[1] = char_id;
+                c->x[2] = content_id;
+                c->x[3] = 0;
+                c->x[30] = orig_x30;
+                c->sp = orig_sp;
+                c->pc = 0x7102d11b70ull;
+                add_ability(c);
+                c->x[0] = orig_x0;
+                c->x[1] = orig_x1;
+                c->x[2] = orig_x2;
+                c->x[3] = orig_x3;
+                c->x[30] = orig_x30;
+                c->sp = orig_sp;
+                c->pc = 0x7102d26dc0ull;
+            }
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-button confirm)
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_710294f610");
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        uint64_t self = c->x[0];
+        uint64_t ctrl = self ? LD64(self + 0x10) : 0;
+        uint64_t ch = self ? LD64(self + 0x18) : 0;
+        uint64_t cursor = ctrl ? LD64(ctrl + 0x88) : 0;
+        uint64_t list = ctrl ? LD64(ctrl + 0x60) : 0;
+        if (ch && cursor && list) {
+            uint32_t idx = LD32(cursor + 0x18);
+            uint32_t len = LD32(list + 0x18);
+            if (idx < len) {
+                uint64_t item = LD64(list + 0x20 + (uint64_t)idx * 8);
+                int32_t content_id = item ? (int32_t)LD32(item + 0x14) : 0;
+                if (content_id == 876) {
+                    // Mimic-style check at 0x710294f6e0 only allows 876 (Item) for JobId 22
+                    // unless it is in character.OwnedAbilityIdList (ch + 0x68).
+                    uint64_t ab_list = LD64(ch + 0x68);
+                    ff5_list_add_unique_int(c, ab_list, 876, "char.abilityIds");
+                    c->x[0] = self;
+                }
+            }
+        }
+    }
+    orig(c);
+}
+
+static void ff5_change_cmd_hook(Cpu *c, const char *sym_name, int slot) {
+    static int cmd_log_count = 0;
+    GuestFn orig = ff5_resolve_orig(sym_name);
+    if (!orig) return;
+    orig(c);
+    if (g_ff5_in_remove_job_cmd) return;
+    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+        crystal_menu_ff5_free_commands()) {
+        uint32_t orig_cmd = (uint32_t)c->x[0];
+        if (orig_cmd != 0u) {
+            if (cmd_log_count++ < 20) {
+                LOG("[ff5-mod] Job.get_ChangeCommand%d: %u -> 0\n", slot, orig_cmd);
+            }
+            c->x[0] = 0u;
+        }
+    }
+}
+
+__attribute__((visibility("default")))
+void f_7102b0cdd0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand2
+    ff5_change_cmd_hook(c, "f_7102b0cdd0", 2);
+}
+
+__attribute__((visibility("default")))
+void f_7102b0ce50(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand3
+    ff5_change_cmd_hook(c, "f_7102b0ce50", 3);
+}
+
+__attribute__((visibility("default")))
+void f_7102b0ced0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand4
+    ff5_change_cmd_hook(c, "f_7102b0ced0", 4);
 }
 
 int rt_hook(Cpu *c, uint64_t site) {

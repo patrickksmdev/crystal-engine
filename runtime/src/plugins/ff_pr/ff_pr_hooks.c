@@ -1361,44 +1361,6 @@ __attribute__((visibility("default"))) void f_71030fd2f0(Cpu *c) { ff_atb_clear_
 __attribute__((visibility("default"))) void f_710332d410(Cpu *c) { ff_atb_update_gauge_hook(c, 0x710332d410ull); }
 __attribute__((visibility("default"))) void f_710332af30(Cpu *c) { ff_atb_clear_hook(c, 0x710332af30ull); }
 
-// ---------------------------------------------------------------------------
-// Global Reward Multiplier Hooks (FF1 - FF6; CheatSettingsClient)
-// ---------------------------------------------------------------------------
-static void ff_reward_mult_hook(Cpu *c, uint64_t addr, uint64_t expected, float mult) {
-    GuestFn orig = ff_resolve_addr(addr);
-    if (!orig) return;
-    orig(c);
-    if (!g_game_profile || expected != addr) return;
-    if (mult > 0.99f && mult < 1.01f) return;
-    int32_t base = (int32_t)c->x[0];
-    if (base <= 0) return;
-    if (mult <= 0.001f) {
-        c->x[0] = 0;
-        return;
-    }
-    double scaled = (double)base * (double)mult + 0.5;
-    if (scaled > 9999999.0) scaled = 9999999.0;
-    c->x[0] = (uint64_t)(int64_t)scaled;
-}
-
-#define DEFINE_REWARD_HOOKS(tag, exp_a, gil_a, abp_a) \
-    __attribute__((visibility("default"))) void f_##exp_a(Cpu *c) { \
-        ff_reward_mult_hook(c, 0x##exp_a##ull, g_game_profile ? g_game_profile->cheat_get_exp : 0, crystal_menu_exp_mult()); \
-    } \
-    __attribute__((visibility("default"))) void f_##gil_a(Cpu *c) { \
-        ff_reward_mult_hook(c, 0x##gil_a##ull, g_game_profile ? g_game_profile->cheat_get_gil : 0, crystal_menu_gil_mult()); \
-    } \
-    __attribute__((visibility("default"))) void f_##abp_a(Cpu *c) { \
-        ff_reward_mult_hook(c, 0x##abp_a##ull, g_game_profile ? g_game_profile->cheat_get_abp : 0, crystal_menu_abp_mult()); \
-    }
-
-DEFINE_REWARD_HOOKS(ff1, 7102ebf390, 7102ebf410, 7102ebf510)
-DEFINE_REWARD_HOOKS(ff2, 7102eec6e0, 7102eec760, 7102eec860)
-DEFINE_REWARD_HOOKS(ff3, 7102d6f980, 7102d6fa00, 7102d6fb00)
-DEFINE_REWARD_HOOKS(ff4, 7103193a90, 7103193b10, 7103193c10)
-DEFINE_REWARD_HOOKS(ff5, 7102bde5a0, 7102bde630, 7102bde750)
-DEFINE_REWARD_HOOKS(ff6, 7102f36020, 7102f360b0, 7102f361d0)
-
 // Turn-based battle state & Enemy HP hooks (FF1 - FF3; BattleProgressTurn + BattleStatusControlInfo)
 static uint64_t g_turn_status_info = 0;
 

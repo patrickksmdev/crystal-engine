@@ -38,9 +38,6 @@ std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<bool> g_rare_drop_only{false};       // FF1-FF6: always select rarest non-empty drop slot
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
-std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
-std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
-std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
 std::atomic<bool> g_bestiary_overlay{false};     // FF1-FF6: show area bestiary counter mini-overlay
@@ -260,12 +257,6 @@ void load_setting(const std::string& key, const char* val) {
         g_rare_drop_only.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "steal_100") {
         g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
-    } else if (key == "exp_mult") {
-        g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
-    } else if (key == "gil_mult") {
-        g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
-    } else if (key == "abp_mult") {
-        g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
     } else if (key == "enc_mult") {
         g_enc_mult.store(std::clamp((float)atof(val), 0.5f, 4.0f), std::memory_order_relaxed);
     }
@@ -293,9 +284,6 @@ void save_settings(FILE* f) {
     fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "rare_drop_only=%d\n", g_rare_drop_only.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
-    fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
-    fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
 }
 
@@ -1126,21 +1114,6 @@ bool crystal_menu_bestiary_overlay(void) {
 bool crystal_menu_debug_overlay(void) {
     crystal_menu_ensure_settings_loaded();
     return g_debug_overlay.load(std::memory_order_relaxed);
-}
-
-float crystal_menu_exp_mult(void) {
-    crystal_menu_ensure_settings_loaded();
-    return g_exp_mult.load(std::memory_order_relaxed);
-}
-
-float crystal_menu_gil_mult(void) {
-    crystal_menu_ensure_settings_loaded();
-    return g_gil_mult.load(std::memory_order_relaxed);
-}
-
-float crystal_menu_abp_mult(void) {
-    crystal_menu_ensure_settings_loaded();
-    return g_abp_mult.load(std::memory_order_relaxed);
 }
 
 bool crystal_menu_drop_100(void) {

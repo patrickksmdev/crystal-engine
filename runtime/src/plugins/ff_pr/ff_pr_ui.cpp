@@ -35,6 +35,7 @@ std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<bool> g_rare_drop_only{false};       // FF1-FF6: always select rarest non-empty drop slot
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
+std::atomic<bool> g_save_anywhere{false};        // FF1-FF6: allow saving outside save points
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
@@ -255,6 +256,8 @@ void load_setting(const std::string& key, const char* val) {
         g_rare_drop_only.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "steal_100") {
         g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "save_anywhere") {
+        g_save_anywhere.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "exp_mult") {
         g_exp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
     } else if (key == "gil_mult") {
@@ -287,6 +290,7 @@ void save_settings(FILE* f) {
     fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "rare_drop_only=%d\n", g_rare_drop_only.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "save_anywhere=%d\n", g_save_anywhere.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
     fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
     fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
@@ -689,8 +693,19 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
                 "##steal_100",
                 steal_label,
                 steal_desc,
-                &steal_100, false, fonts, scale, false)) {
+                &steal_100, false, fonts, scale, g_game_profile->map_can_save != 0)) {
             g_steal_100.store(steal_100, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+    }
+    if (g_game_profile->map_can_save != 0) {
+        bool save_any = g_save_anywhere.load(std::memory_order_relaxed);
+        if (crystal_ui::setting_toggle_row(
+                "##save_anywhere",
+                "Save Anywhere",
+                "Allow saving from the field menu outside save points (FF I - VI).",
+                &save_any, false, fonts, scale, false)) {
+            g_save_anywhere.store(save_any, std::memory_order_release);
             if (save_fn) save_fn();
         }
     }
@@ -1154,6 +1169,11 @@ bool crystal_menu_rare_drop_only(void) {
 bool crystal_menu_steal_100(void) {
     crystal_menu_ensure_settings_loaded();
     return g_steal_100.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_save_anywhere(void) {
+    crystal_menu_ensure_settings_loaded();
+    return g_save_anywhere.load(std::memory_order_relaxed);
 }
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {

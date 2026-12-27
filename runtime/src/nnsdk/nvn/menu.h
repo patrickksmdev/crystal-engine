@@ -51,6 +51,7 @@ float crystal_menu_enc_mult(void);
 bool crystal_menu_drop_100(void);
 bool crystal_menu_rare_drop_only(void);
 bool crystal_menu_steal_100(void);
+bool crystal_menu_save_anywhere(void);
 
 #define CRYSTAL_MAX_ENEMY_ATB 16
 #define CRYSTAL_MAX_ENEMY_STATUS 8

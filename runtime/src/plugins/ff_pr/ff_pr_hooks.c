@@ -1637,6 +1637,24 @@ __attribute__((visibility("default"))) void f_7102fef460(Cpu *c) { ff_drop_lot_h
 __attribute__((visibility("default"))) void f_71031a6f10(Cpu *c) { ff_drop_lot_hook(c, 0x71031a6f10ull); }  // FF5
 __attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_hook(c, 0x7103277170ull); }  // FF6
 
+// Global Save Anywhere hooks (FF1 - FF6; Last.Map.FieldMapProvisionInformation::CanSave)
+static void ff_can_save_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->map_can_save == addr && crystal_menu_save_anywhere()) {
+        c->x[0] = 1u;
+        return;
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102f07c20(Cpu *c) { ff_can_save_hook(c, 0x7102f07c20ull); }  // FF1
+__attribute__((visibility("default"))) void f_7102ed4cb0(Cpu *c) { ff_can_save_hook(c, 0x7102ed4cb0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102ed6410(Cpu *c) { ff_can_save_hook(c, 0x7102ed6410ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102fa6390(Cpu *c) { ff_can_save_hook(c, 0x7102fa6390ull); }  // FF4
+__attribute__((visibility("default"))) void f_71030e6d70(Cpu *c) { ff_can_save_hook(c, 0x71030e6d70ull); }  // FF5
+__attribute__((visibility("default"))) void f_71031000c0(Cpu *c) { ff_can_save_hook(c, 0x71031000c0ull); }  // FF6
+
 // Global Always Steal (100%) hooks (FF3 - FF6)
 static __thread int g_in_steal = 0;
 

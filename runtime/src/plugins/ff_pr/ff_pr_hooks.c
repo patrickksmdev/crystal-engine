@@ -48,6 +48,9 @@ void prism_ff5_request_live_refresh(void) {
 }
 
 static void ff5_capture_types(uint64_t job_info, uint64_t owner_ref) {
+    int had_all = (g_ff5_job_info >= 0x10000ull &&
+                   g_ff5_job_info_klass >= 0x10000ull &&
+                   g_ff5_owner_klass >= 0x10000ull);
     if (job_info >= 0x10000ull) {
         uint64_t k = LD64(job_info);
         if (k >= 0x10000ull) {
@@ -62,17 +65,24 @@ static void ff5_capture_types(uint64_t job_info, uint64_t owner_ref) {
             if (ok >= 0x10000ull) g_ff5_owner_klass = ok;
         }
     }
+    if (!had_all &&
+        g_ff5_job_info >= 0x10000ull &&
+        g_ff5_job_info_klass >= 0x10000ull &&
+        g_ff5_owner_klass >= 0x10000ull &&
+        (prism_menu_ff5_any_job_blue() || prism_menu_ff5_master_passives())) {
+        prism_ff5_request_live_refresh();
+    }
 }
 
 static void ff5_run_live_refresh(Cpu *c) {
     if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
-    if (!__atomic_exchange_n(&g_ff5_live_refresh_pending, 0, __ATOMIC_ACQ_REL)) return;
+    if (!__atomic_load_n(&g_ff5_live_refresh_pending, __ATOMIC_ACQUIRE)) return;
     if (g_user_data_mgr < 0x10000ull || g_ff5_job_info < 0x10000ull ||
         g_ff5_job_info_klass < 0x10000ull || g_ff5_owner_klass < 0x10000ull) {
-        LOG("[ff5-mod] live refresh skipped (udm=%p job_info=%p ok=%p)\n",
-            (void *)g_user_data_mgr, (void *)g_ff5_job_info, (void *)g_ff5_owner_klass);
+        // Keep pending so it applies automatically once save/job types are ready.
         return;
     }
+    if (!__atomic_exchange_n(&g_ff5_live_refresh_pending, 0, __ATOMIC_ACQ_REL)) return;
     if (LD64(g_ff5_job_info) != g_ff5_job_info_klass) {
         LOG("[ff5-mod] live refresh skipped: job_info class changed\n");
         return;
@@ -1392,6 +1402,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || ff_pr_active_profile()->atb_update_gauge != addr) return;
+    if (strcmp(g_game_profile->id, "ff5") == 0) {
+        ff5_run_live_refresh(c);
+    }
     prism_set_in_battle(true);
     if ((!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
          !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
@@ -2519,6 +2532,9 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     orig(c);
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
         g_user_data_mgr = udm;
+        if (strcmp(game_id, "ff5") == 0) {
+            ff5_run_live_refresh(c);
+        }
         ff_treasure_refresh(c, udm, 0);
         ff_bestiary_refresh(c, udm, 0);
     }

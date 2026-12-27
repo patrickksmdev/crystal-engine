@@ -90,6 +90,9 @@ std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
 std::atomic<int> g_post_shader{0};              // 0=Off, 1=Sharp Bilinear, 2=CRT Scanlines, 3=Warm LCD
 std::atomic<float> g_post_shader_intensity{0.65f};
+std::atomic<float> g_post_saturation{1.0f};
+std::atomic<float> g_post_contrast{1.0f};
+std::atomic<float> g_post_gamma{1.0f};
 std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_in_battle{false};            // set by game-thread BattleProgressATB hooks
 std::mutex g_vclock_mu;
@@ -215,6 +218,18 @@ void load_settings_once() {
                     float it = std::clamp((float)strtof(val, nullptr), 0.0f, 1.0f);
                     g_post_shader_intensity.store(it, std::memory_order_relaxed);
                     nvn::postprocess::set_intensity(it);
+                } else if (key == "post_saturation") {
+                    float v = std::clamp((float)strtof(val, nullptr), 0.0f, 2.0f);
+                    g_post_saturation.store(v, std::memory_order_relaxed);
+                    nvn::postprocess::set_saturation(v);
+                } else if (key == "post_contrast") {
+                    float v = std::clamp((float)strtof(val, nullptr), 0.5f, 1.5f);
+                    g_post_contrast.store(v, std::memory_order_relaxed);
+                    nvn::postprocess::set_contrast(v);
+                } else if (key == "post_gamma") {
+                    float v = std::clamp((float)strtof(val, nullptr), 0.5f, 2.0f);
+                    g_post_gamma.store(v, std::memory_order_relaxed);
+                    nvn::postprocess::set_gamma(v);
                 } else if (key == "turbo_speed") {
                     int ts = std::clamp(atoi(val), 2, 4);
                     g_turbo_speed.store(ts, std::memory_order_relaxed);
@@ -286,6 +301,9 @@ void save_settings() {
         fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
         fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
         fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
+        fprintf(f, "post_saturation=%.3f\n", g_post_saturation.load(std::memory_order_relaxed));
+        fprintf(f, "post_contrast=%.3f\n", g_post_contrast.load(std::memory_order_relaxed));
+        fprintf(f, "post_gamma=%.3f\n", g_post_gamma.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_battle_speed=%d\n", g_turbo_battle_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
@@ -877,6 +895,51 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 nvn::postprocess::set_intensity(it);
                 save_settings();
             }
+        }
+        {
+            float sat_pct = g_post_saturation.load(std::memory_order_relaxed) * 100.0f;
+            bool sat_changed = false;
+            draw_slider_float_row("##m_postsat", "Saturation",
+                                  "Adjust color vibrance (100% = original).",
+                                  &sat_pct, 0.0f, 200.0f, "%.0f%%", false, scale, &sat_changed);
+            if (sat_changed) {
+                float v = std::clamp(sat_pct / 100.0f, 0.0f, 2.0f);
+                g_post_saturation.store(v, std::memory_order_release);
+                nvn::postprocess::set_saturation(v);
+                save_settings();
+            }
+            float con_pct = g_post_contrast.load(std::memory_order_relaxed) * 100.0f;
+            bool con_changed = false;
+            draw_slider_float_row("##m_postcon", "Contrast",
+                                  "Adjust image contrast (100% = original).",
+                                  &con_pct, 50.0f, 150.0f, "%.0f%%", false, scale, &con_changed);
+            if (con_changed) {
+                float v = std::clamp(con_pct / 100.0f, 0.5f, 1.5f);
+                g_post_contrast.store(v, std::memory_order_release);
+                nvn::postprocess::set_contrast(v);
+                save_settings();
+            }
+            float gam_val = g_post_gamma.load(std::memory_order_relaxed);
+            bool gam_changed = false;
+            draw_slider_float_row("##m_postgam", "Gamma",
+                                  "Adjust brightness curve (1.00 = original).",
+                                  &gam_val, 0.5f, 2.0f, "%.2f", false, scale, &gam_changed);
+            if (gam_changed) {
+                float v = std::clamp(gam_val, 0.5f, 2.0f);
+                g_post_gamma.store(v, std::memory_order_release);
+                nvn::postprocess::set_gamma(v);
+                save_settings();
+            }
+            if (crystal_ui::secondary_button("Reset Color##post", ImVec2(120.0f * scale, 26.0f * scale))) {
+                g_post_saturation.store(1.0f, std::memory_order_release);
+                g_post_contrast.store(1.0f, std::memory_order_release);
+                g_post_gamma.store(1.0f, std::memory_order_release);
+                nvn::postprocess::set_saturation(1.0f);
+                nvn::postprocess::set_contrast(1.0f);
+                nvn::postprocess::set_gamma(1.0f);
+                save_settings();
+            }
+            ImGui::Spacing();
         }
 
         int op_mode = g_op_mode.load(std::memory_order_relaxed);

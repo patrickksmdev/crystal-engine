@@ -7,11 +7,30 @@ layout(push_constant) uniform Push {
     vec2 inv_dst;
     float intensity;
     int mode;
-    vec2 pad;
+    float saturation;
+    float contrast;
+    float gamma;
+    float pad;
 } pc;
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 out_col;
+
+vec3 apply_color_adjust(vec3 col) {
+    if (abs(pc.contrast - 1.0) > 0.001) {
+        col = (col - 0.5) * pc.contrast + 0.5;
+    }
+    if (abs(pc.saturation - 1.0) > 0.001) {
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(luma), col, pc.saturation);
+    }
+    col = max(col, vec3(0.0));
+    if (abs(pc.gamma - 1.0) > 0.001) {
+        float inv_g = 1.0 / max(pc.gamma, 0.1);
+        col = pow(col, vec3(inv_g));
+    }
+    return clamp(col, 0.0, 1.0);
+}
 
 vec3 sample_sharp_bilinear(vec2 uv, vec2 virtual_res, float sharpness) {
     vec2 texel = uv * virtual_res;
@@ -25,18 +44,15 @@ vec3 sample_sharp_bilinear(vec2 uv, vec2 virtual_res, float sharpness) {
 void main() {
     vec3 orig = texture(u_tex, v_uv).rgb;
     float k = clamp(pc.intensity, 0.0, 1.0);
+    vec3 col = orig;
 
     if (pc.mode == 1) {
         // Sharp Bilinear (pixel-art grid ~480x270 scaled cleanly to output)
         float scale = max(1.0, pc.dst_size.y / 270.0);
         vec2 virt = pc.dst_size / max(1.0, floor(scale + 0.25));
         float sharp = mix(1.0, max(2.0, scale * 1.15), k);
-        vec3 col = sample_sharp_bilinear(v_uv, virt, sharp);
-        out_col = vec4(mix(orig, col, k), 1.0);
-        return;
-    }
-
-    if (pc.mode == 2) {
+        col = mix(orig, sample_sharp_bilinear(v_uv, virt, sharp), k);
+    } else if (pc.mode == 2) {
         // CRT Scanlines + subtle aperture grille + mild vignette
         vec2 px = v_uv * pc.dst_size;
         float scan_period = max(2.0, round(pc.dst_size.y / 270.0));
@@ -53,12 +69,8 @@ void main() {
         vec2 c = v_uv * 2.0 - 1.0;
         float vig = 1.0 - (0.14 * k) * dot(c * vec2(0.85, 0.95), c * vec2(0.85, 0.95));
 
-        vec3 col = orig * scan * mask * vig * (1.0 + 0.14 * k);
-        out_col = vec4(clamp(col, 0.0, 1.0), 1.0);
-        return;
-    }
-
-    if (pc.mode == 3) {
+        col = clamp(orig * scan * mask * vig * (1.0 + 0.14 * k), 0.0, 1.0);
+    } else if (pc.mode == 3) {
         // Warm Handheld LCD grid + slight contrast warmth
         vec2 px = v_uv * pc.dst_size;
         float cell = max(2.0, round(pc.dst_size.y / 270.0));
@@ -67,10 +79,8 @@ void main() {
         float grid = mix(1.0, 0.78 + 0.22 * (gx * gy), k);
 
         vec3 warm = vec3(orig.r * 1.03, orig.g * 1.01, orig.b * 0.96);
-        vec3 col = mix(orig, warm, k * 0.6) * grid * (1.0 + 0.05 * k);
-        out_col = vec4(clamp(col, 0.0, 1.0), 1.0);
-        return;
+        col = clamp(mix(orig, warm, k * 0.6) * grid * (1.0 + 0.05 * k), 0.0, 1.0);
     }
 
-    out_col = vec4(orig, 1.0);
+    out_col = vec4(apply_color_adjust(col), 1.0);
 }

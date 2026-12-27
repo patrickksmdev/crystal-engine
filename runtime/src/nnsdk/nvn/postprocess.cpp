@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <vector>
 
@@ -15,6 +16,9 @@ namespace {
 
 std::atomic<int> g_mode{0};
 std::atomic<float> g_intensity{0.65f};
+std::atomic<float> g_saturation{1.0f};
+std::atomic<float> g_contrast{1.0f};
+std::atomic<float> g_gamma{1.0f};
 
 struct PushConstants {
     float dst_w;
@@ -23,8 +27,10 @@ struct PushConstants {
     float inv_h;
     float intensity;
     int32_t mode;
-    float pad0;
-    float pad1;
+    float saturation;
+    float contrast;
+    float gamma;
+    float pad;
 };
 
 struct TargetCache {
@@ -330,10 +336,22 @@ void set_mode(int mode) { g_mode.store(std::clamp(mode, 0, 3), std::memory_order
 int get_mode() { return g_mode.load(std::memory_order_relaxed); }
 void set_intensity(float intensity) { g_intensity.store(std::clamp(intensity, 0.0f, 1.0f), std::memory_order_release); }
 float get_intensity() { return g_intensity.load(std::memory_order_relaxed); }
+void set_saturation(float saturation) { g_saturation.store(std::clamp(saturation, 0.0f, 2.0f), std::memory_order_release); }
+float get_saturation() { return g_saturation.load(std::memory_order_relaxed); }
+void set_contrast(float contrast) { g_contrast.store(std::clamp(contrast, 0.5f, 1.5f), std::memory_order_release); }
+float get_contrast() { return g_contrast.load(std::memory_order_relaxed); }
+void set_gamma(float gamma) { g_gamma.store(std::clamp(gamma, 0.5f, 2.0f), std::memory_order_release); }
+float get_gamma() { return g_gamma.load(std::memory_order_relaxed); }
 
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     const int mode = g_mode.load(std::memory_order_relaxed);
-    if (mode == 0 || !image || extent.width == 0 || extent.height == 0) return;
+    const float sat = g_saturation.load(std::memory_order_relaxed);
+    const float con = g_contrast.load(std::memory_order_relaxed);
+    const float gam = g_gamma.load(std::memory_order_relaxed);
+    const bool has_color = (std::fabs(sat - 1.0f) > 0.001f) ||
+                           (std::fabs(con - 1.0f) > 0.001f) ||
+                           (std::fabs(gam - 1.0f) > 0.001f);
+    if ((mode == 0 && !has_color) || !image || extent.width == 0 || extent.height == 0) return;
 
     VkContext* c = vk();
     if (!c || !c->device) return;
@@ -390,6 +408,10 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     pc.inv_h = 1.0f / pc.dst_h;
     pc.intensity = g_intensity.load(std::memory_order_relaxed);
     pc.mode = mode;
+    pc.saturation = sat;
+    pc.contrast = con;
+    pc.gamma = gam;
+    pc.pad = 0.0f;
     vkCmdPushConstants(cmd, g_pipe_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRenderPass(cmd);

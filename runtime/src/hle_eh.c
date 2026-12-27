@@ -82,6 +82,10 @@ static void eh_raise(uint64_t exc, uint64_t tinfo, bool skip_top) {
             g_eh_sel = (uint64_t)(int64_t)s->sel;
             g_eh_lp = s->lp;
             g_eh_top = f;
+            /* Clear site upon entering the landing pad so an un-instrumented
+             * throw/rethrow inside catch/finally unwinds to the outer frame
+             * instead of infinitely re-catching itself and exhausting HLE_HEAP. */
+            f->site = 0;
             longjmp(f->jb, 1);
         }
         f = f->prev;

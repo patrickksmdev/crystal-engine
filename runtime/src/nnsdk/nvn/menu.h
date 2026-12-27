@@ -84,7 +84,8 @@ enum {
 typedef struct {
     float ratio;      // 0.0f .. 1.0f
     float screen_x;   // normalized 0.0f .. 1.0f (left to right)
-    float screen_y;   // normalized 0.0f .. 1.0f (top to bottom)
+    float screen_y;   // normalized 0.0f .. 1.0f (top to bottom, feet anchor)
+    float screen_top_y; // normalized 0.0f .. 1.0f (sprite top; 0 = unavailable/fallback)
     int32_t hp;       // current HP
     int32_t max_hp;   // max HP
     int32_t monster_id; // monster ID (0 if unavailable)

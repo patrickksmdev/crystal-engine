@@ -49,6 +49,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x7102c21140ull,
         .user_data_update_chest_cnt = 0x7102c28030ull,
         .area_get_data_mi_slot = 0x7105043700ull,
+        .il2cpp_resolve_icall = 0x710110ace0ull,
+        .renderer_bounds_icall_str = 0x7104184625ull,
     },
     {
         .id = "ff2",
@@ -97,6 +99,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x7102ae7fa0ull,
         .user_data_update_chest_cnt = 0x7102aeece0ull,
         .area_get_data_mi_slot = 0x71050745e8ull,
+        .il2cpp_resolve_icall = 0x710110ab80ull,
+        .renderer_bounds_icall_str = 0x71041abef1ull,
     },
     {
         .id = "ff3",
@@ -147,6 +151,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x71029c1c20ull,
         .user_data_update_chest_cnt = 0x71029c8960ull,
         .area_get_data_mi_slot = 0x710512afd0ull,
+        .il2cpp_resolve_icall = 0x710110ac70ull,
+        .renderer_bounds_icall_str = 0x710423a444ull,
     },
     {
         .id = "ff4",
@@ -200,6 +206,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x7102b46330ull,
         .user_data_update_chest_cnt = 0x7102b4d220ull,
         .area_get_data_mi_slot = 0x71050ae040ull,
+        .il2cpp_resolve_icall = 0x710110cf50ull,
+        .renderer_bounds_icall_str = 0x71041d7e4aull,
     },
     {
         .id = "ff5",
@@ -259,6 +267,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x7102bbd670ull,
         .user_data_update_chest_cnt = 0x7102bc51e0ull,
         .area_get_data_mi_slot = 0x71053a2608ull,
+        .il2cpp_resolve_icall = 0x710110c310ull,
+        .renderer_bounds_icall_str = 0x710443dc35ull,
     },
     {
         .id = "ff6",
@@ -312,6 +322,8 @@ static const GameProfile kProfiles[] = {
         .user_data_get_area_id = 0x7102d473f0ull,
         .user_data_update_chest_cnt = 0x7102d4f6e0ull,
         .area_get_data_mi_slot = 0x71056a1b18ull,
+        .il2cpp_resolve_icall = 0x7101114dd0ull,
+        .renderer_bounds_icall_str = 0x710468f685ull,
     },
 };
 

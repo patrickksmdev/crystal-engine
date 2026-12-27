@@ -82,6 +82,10 @@ typedef struct GameProfile {
     uint64_t user_data_get_area_id;        // Last.Management.UserDataManager::get_CurrentAreaId
     uint64_t user_data_update_chest_cnt;   // Last.Management.UserDataManager::UpdateOpenChestCount
     uint64_t area_get_data_mi_slot;        // GOT slot -> MethodInfo* for GetData<Area>
+
+    // Dynamic enemy sprite top-bound anchor (FF1-FF6)
+    uint64_t il2cpp_resolve_icall;         // il2cpp_resolve_icall(const char* name)
+    uint64_t renderer_bounds_icall_str;    // "UnityEngine.Renderer::get_bounds_Injected"
 } GameProfile;
 
 // Currently active profile (NULL if unknown build_id).

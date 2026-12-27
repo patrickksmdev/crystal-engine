@@ -872,55 +872,133 @@ void draw_enemy_overlays(VkExtent2D extent) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImFont* font = ImGui::GetFont();
     const float font_sz = 12.0f * scale;
+
+    struct Box { float x0, y0, x1, y1; };
+    Box placed_boxes[CRYSTAL_MAX_ENEMY_ATB * 8];
+    int placed_box_count = 0;
+    auto push_box = [&](float x0, float y0, float x1, float y1) {
+        if (y1 > y0 && x1 > x0 && placed_box_count < CRYSTAL_MAX_ENEMY_ATB * 8) {
+            placed_boxes[placed_box_count++] = Box{x0, y0, x1, y1};
+        }
+    };
+
+    // Pass 1: draw top groups (HP numbers + HP bar + ATB bar + Blue Magic diamond)
+    // and record their screen rects so bottom groups avoid overlapping them.
     for (int i = 0; i < count; i++) {
         const auto& e = local[i];
         float cx = e.screen_x * (float)extent.width;
-        float cy = e.screen_y * (float)extent.height + 10.0f * scale;
+        float foot_y = e.screen_y * (float)extent.height;
         if (cx < -bar_w || cx > (float)extent.width + bar_w ||
-            cy < -hp_h - 24.0f * scale || cy > (float)extent.height + hp_h + atb_h + 16.0f * scale) {
+            foot_y < -hp_h - 96.0f * scale || foot_y > (float)extent.height + hp_h + atb_h + 24.0f * scale) {
             continue;
         }
-        float cur_y = cy;
+        float top_h = 0.0f;
+        if (show_hp && e.max_hp > 0 && e.scanned) top_h += hp_h + pad + gap;
+        if (show_atb) top_h += atb_h + pad + gap;
+        float top_y = (e.screen_top_y > 0.0f)
+                          ? std::max((show_hp && show_hp_text) ? 16.0f * scale : 2.0f * scale,
+                                     e.screen_top_y * (float)extent.height - 2.0f * scale - top_h)
+                          : std::max((show_hp && show_hp_text) ? 16.0f * scale : 2.0f * scale,
+                                     foot_y - 145.0f * scale - top_h);
+        float blue_anchor_y = top_y;
+        float bx0 = cx - bar_w * 0.5f - pad;
+        float bx1 = cx + bar_w * 0.5f + pad;
+        float by0 = top_y - pad;
+        float by1 = top_y;
+
         if (show_hp && e.max_hp > 0 && e.scanned) {
             float hp_ratio = std::clamp((float)e.hp / (float)e.max_hp, 0.0f, 1.0f);
             if (show_hp_text) {
                 char buf[32];
                 snprintf(buf, sizeof(buf), "%d/%d", e.hp, e.max_hp);
                 ImVec2 ts = font ? font->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
-                ImVec2 tp(cx - ts.x * 0.5f, cur_y - ts.y - 2.0f * scale);
+                ImVec2 tp(cx - ts.x * 0.5f, top_y - ts.y - 1.0f * scale);
                 dl->AddText(font, font_sz, ImVec2(tp.x + 1.0f, tp.y + 1.0f), IM_COL32(0, 0, 0, 220), buf);
                 dl->AddText(font, font_sz, tp, IM_COL32(245, 248, 255, 240), buf);
+                bx0 = std::min(bx0, tp.x);
+                bx1 = std::max(bx1, tp.x + ts.x);
+                by0 = std::min(by0, tp.y);
             }
-            ImVec2 bg_min(cx - bar_w * 0.5f - pad, cur_y - pad);
-            ImVec2 bg_max(cx + bar_w * 0.5f + pad, cur_y + hp_h + pad);
+            ImVec2 bg_min(cx - bar_w * 0.5f - pad, top_y - pad);
+            ImVec2 bg_max(cx + bar_w * 0.5f + pad, top_y + hp_h + pad);
             dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 210), rounding);
             dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
             if (hp_ratio > 0.0f) {
                 ImU32 hp_col = hp_ratio > 0.5f  ? IM_COL32(65, 220, 115, 240)
                              : hp_ratio > 0.25f ? IM_COL32(245, 195, 65, 240)
                                                 : IM_COL32(235, 75, 75, 245);
-                ImVec2 f_min(cx - bar_w * 0.5f, cur_y);
-                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * hp_ratio, cur_y + hp_h);
+                ImVec2 f_min(cx - bar_w * 0.5f, top_y);
+                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * hp_ratio, top_y + hp_h);
                 dl->AddRectFilled(f_min, f_max, hp_col, rounding * 0.6f);
             }
-            cur_y += hp_h + pad + gap;
+            top_y += hp_h + pad + gap;
+            by1 = bg_max.y;
         }
         if (show_atb) {
             float ratio = std::clamp(e.ratio, 0.0f, 1.0f);
-            ImVec2 bg_min(cx - bar_w * 0.5f - pad, cur_y - pad);
-            ImVec2 bg_max(cx + bar_w * 0.5f + pad, cur_y + atb_h + pad);
+            ImVec2 bg_min(cx - bar_w * 0.5f - pad, top_y - pad);
+            ImVec2 bg_max(cx + bar_w * 0.5f + pad, top_y + atb_h + pad);
             dl->AddRectFilled(bg_min, bg_max, IM_COL32(8, 10, 18, 200), rounding);
             dl->AddRect(bg_min, bg_max, IM_COL32(210, 220, 240, 180), rounding, 0, 1.0f);
             if (ratio > 0.0f) {
                 ImU32 fill_col = e.chanting ? IM_COL32(225, 110, 255, 240)
                                  : e.ready  ? IM_COL32(250, 205, 80, 245)
                                             : IM_COL32(75, 195, 255, 235);
-                ImVec2 f_min(cx - bar_w * 0.5f, cur_y);
-                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, cur_y + atb_h);
+                ImVec2 f_min(cx - bar_w * 0.5f, top_y);
+                ImVec2 f_max(cx - bar_w * 0.5f + bar_w * ratio, top_y + atb_h);
                 dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
             }
-            cur_y += atb_h + pad + gap;
+            top_y += atb_h + pad + gap;
+            by1 = std::max(by1, bg_max.y);
         }
+        if (show_blue && e.has_blue_magic != 0) {
+            const bool unlearned = (e.has_blue_magic == 1);
+            const float r = 5.5f * scale;
+            const float ox = cx - bar_w * 0.5f - pad - r - 4.0f * scale;
+            const float oy = blue_anchor_y + (hp_h * 0.5f);
+            ImVec2 pts[4] = {
+                ImVec2(ox,     oy - r),
+                ImVec2(ox + r, oy),
+                ImVec2(ox,     oy + r),
+                ImVec2(ox - r, oy),
+            };
+            ImU32 fill = unlearned ? IM_COL32(45, 160, 255, 245) : IM_COL32(115, 120, 130, 210);
+            ImU32 edge = unlearned ? IM_COL32(215, 242, 255, 255) : IM_COL32(175, 180, 190, 200);
+            dl->AddConvexPolyFilled(pts, 4, fill);
+            dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
+        }
+        push_box(bx0, by0, bx1, by1);
+    }
+
+    auto resolve_overlap_up = [&](float x0, float y0, float x1, float h) -> float {
+        float y = y0;
+        for (int pass = 0; pass < 12; pass++) {
+            bool moved = false;
+            for (int bi = 0; bi < placed_box_count; bi++) {
+                const Box& b = placed_boxes[bi];
+                if (x1 > b.x0 && x0 < b.x1 && y + h > b.y0 && y < b.y1) {
+                    y = b.y0 - h - 2.0f * scale;
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+        return y;
+    };
+
+    // Pass 2: draw bottom groups (Status icons + Weaknesses + Steal/Drop),
+    // nudging upward only if a line actually overlaps another enemy's top group.
+    for (int i = 0; i < count; i++) {
+        const auto& e = local[i];
+        float cx = e.screen_x * (float)extent.width;
+        float foot_y = e.screen_y * (float)extent.height;
+        if (cx < -bar_w || cx > (float)extent.width + bar_w ||
+            foot_y < -hp_h - 96.0f * scale || foot_y > (float)extent.height + hp_h + atb_h + 24.0f * scale) {
+            continue;
+        }
+
+        // Bottom group (below monster): Status icons + Weaknesses + Steal/Drop
+        float cur_y = foot_y + 2.0f * scale;
         if (show_status && e.status_count > 0) {
             const float sr = 9.0f * scale;
             const float sgap = 3.5f * scale;
@@ -963,34 +1041,21 @@ void draw_enemy_overlays(VkExtent2D extent) {
             }
             if (wcnt > 0) {
                 float x = cx - total_w * 0.5f;
-                float y = cur_y + 1.0f * scale;
+                float y = resolve_overlap_up(x - 3.0f * scale, cur_y + 1.0f * scale,
+                                             x + total_w + 3.0f * scale, max_h + 2.0f * scale);
                 dl->AddRectFilled(ImVec2(x - 3.0f * scale, y - 1.0f * scale),
                                   ImVec2(x + total_w + 3.0f * scale, y + max_h + 1.0f * scale),
                                   IM_COL32(8, 10, 18, 215), rounding);
+                push_box(x - 3.0f * scale, y - 1.0f * scale,
+                         x + total_w + 3.0f * scale, y + max_h + 1.0f * scale);
                 for (int wi = 0; wi < wcnt; wi++) {
                     ImVec2 ts = font ? font->CalcTextSizeA(wfs, FLT_MAX, 0.0f, active[wi]->lbl)
                                      : ImGui::CalcTextSize(active[wi]->lbl);
                     dl->AddText(font, wfs, ImVec2(x, y), active[wi]->col, active[wi]->lbl);
                     x += ts.x + sep_w;
                 }
-                cur_y += max_h + 3.0f * scale;
+                cur_y = std::max(cur_y, y) + max_h + 3.0f * scale;
             }
-        }
-        if (show_blue && e.has_blue_magic != 0) {
-            const bool unlearned = (e.has_blue_magic == 1);
-            const float r = 5.5f * scale;
-            const float ox = cx - bar_w * 0.5f - pad - r - 4.0f * scale;
-            const float oy = cy + (hp_h * 0.5f);
-            ImVec2 pts[4] = {
-                ImVec2(ox,     oy - r),
-                ImVec2(ox + r, oy),
-                ImVec2(ox,     oy + r),
-                ImVec2(ox - r, oy),
-            };
-            ImU32 fill = unlearned ? IM_COL32(45, 160, 255, 245) : IM_COL32(115, 120, 130, 210);
-            ImU32 edge = unlearned ? IM_COL32(215, 242, 255, 255) : IM_COL32(175, 180, 190, 200);
-            dl->AddConvexPolyFilled(pts, 4, fill);
-            dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
         }
         if (show_loot && e.scanned && (e.steal_text[0] || e.drop_count > 0)) {
             const float lfs = 10.0f * scale;
@@ -999,16 +1064,19 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 snprintf(buf, sizeof(buf), "%s %s", prefix, name);
                 ImVec2 ts = font ? font->CalcTextSizeA(lfs, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
                 float lx = cx - ts.x * 0.5f;
-                float ly = cur_y + 1.0f * scale;
+                float ly = resolve_overlap_up(lx - 3.0f * scale, cur_y + 1.0f * scale,
+                                              lx + ts.x + 3.0f * scale, ts.y + 2.0f * scale);
                 dl->AddRectFilled(ImVec2(lx - 3.0f * scale, ly - 1.0f * scale),
                                   ImVec2(lx + ts.x + 3.0f * scale, ly + ts.y + 1.0f * scale),
                                   IM_COL32(8, 10, 18, 210), rounding);
+                push_box(lx - 3.0f * scale, ly - 1.0f * scale,
+                         lx + ts.x + 3.0f * scale, ly + ts.y + 1.0f * scale);
                 dl->AddText(font, lfs, ImVec2(lx, ly), col, buf);
                 if (strike) {
                     float sy = ly + ts.y * 0.52f;
                     dl->AddLine(ImVec2(lx, sy), ImVec2(lx + ts.x, sy), col, std::max(1.0f, scale));
                 }
-                cur_y += ts.y + 2.5f * scale;
+                cur_y = ly + ts.y + 2.5f * scale;
             };
             if (e.steal_text[0]) {
                 ImU32 steal_col = e.stolen ? IM_COL32(150, 155, 165, 200)

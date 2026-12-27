@@ -683,6 +683,174 @@ static int ff_is_enemy_unit(uint64_t unit_ptr) {
     return strcmp(name, "BattleEnemyData") == 0;
 }
 
+static const char *ff_obj_class_name(uint64_t obj) {
+    if (obj < 0x7100000000ull || obj >= 0x7400000000ull || (obj & 7ull) != 0) return NULL;
+    uint64_t klass = LD64(obj);
+    if (klass < 0x7100000000ull || klass >= 0x7400000000ull || (klass & 7ull) != 0) return NULL;
+    uint64_t name_ptr = LD64(klass + 0x10);
+    if (name_ptr < 0x7100000000ull || name_ptr >= 0x7400000000ull) return NULL;
+    return (const char *)(uintptr_t)name_ptr;
+}
+
+static int ff_is_unity_renderer(uint64_t obj) {
+    const char *name = ff_obj_class_name(obj);
+    if (!name) return 0;
+    return strcmp(name, "SpriteRenderer") == 0 || strcmp(name, "MeshRenderer") == 0 ||
+           strcmp(name, "SkinnedMeshRenderer") == 0;
+}
+
+static uint64_t ff_find_sprite_renderer(uint64_t entity) {
+    static uint32_t s_cached_off = 0;
+    static uint32_t s_cached_inner = 0;
+    static const char *s_cached_game = NULL;
+    static int s_dumped = 0;
+    const char *gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "";
+    if (s_cached_game != gid) {
+        s_cached_game = gid;
+        s_cached_off = 0;
+        s_cached_inner = 0;
+        s_dumped = 0;
+    }
+    if (s_cached_off >= 0x18) {
+        uint64_t p = LD64(entity + s_cached_off);
+        if (s_cached_inner) {
+            if (p >= 0x7100000000ull && p < 0x7400000000ull && (p & 7ull) == 0) {
+                uint64_t inner = LD64(p + s_cached_inner);
+                if (ff_is_unity_renderer(inner)) return inner;
+            }
+        } else if (ff_is_unity_renderer(p)) {
+            return p;
+        }
+    }
+    // 1) Direct Renderer field on BattleEnemyEntity / BattleSpriteEntity
+    for (uint32_t off = 0x18; off <= 0x120; off += 8) {
+        uint64_t cand = LD64(entity + off);
+        if (ff_is_unity_renderer(cand)) {
+            s_cached_off = off;
+            s_cached_inner = 0;
+            return cand;
+        }
+    }
+    // 2) Wrapped inside EntityMeshRenderer (Pixel Remaster enemies)
+    uint64_t first_emr = 0;
+    for (uint32_t off = 0x18; off <= 0x90; off += 8) {
+        uint64_t cand = LD64(entity + off);
+        const char *cn = ff_obj_class_name(cand);
+        if (!cn || strcmp(cn, "EntityMeshRenderer") != 0) continue;
+        if (!first_emr) first_emr = cand;
+        for (uint32_t ioff = 0x10; ioff <= 0x90; ioff += 8) {
+            uint64_t inner = LD64(cand + ioff);
+            if (ff_is_unity_renderer(inner)) {
+                s_cached_off = off;
+                s_cached_inner = ioff;
+                LOG("[overlay] Found %s at entity+0x%x -> +0x%x\n",
+                    ff_obj_class_name(inner), off, ioff);
+                return inner;
+            }
+        }
+    }
+    if (!s_dumped) {
+        s_dumped = 1;
+        LOG("[overlay] Renderer not found on entity=0x%llx (emr=0x%llx)\n",
+            (unsigned long long)entity, (unsigned long long)first_emr);
+        if (first_emr) {
+            for (uint32_t ioff = 0x10; ioff <= 0x90; ioff += 8) {
+                const char *in = ff_obj_class_name(LD64(first_emr + ioff));
+                if (in) LOG("[overlay]   emr+0x%x -> (%s)\n", ioff, in);
+            }
+        }
+    }
+    return 0;
+}
+
+static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_cam,
+                                       GuestFn cam_w2s, float cam_h, float fallback_foot_y) {
+    if (!entity || !g_game_profile || !g_game_profile->il2cpp_resolve_icall ||
+        !g_game_profile->renderer_bounds_icall_str || cam_h < 1.0f) {
+        return 0.0f;
+    }
+    static uint64_t s_bounds_icall = 0;
+    static const char *s_bounds_game = NULL;
+    static int s_logged_bounds = 0;
+    const char *gid = g_game_profile->id ? g_game_profile->id : "";
+    if (s_bounds_game != gid) {
+        s_bounds_game = gid;
+        s_bounds_icall = 0;
+        s_logged_bounds = 0;
+    }
+    if (!s_bounds_icall) {
+        GuestFn resolve = ff_resolve_addr(g_game_profile->il2cpp_resolve_icall);
+        if (!resolve) {
+            if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] resolve_icall fn missing\n"); }
+            return 0.0f;
+        }
+        Cpu sv = *c;
+        c->x[0] = g_game_profile->renderer_bounds_icall_str;
+        c->x[1] = 0;
+        c->pc = g_game_profile->il2cpp_resolve_icall;
+        resolve(c);
+        s_bounds_icall = c->x[0];
+        *c = sv;
+        if (!s_bounds_icall) {
+            if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] get_bounds_Injected resolved to 0\n"); }
+            return 0.0f;
+        }
+    }
+    uint64_t sr = ff_find_sprite_renderer(entity);
+    if (!sr) return 0.0f;
+    GuestFn get_bounds = ff_resolve_addr(s_bounds_icall);
+    if (!get_bounds) get_bounds = dispatch_lookup(s_bounds_icall);
+    if (!get_bounds) {
+        if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] get_bounds dispatch missing for 0x%llx\n", (unsigned long long)s_bounds_icall); }
+        return 0.0f;
+    }
+
+    Cpu sv = *c;
+    // UnityEngine.Bounds is 24 bytes: float center[3], float extents[3].
+    uint64_t bounds_addr = (c->sp - 32ull) & ~15ull;
+    c->sp = bounds_addr - 16ull;
+    memset((void *)(uintptr_t)bounds_addr, 0, 24);
+    c->x[0] = sr;
+    c->x[1] = bounds_addr;
+    c->pc = s_bounds_icall;
+    get_bounds(c);
+    float b[6] = {0};
+    memcpy(b, (const void *)(uintptr_t)bounds_addr, sizeof(b));
+    *c = sv;
+
+    float ext_y = b[4];
+    if (!(ext_y > 0.01f && ext_y < 50.0f)) {
+        if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] bad bounds ext_y=%.3f (center=%.2f,%.2f,%.2f ext=%.2f,%.2f,%.2f)\n", ext_y, b[0], b[1], b[2], b[3], b[4], b[5]); }
+        return 0.0f;
+    }
+    float tx = b[0];
+    float ty = b[1] + ext_y;
+    float tz = b[2];
+
+    sv = *c;
+    c->x[0] = battle_cam;
+    memset(&c->v[0], 0, 16); memcpy(&c->v[0], &tx, 4);
+    memset(&c->v[1], 0, 16); memcpy(&c->v[1], &ty, 4);
+    memset(&c->v[2], 0, 16); memcpy(&c->v[2], &tz, 4);
+    c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+    cam_w2s(c);
+    float top_sy = 0.0f;
+    memcpy(&top_sy, &c->v[1], 4);
+    *c = sv;
+
+    float top_norm = 1.0f - (top_sy / cam_h);
+    if (top_norm < 0.0f || top_norm >= fallback_foot_y) {
+        if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] bad top_norm=%.3f (foot=%.3f top_sy=%.2f cam_h=%.1f)\n", top_norm, fallback_foot_y, top_sy, cam_h); }
+        return 0.0f;
+    }
+    if (!s_logged_bounds) {
+        s_logged_bounds = 1;
+        LOG("[overlay] sprite bounds OK (sr=0x%llx, ext_y=%.2f, foot=%.3f, top=%.3f)\n",
+            (unsigned long long)sr, ext_y, fallback_foot_y, top_norm);
+    }
+    return top_norm;
+}
+
 static int32_t g_scanned_monster_ids[512];
 static int g_scanned_monster_count = 0;
 static int g_bestiary_synced = 0;
@@ -1341,6 +1509,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].ratio = ratio;
         out[out_n].screen_x = sx / cam_w;
         out[out_n].screen_y = 1.0f - (sy / cam_h);
+        out[out_n].screen_top_y = ff_get_enemy_screen_top_y(c, entity, battle_cam, cam_w2s, cam_h,
+                                                            out[out_n].screen_y);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
         out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);
@@ -1646,6 +1816,8 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].ratio = 0.0f;
         out[out_n].screen_x = sx / cam_w;
         out[out_n].screen_y = 1.0f - (sy / cam_h);
+        out[out_n].screen_top_y = ff_get_enemy_screen_top_y(c, entity, battle_cam, cam_w2s, cam_h,
+                                                            out[out_n].screen_y);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
         out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);

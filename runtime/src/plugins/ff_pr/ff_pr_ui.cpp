@@ -347,7 +347,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_libra_bestiary.store(false, std::memory_order_release);
             g_enemy_weak.store(has_weak, std::memory_order_release);
             g_enemy_status.store(has_status, std::memory_order_release);
-            g_enemy_loot.store(false, std::memory_order_release);
+            g_enemy_loot.store(has_loot, std::memory_order_release);
             g_enemy_blue.store(has_blue, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);

@@ -1778,16 +1778,20 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     if (pid > 0) kill(pid, SIGTERM);
                 }
             } else {
-                ImGui::SameLine();
-                if (ImGui::Button("Open Saves", ImVec2(115.0f, 44.0f))) {
+                ImGui::Dummy(ImVec2(0.0f, 6.0f));
+                const float sec_h = 32.0f;
+                const float gap = 8.0f;
+                const float avail_w = ImGui::GetContentRegionAvail().x;
+                const float sec_w = std::max(96.0f, std::min(132.0f, (avail_w - gap * 3.0f) * 0.25f));
+                if (crystal_ui::secondary_button("Open Saves", ImVec2(sec_w, sec_h))) {
                     std::string base = crystal_data_dir() + "/saves";
                     mkdir(base.c_str(), 0755);
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open save files folder for %s", g.profile->id);
-                ImGui::SameLine();
+                ImGui::SameLine(0.0f, gap);
                 ImGui::BeginDisabled(g.backup_count == 0 && !g.has_saves);
-                if (ImGui::Button("Backups", ImVec2(105.0f, 44.0f))) {
+                if (crystal_ui::secondary_button("Backups", ImVec2(sec_w, sec_h))) {
                     ImGui::OpenPopup("Restore Save Backup");
                 }
                 ImGui::EndDisabled();
@@ -1799,15 +1803,15 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                         ImGui::SetTooltip("No saves or backups yet for %s", g.profile->id);
                     }
                 }
-                ImGui::SameLine();
-                if (ImGui::Button("Open Mods", ImVec2(115.0f, 44.0f))) {
+                ImGui::SameLine(0.0f, gap);
+                if (crystal_ui::secondary_button("Open Mods", ImVec2(sec_w, sec_h))) {
                     std::string base = crystal_data_dir() + "/mods";
                     mkdir(base.c_str(), 0755);
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open LayeredFS mods folder for %s", g.profile->id);
-                ImGui::SameLine();
-                if (ImGui::Button("Diagnostics", ImVec2(115.0f, 44.0f))) {
+                ImGui::SameLine(0.0f, gap);
+                if (crystal_ui::secondary_button("Diagnostics", ImVec2(sec_w, sec_h))) {
                     std::string out_path;
                     if (export_diagnostics_report(g, out_path)) {
                         open_folder(crystal_data_dir() + "/exports");

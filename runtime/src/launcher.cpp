@@ -469,6 +469,93 @@ static std::string format_playtime(uint64_t sec) {
     return std::string(buf);
 }
 
+static std::string now_compact_stamp() {
+    time_t now = time(nullptr);
+    struct tm lt{};
+    localtime_r(&now, &lt);
+    char buf[32];
+    strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &lt);
+    return std::string(buf);
+}
+
+static bool export_saves_archive(const std::string& game_id, std::string& out_path) {
+    namespace fs = std::filesystem;
+    std::string data_dir = crystal_data_dir();
+    std::string saves_dir = data_dir + "/saves/" + game_id;
+    std::error_code ec;
+    if (!fs::is_directory(saves_dir, ec)) return false;
+    std::string exports_dir = data_dir + "/exports";
+    fs::create_directories(exports_dir, ec);
+    out_path = exports_dir + "/" + game_id + "_saves_" + now_compact_stamp() + ".tar.gz";
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        char* const argv[] = {
+            (char*)"tar", (char*)"-czf", (char*)out_path.c_str(),
+            (char*)"--exclude=backups",
+            (char*)"-C", (char*)saves_dir.c_str(),
+            (char*)".", nullptr
+        };
+        execvp("tar", argv);
+        _exit(127);
+    }
+    if (pid < 0) return false;
+    int status = 0;
+    waitpid(pid, &status, 0);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static bool export_diagnostics_report(const GameEntry& g, std::string& out_path) {
+    namespace fs = std::filesystem;
+    std::string data_dir = crystal_data_dir();
+    std::string exports_dir = data_dir + "/exports";
+    std::error_code ec;
+    fs::create_directories(exports_dir, ec);
+    out_path = exports_dir + "/" + g.profile->id + "_diagnostics_" + now_compact_stamp() + ".txt";
+    FILE* f = fopen(out_path.c_str(), "wb");
+    if (!f) return false;
+
+    fprintf(f, "=== crystal-engine diagnostics ===\n");
+    fprintf(f, "game_id=%s\n", g.profile->id);
+    fprintf(f, "game_name=%s\n", g.profile->name);
+    fprintf(f, "expected_build_id=%s\n", g.profile->build_id ? g.profile->build_id : "");
+    fprintf(f, "found_build_id=%s\n", g.found_build_id.c_str());
+    fprintf(f, "build_id_match=%d\n", g.build_id_match ? 1 : 0);
+    fprintf(f, "dumped=%d\ncompiled=%d\nhas_saves=%d\nbackups=%d\nmod_files=%d\n",
+            g.dumped ? 1 : 0, g.compiled ? 1 : 0, g.has_saves ? 1 : 0, g.backup_count, g.mod_files);
+    fprintf(f, "playtime_sec=%llu\n", (unsigned long long)g.playtime_sec);
+
+    auto append_file = [&](const std::string& title, const std::string& path) {
+        fprintf(f, "\n--- %s (%s) ---\n", title.c_str(), path.c_str());
+        FILE* sf = fopen(path.c_str(), "rb");
+        if (!sf) {
+            fprintf(f, "(not found)\n");
+            return;
+        }
+        char buf[1024];
+        size_t n = 0;
+        while ((n = fread(buf, 1, sizeof buf, sf)) > 0) fwrite(buf, 1, n, f);
+        fclose(sf);
+        fprintf(f, "\n");
+    };
+    append_file("global settings", data_dir + "/crystal_settings.ini");
+    append_file("game settings", data_dir + "/crystal_settings_" + g.profile->id + ".ini");
+    append_file("disabled_mods.txt", data_dir + "/mods/" + g.profile->id + "/disabled_mods.txt");
+    append_file("mods_order.txt", data_dir + "/mods/" + g.profile->id + "/mods_order.txt");
+
+    fprintf(f, "\n--- installed mod folders ---\n");
+    std::string mdir = data_dir + "/mods/" + g.profile->id;
+    if (fs::is_directory(mdir, ec)) {
+        for (const auto& entry : fs::directory_iterator(mdir, ec)) {
+            if (entry.is_directory(ec)) {
+                fprintf(f, "- %s\n", entry.path().filename().string().c_str());
+            }
+        }
+    }
+    fclose(f);
+    return true;
+}
+
 static std::string format_epoch(time_t t) {
     if (t <= 0) return "";
     struct tm lt{};
@@ -1699,16 +1786,17 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open save files folder for %s", g.profile->id);
                 ImGui::SameLine();
-                ImGui::BeginDisabled(g.backup_count == 0);
+                ImGui::BeginDisabled(g.backup_count == 0 && !g.has_saves);
                 if (ImGui::Button("Backups", ImVec2(105.0f, 44.0f))) {
                     ImGui::OpenPopup("Restore Save Backup");
                 }
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    if (g.backup_count > 0) {
-                        ImGui::SetTooltip("Restore a save backup for %s (%d available)", g.profile->id, g.backup_count);
+                    if (g.backup_count > 0 || g.has_saves) {
+                        ImGui::SetTooltip("Restore or export saves for %s (%d backup%s available)",
+                                          g.profile->id, g.backup_count, g.backup_count == 1 ? "" : "s");
                     } else {
-                        ImGui::SetTooltip("No automatic save backups yet for %s", g.profile->id);
+                        ImGui::SetTooltip("No saves or backups yet for %s", g.profile->id);
                     }
                 }
                 ImGui::SameLine();
@@ -1718,6 +1806,16 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open LayeredFS mods folder for %s", g.profile->id);
+                ImGui::SameLine();
+                if (ImGui::Button("Diagnostics", ImVec2(115.0f, 44.0f))) {
+                    std::string out_path;
+                    if (export_diagnostics_report(g, out_path)) {
+                        open_folder(crystal_data_dir() + "/exports");
+                    }
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Export settings, build_id, and mod list (no game files) to exports/");
+                }
 
                 static std::string s_restore_msg;
                 static bool s_restore_err = false;
@@ -1773,6 +1871,18 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     ImGui::Spacing();
                     if (crystal_ui::secondary_button("Open Folder", ImVec2(120.0f, 30.0f))) {
                         open_folder(crystal_data_dir() + "/saves/" + g.profile->id + "/backups");
+                    }
+                    ImGui::SameLine(0.0f, 8.0f);
+                    if (crystal_ui::secondary_button("Export Saves", ImVec2(124.0f, 30.0f))) {
+                        std::string out_path;
+                        if (export_saves_archive(g.profile->id, out_path)) {
+                            s_restore_msg = "Exported: " + out_path;
+                            s_restore_err = false;
+                            open_folder(crystal_data_dir() + "/exports");
+                        } else {
+                            s_restore_msg = "Failed to export saves archive.";
+                            s_restore_err = true;
+                        }
                     }
                     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
                     if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {

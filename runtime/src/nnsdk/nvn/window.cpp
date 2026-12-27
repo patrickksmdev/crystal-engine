@@ -28,6 +28,8 @@
 #include "nnsdk/nvn/touch.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/nvn/objects.h"
+
+extern "C" void hle_vi_signal_vsync_now(void);
 #include "nnsdk/runtime.h"
 
 namespace {
@@ -221,14 +223,18 @@ bool create_swapchain(nvn::Window& w) {
     info.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & info.compositeAlpha)) info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     VkPresentModeKHR chosen_mode = VK_PRESENT_MODE_FIFO_KHR;
-    uint32_t pm_count = 0;
-    if (vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, nullptr) == VK_SUCCESS && pm_count > 0) {
-        std::vector<VkPresentModeKHR> modes(pm_count);
-        vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, modes.data());
-        for (VkPresentModeKHR m : modes) {
-            if (m == VK_PRESENT_MODE_MAILBOX_KHR) {
-                chosen_mode = VK_PRESENT_MODE_MAILBOX_KHR;
-                break;
+    const char* pm_env = getenv("CRYSTAL_PRESENT_MODE");
+    const bool force_fifo = pm_env && strcmp(pm_env, "fifo") == 0;
+    if (!force_fifo) {
+        uint32_t pm_count = 0;
+        if (vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, nullptr) == VK_SUCCESS && pm_count > 0) {
+            std::vector<VkPresentModeKHR> modes(pm_count);
+            vkGetPhysicalDeviceSurfacePresentModesKHR(c->gpu, w.surface, &pm_count, modes.data());
+            for (VkPresentModeKHR m : modes) {
+                if (m == VK_PRESENT_MODE_MAILBOX_KHR) {
+                    chosen_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+                    break;
+                }
             }
         }
     }
@@ -835,13 +841,24 @@ void nvn::present(Window& w, int index) {
             logged_interval = interval;
         }
         const int turbo = std::clamp(crystal_menu_turbo_factor(), 1, 4);
-        const auto period = (std::chrono::microseconds(16667) * interval) / turbo;
+        // Match hle_nn_vi.c's exact 16,666,667 ns period to eliminate beat-frequency drift.
+        const auto period = (std::chrono::nanoseconds(16666667) * interval) / turbo;
         // A intervalo 2 se despierta 2 ms antes (FIFO pone el resto). A 1, en `next`: un frame de menos de 16,7 ms
         // le cuenta al juego como uno entero y lo aceleraría un poco.
         const auto early = std::chrono::milliseconds(interval == 1 ? 0 : 2);
+        const auto target = next - early;
         auto now = clock::now();
-        if (now < next - early) std::this_thread::sleep_until(next - early);
+        if (now < target) {
+            // Hybrid sleep + fine spin for ~5 us wake precision instead of OS timer slack.
+            const auto coarse = target - std::chrono::milliseconds(1);
+            if (now < coarse) std::this_thread::sleep_until(coarse);
+            while (clock::now() < target) {
+                std::this_thread::yield();
+            }
+        }
         next = std::max(next + period, clock::now() + period / 2);
+        // Drive Unity's vsync event in lockstep with presentation to eliminate dual-timer beat stutter.
+        hle_vi_signal_vsync_now();
     }
     diag_mark(0);
     if (!w.swapchain) {  // sin ventana (en segundo plano): el juego sigue a su ritmo, sin presentar

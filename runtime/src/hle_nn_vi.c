@@ -72,6 +72,29 @@ static pthread_mutex_t g_vsync_mtx = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_vsync_evs[16];
 static int g_nvsync_evs = 0;
 static int g_vsync_started = 0;
+static volatile uint64_t g_last_present_vsync_ns = 0;
+
+static uint64_t vi_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void vi_signal_all_vsync(void) {
+    pthread_mutex_lock(&g_vsync_mtx);
+    int n = g_nvsync_evs;
+    for (int i = 0; i < n; i++) {
+        hle_os_signal_event_ptr(g_vsync_evs[i]);
+    }
+    pthread_mutex_unlock(&g_vsync_mtx);
+}
+
+/* Called by NVN present loop so Unity's GetDisplayVsyncEvent stays phase-locked
+ * to actual frame presentation (eliminates dual-timer beat stutter). */
+void hle_vi_signal_vsync_now(void) {
+    g_last_present_vsync_ns = vi_now_ns();
+    vi_signal_all_vsync();
+}
 
 static void *vsync_thread_fn(void *arg) {
     (void)arg;
@@ -84,12 +107,11 @@ static void *vsync_thread_fn(void *arg) {
             next.tv_sec++;
         }
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-        pthread_mutex_lock(&g_vsync_mtx);
-        int n = g_nvsync_evs;
-        for (int i = 0; i < n; i++) {
-            hle_os_signal_event_ptr(g_vsync_evs[i]);
+        /* Fallback only when NVN isn't actively presenting (e.g. boot/loading). */
+        uint64_t last = g_last_present_vsync_ns;
+        if (last == 0 || (vi_now_ns() - last) > 40000000ull) {
+            vi_signal_all_vsync();
         }
-        pthread_mutex_unlock(&g_vsync_mtx);
     }
     return NULL;
 }

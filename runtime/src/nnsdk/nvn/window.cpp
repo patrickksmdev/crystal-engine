@@ -1101,15 +1101,46 @@ void nvn::present(Window& w, int index) {
                 mai.memoryTypeIndex = mt;
                 if (vkAllocateMemory(c->device, &mai, nullptr, &shot_mem) == VK_SUCCESS &&
                     vkBindBufferMemory(c->device, shot_buf, shot_mem, 0) == VK_SUCCESS) {
-                    barrier(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                    VkImageMemoryBarrier to_src{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+                    to_src.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                    to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                    to_src.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                    to_src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                    to_src.srcQueueFamilyIndex = to_src.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    to_src.image = w.images[image];
+                    to_src.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                    vkCmdPipelineBarrier(slot.cmd,
+                                         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                         0, 0, nullptr, 0, nullptr, 1, &to_src);
+
                     VkBufferImageCopy region{};
                     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
                     region.imageExtent = {shot_w, shot_h, 1};
                     vkCmdCopyImageToBuffer(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                            shot_buf, 1, &region);
-                    barrier(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+                    VkBufferMemoryBarrier buf_bar{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+                    buf_bar.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+                    buf_bar.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+                    buf_bar.srcQueueFamilyIndex = buf_bar.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    buf_bar.buffer = shot_buf;
+                    buf_bar.offset = 0;
+                    buf_bar.size = VK_WHOLE_SIZE;
+
+                    VkImageMemoryBarrier to_dst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+                    to_dst.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+                    to_dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+                    to_dst.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+                    to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+                    to_dst.srcQueueFamilyIndex = to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                    to_dst.image = w.images[image];
+                    to_dst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                    vkCmdPipelineBarrier(slot.cmd,
+                                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                         0, 0, nullptr, 1, &buf_bar, 1, &to_dst);
                 } else {
                     if (shot_mem) vkFreeMemory(c->device, shot_mem, nullptr);
                     vkDestroyBuffer(c->device, shot_buf, nullptr);

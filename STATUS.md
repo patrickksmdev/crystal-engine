@@ -151,11 +151,20 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **Shaders de pós-processamento Vulkan (`F1 → Video` → `Post-Process Shader` + `Shader Intensity`):**
   - Pass full-screen em `runtime/src/nnsdk/nvn/postprocess.{h,cpp}` com SPIR-V embutido (`postprocess_spv.h`, compilado de `postprocess.{vert,frag}`), aplicado logo após `blit_to_swapchain` e antes de `touch`/`hud`/`menu::record()` (overlays e menu `F1` permanecem 100% nítidos).
   - Presets: `Off`, `Sharp Bilinear`, `CRT Scanlines` e `Warm LCD`, persistidos em `crystal_settings.ini`. Validado in-game.
+- [x] **Modularização dos hooks/UI específicos de FF I–VI (`runtime/src/plugins/ff_pr/`, commit `bd1008f`):**
+  - Extraídos os 95 hooks PLT/GOT (`f_71...`) de `runtime/src/dispatch.c` (`2.225 → 170` linhas) para `runtime/src/plugins/ff_pr/ff_pr_hooks.c`.
+  - Extraídos o estado/INI por jogo, cards `CHEATS`/`UI OVERLAYS`/`FF V GAMEPLAY MODS` e overlays de batalha/área de `runtime/src/nnsdk/nvn/menu.cpp` (`2.363 → 1.428` linhas) para `runtime/src/plugins/ff_pr/ff_pr_ui.{h,cpp}`. Validado in-game nos 6 jogos.
+- [x] **Smoke test headless para FF I–VI (`tools/smoke_test.py`):**
+  - Booteia cada jogo com `CRYSTAL_DATA` temporário isolado e drivers SDL `dummy` (vídeo/áudio), verifica ausência de `FATAL:`/crashes, inicialização Vulkan/NVN, `AudioOut`, bundles carregados e NVN draws.
+  - Última execução (`10s`/jogo): **6/6 PASS** (FF1: `219`, FF2: `263`, FF3: `358`, FF4: `379`, FF5: `949`, FF6: `374` bundles; `12` draws logados em todos).
 
 ## Comandos úteis
 ```bash
 # Compilar host crystal_engine
 cmake --build /games/crystal-recomp/crystal-recomp/build --target crystal_engine -j$(nproc)
+
+# Smoke test headless nos 6 jogos
+python3 /games/crystal-recomp/crystal-recomp/tools/smoke_test.py --duration 10
 
 # Abrir launcher multi-jogo
 cd /games/crystal-recomp/crystal-recomp && ./build/crystal_engine --launcher

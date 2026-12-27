@@ -398,8 +398,95 @@ struct GameEntry {
     bool compiled = false;
     bool build_id_match = false;
     bool has_saves = false;
+    int backup_count = 0;
     int mod_files = 0;
 };
+
+struct SaveBackupInfo {
+    std::string name;
+    std::string display;
+    std::string path;
+    int file_count = 0;
+    uint64_t total_bytes = 0;
+};
+
+std::string format_backup_stamp(const std::string& name) {
+    if (name.size() >= 15 && name[8] == '_') {
+        std::string s = name.substr(0, 4) + "-" + name.substr(4, 2) + "-" + name.substr(6, 2) +
+                        " " + name.substr(9, 2) + ":" + name.substr(11, 2) + ":" + name.substr(13, 2);
+        if (name.size() > 15) s += " " + name.substr(15);
+        return s;
+    }
+    return name;
+}
+
+std::vector<SaveBackupInfo> list_save_backups(const std::string& game_id) {
+    namespace fs = std::filesystem;
+    std::vector<SaveBackupInfo> out;
+    std::error_code ec;
+    fs::path root = fs::path(crystal_data_dir()) / "saves" / game_id / "backups";
+    if (!fs::is_directory(root, ec)) return out;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+        if (!entry.is_directory(ec)) continue;
+        SaveBackupInfo info;
+        info.name = entry.path().filename().string();
+        info.display = format_backup_stamp(info.name);
+        info.path = entry.path().string();
+        for (const auto& f : fs::directory_iterator(entry.path(), ec)) {
+            if (!f.is_regular_file(ec)) continue;
+            info.file_count++;
+            info.total_bytes += f.file_size(ec);
+        }
+        if (info.file_count > 0) out.push_back(std::move(info));
+    }
+    std::sort(out.begin(), out.end(), [](const SaveBackupInfo& a, const SaveBackupInfo& b) {
+        return a.name > b.name;  // newest first
+    });
+    return out;
+}
+
+int restore_save_backup(const std::string& game_id, const std::string& backup_dir, std::string& err_out) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path saves_dir = fs::path(crystal_data_dir()) / "saves" / game_id;
+    fs::path src_dir = backup_dir;
+    if (!fs::is_directory(src_dir, ec)) {
+        err_out = "Backup folder not found.";
+        return -1;
+    }
+    fs::create_directories(saves_dir, ec);
+
+    // Safety snapshot of current saves before overwriting.
+    time_t now = time(nullptr);
+    struct tm tm_buf{};
+    localtime_r(&now, &tm_buf);
+    char stamp[32];
+    strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", &tm_buf);
+    fs::path safety_dir = saves_dir / "backups" / (std::string(stamp) + "_pre_restore");
+    bool made_safety = false;
+    for (const auto& f : fs::directory_iterator(saves_dir, ec)) {
+        if (!f.is_regular_file(ec)) continue;
+        if (!made_safety) {
+            fs::create_directories(safety_dir, ec);
+            made_safety = true;
+        }
+        fs::copy_file(f.path(), safety_dir / f.path().filename(),
+                      fs::copy_options::overwrite_existing, ec);
+    }
+
+    int restored = 0;
+    for (const auto& f : fs::directory_iterator(src_dir, ec)) {
+        if (!f.is_regular_file(ec)) continue;
+        fs::copy_file(f.path(), saves_dir / f.path().filename(),
+                      fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            err_out = ec.message();
+            return -1;
+        }
+        restored++;
+    }
+    return restored;
+}
 
 std::vector<GameEntry> scan_games(const RepoPaths& paths) {
     int count = 0;
@@ -425,6 +512,7 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         e.has_romfs = dir_ok(e.dump_dir + "/romfs");
         std::string data_dir = crystal_data_dir();
         e.has_saves = count_files_recursive(data_dir + "/saves/" + profs[i].id, 1) > 0;
+        e.backup_count = (int)list_save_backups(profs[i].id).size();
         e.mod_files = count_files_recursive(data_dir + "/mods/" + profs[i].id, 999);
 
         if (file_ok(e.gen_dir + "/main_eh.c") || file_ok(e.gen_dir + "/main_000.c") ||
@@ -1532,12 +1620,88 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open save files folder for %s", g.profile->id);
                 ImGui::SameLine();
+                ImGui::BeginDisabled(g.backup_count == 0);
+                if (ImGui::Button("Backups", ImVec2(105.0f, 44.0f))) {
+                    ImGui::OpenPopup("Restore Save Backup");
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                    if (g.backup_count > 0) {
+                        ImGui::SetTooltip("Restore a save backup for %s (%d available)", g.profile->id, g.backup_count);
+                    } else {
+                        ImGui::SetTooltip("No automatic save backups yet for %s", g.profile->id);
+                    }
+                }
+                ImGui::SameLine();
                 if (ImGui::Button("Open Mods", ImVec2(115.0f, 44.0f))) {
                     std::string base = crystal_data_dir() + "/mods";
                     mkdir(base.c_str(), 0755);
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open LayeredFS mods folder for %s", g.profile->id);
+
+                static std::string s_restore_msg;
+                static bool s_restore_err = false;
+                static std::string s_restore_game;
+                if (s_restore_game != g.profile->id) {
+                    s_restore_game = g.profile->id;
+                    s_restore_msg.clear();
+                    s_restore_err = false;
+                }
+                ImGui::SetNextWindowSize(ImVec2(540.0f, 360.0f), ImGuiCond_Appearing);
+                if (ImGui::BeginPopupModal("Restore Save Backup", nullptr, ImGuiWindowFlags_NoResize)) {
+                    auto backups = list_save_backups(g.profile->id);
+                    ImGui::TextColored(crystal_ui::kAccent, "%s — Save Backups", g.profile->name);
+                    ImGui::TextDisabled("Restoring creates a safety backup of your current save first.");
+                    ImGui::Separator();
+                    ImGui::Spacing();
+                    if (!s_restore_msg.empty()) {
+                        ImGui::TextColored(s_restore_err ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+                                                         : ImVec4(0.32f, 0.88f, 0.56f, 1.0f),
+                                           "%s", s_restore_msg.c_str());
+                        ImGui::Spacing();
+                    }
+                    ImGui::BeginChild("##backup_list", ImVec2(0, -48.0f), ImGuiChildFlags_Border);
+                    if (backups.empty()) {
+                        ImGui::TextDisabled("No backups found.");
+                    } else {
+                        for (size_t bi = 0; bi < backups.size(); ++bi) {
+                            const auto& b = backups[bi];
+                            ImGui::PushID((int)bi);
+                            ImGui::AlignTextToFramePadding();
+                            ImGui::Text("%s", b.display.c_str());
+                            ImGui::SameLine(250.0f);
+                            ImGui::TextDisabled("%d files  •  %.0f KB", b.file_count,
+                                                (double)b.total_bytes / 1024.0);
+                            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
+                            if (crystal_ui::primary_button("Restore", ImVec2(82.0f, 26.0f))) {
+                                std::string err;
+                                int n = restore_save_backup(g.profile->id, b.path, err);
+                                if (n >= 0) {
+                                    s_restore_err = false;
+                                    s_restore_msg = "Restored " + std::to_string(n) +
+                                                    " file(s) from " + b.display + " (current save backed up).";
+                                    games = scan_games(paths);
+                                } else {
+                                    s_restore_err = true;
+                                    s_restore_msg = "Restore failed: " + err;
+                                }
+                            }
+                            ImGui::PopID();
+                        }
+                    }
+                    ImGui::EndChild();
+                    ImGui::Spacing();
+                    if (crystal_ui::secondary_button("Open Folder", ImVec2(120.0f, 30.0f))) {
+                        open_folder(crystal_data_dir() + "/saves/" + g.profile->id + "/backups");
+                    }
+                    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
+                    if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
+                        s_restore_msg.clear();
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
+                }
             }
 
             // Progress bar (visible while building or after a build)

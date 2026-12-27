@@ -399,6 +399,9 @@ struct GameEntry {
     bool build_id_match = false;
     bool has_saves = false;
     int backup_count = 0;
+    std::string last_backup_label;
+    uint64_t playtime_sec = 0;
+    time_t last_played = 0;
     int mod_files = 0;
 };
 
@@ -418,6 +421,61 @@ std::string format_backup_stamp(const std::string& name) {
         return s;
     }
     return name;
+}
+
+static std::string game_meta_path(const std::string& game_id) {
+    return crystal_data_dir() + "/saves/" + game_id + "/meta.ini";
+}
+
+static void load_game_meta(const std::string& game_id, uint64_t& playtime_sec, time_t& last_played) {
+    playtime_sec = 0;
+    last_played = 0;
+    FILE* f = fopen(game_meta_path(game_id).c_str(), "rb");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        const char* val = eq + 1;
+        if (strcmp(line, "playtime_sec") == 0) {
+            playtime_sec = strtoull(val, nullptr, 10);
+        } else if (strcmp(line, "last_played") == 0) {
+            last_played = (time_t)strtoll(val, nullptr, 10);
+        }
+    }
+    fclose(f);
+}
+
+static void save_game_last_played(const std::string& game_id, uint64_t playtime_sec) {
+    std::string saves_root = crystal_data_dir() + "/saves";
+    mkdir(saves_root.c_str(), 0755);
+    std::string game_dir = saves_root + "/" + game_id;
+    mkdir(game_dir.c_str(), 0755);
+    FILE* f = fopen(game_meta_path(game_id).c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "playtime_sec=%llu\n", (unsigned long long)playtime_sec);
+    fprintf(f, "last_played=%lld\n", (long long)time(nullptr));
+    fclose(f);
+}
+
+static std::string format_playtime(uint64_t sec) {
+    uint64_t mins = sec / 60;
+    uint64_t hrs = mins / 60;
+    mins %= 60;
+    char buf[64];
+    if (hrs > 0) snprintf(buf, sizeof(buf), "%lluh %llum", (unsigned long long)hrs, (unsigned long long)mins);
+    else snprintf(buf, sizeof(buf), "%llum", (unsigned long long)std::max<uint64_t>(1, mins));
+    return std::string(buf);
+}
+
+static std::string format_epoch(time_t t) {
+    if (t <= 0) return "";
+    struct tm lt{};
+    localtime_r(&t, &lt);
+    char buf[64];
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &lt);
+    return std::string(buf);
 }
 
 std::vector<SaveBackupInfo> list_save_backups(const std::string& game_id) {
@@ -512,7 +570,12 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         e.has_romfs = dir_ok(e.dump_dir + "/romfs");
         std::string data_dir = crystal_data_dir();
         e.has_saves = count_files_recursive(data_dir + "/saves/" + profs[i].id, 1) > 0;
-        e.backup_count = (int)list_save_backups(profs[i].id).size();
+        {
+            auto bks = list_save_backups(profs[i].id);
+            e.backup_count = (int)bks.size();
+            if (!bks.empty()) e.last_backup_label = bks[0].display;
+        }
+        load_game_meta(profs[i].id, e.playtime_sec, e.last_played);
         e.mod_files = count_files_recursive(data_dir + "/mods/" + profs[i].id, 999);
 
         if (file_ok(e.gen_dir + "/main_eh.c") || file_ok(e.gen_dir + "/main_000.c") ||
@@ -1541,6 +1604,21 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 ImGui::SameLine(0.0f, 10.0f);
                 ImGui::TextColored(ImVec4(0.45f, 0.72f, 0.98f, 1.0f), "Mods: %d", g.mod_files);
             }
+            if (g.playtime_sec > 0 || g.last_played > 0 || !g.last_backup_label.empty()) {
+                std::string meta_line;
+                if (g.playtime_sec > 0) {
+                    meta_line += "Playtime: " + format_playtime(g.playtime_sec);
+                }
+                if (g.last_played > 0) {
+                    if (!meta_line.empty()) meta_line += "  |  ";
+                    meta_line += "Last played: " + format_epoch(g.last_played);
+                }
+                if (!g.last_backup_label.empty()) {
+                    if (!meta_line.empty()) meta_line += "  |  ";
+                    meta_line += "Last backup: " + g.last_backup_label;
+                }
+                ImGui::TextColored(ImVec4(0.62f, 0.66f, 0.74f, 1.0f), "%s", meta_line.c_str());
+            }
 
             ImGui::Spacing();
 
@@ -1551,6 +1629,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.26f, 0.78f, 0.50f, 1.0f));
                 ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.56f, 0.34f, 1.0f));
                 if (ImGui::Button("PLAY", ImVec2(170.0f, 44.0f))) {
+                    save_game_last_played(g.profile->id, g.playtime_sec);
                     snprintf(out_game_dir, out_size, "%s", g.dump_dir.c_str());
                     setenv("CRYSTAL_GAME_LIB", g.lib_path.c_str(), 1);
                     setenv("ECHO_GAME_LIB", g.lib_path.c_str(), 1);

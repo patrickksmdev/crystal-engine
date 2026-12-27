@@ -40,6 +40,8 @@ const char* crystal_fs_mod_name(int index);
 bool crystal_fs_mod_enabled(int index);
 void crystal_fs_mod_set_enabled(int index, bool enabled);
 uint64_t crystal_fs_mod_hit_count(int index);
+int crystal_fs_mod_conflicts(int index);
+bool crystal_fs_mod_move(int index, int delta);
 void crystal_fs_reload_mods(void);
 bool crystal_present_overlay_frame(void);
 const char* crystal_input_action_name(int idx);
@@ -1096,22 +1098,57 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             for (int i = 0; i < count; i++) {
                 bool en = crystal_fs_mod_enabled(i);
                 const uint64_t hits = crystal_fs_mod_hit_count(i);
+                const int conflicts = crystal_fs_mod_conflicts(i);
                 char id_buf[32];
-                char desc_buf[64];
+                char desc_buf[128];
                 snprintf(id_buf, sizeof id_buf, "##mod_%d", i);
                 const char* mod_desc = nullptr;
-                if (hits > 0) {
+                if (hits > 0 && conflicts > 0) {
+                    snprintf(desc_buf, sizeof desc_buf,
+                             "%llu file%s loaded  |  %d conflict%s with another active mod",
+                             (unsigned long long)hits, hits == 1 ? "" : "s",
+                             conflicts, conflicts == 1 ? "" : "s");
+                    mod_desc = desc_buf;
+                } else if (hits > 0) {
                     snprintf(desc_buf, sizeof desc_buf, "%llu file%s loaded this session",
                              (unsigned long long)hits, hits == 1 ? "" : "s");
                     mod_desc = desc_buf;
+                } else if (conflicts > 0) {
+                    snprintf(desc_buf, sizeof desc_buf, "%d file conflict%s with another active mod",
+                             conflicts, conflicts == 1 ? "" : "s");
+                    mod_desc = desc_buf;
                 }
                 if (crystal_ui::setting_toggle_row(id_buf, crystal_fs_mod_name(i), mod_desc,
-                                                   &en, false, g_fonts, scale, i + 1 < count)) {
+                                                   &en, false, g_fonts, scale, false)) {
                     crystal_fs_mod_set_enabled(i, en);
+                }
+                if (count > 1) {
+                    char up_id[32], dn_id[32];
+                    snprintf(up_id, sizeof up_id, "Up##mod_up_%d", i);
+                    snprintf(dn_id, sizeof dn_id, "Down##mod_dn_%d", i);
+                    ImGui::BeginDisabled(i == 0);
+                    if (crystal_ui::secondary_button(up_id, ImVec2(56.0f * scale, 22.0f * scale))) {
+                        crystal_fs_mod_move(i, -1);
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine(0.0f, 6.0f * scale);
+                    ImGui::BeginDisabled(i + 1 >= count);
+                    if (crystal_ui::secondary_button(dn_id, ImVec2(64.0f * scale, 22.0f * scale))) {
+                        crystal_fs_mod_move(i, +1);
+                    }
+                    ImGui::EndDisabled();
+                    if (conflicts > 0) {
+                        ImGui::SameLine(0.0f, 8.0f * scale);
+                        crystal_ui::draw_badge("CONFLICT", IM_COL32(255, 158, 42, 48),
+                                               IM_COL32(255, 198, 92, 255), scale, 0.74f);
+                    }
+                    if (i + 1 < count) ImGui::Separator();
+                } else if (i + 1 < count) {
+                    ImGui::Separator();
                 }
             }
             ImGui::Spacing();
-            draw_desc("Mods load in alphabetical order (later mods override earlier ones on file conflicts). Restart the game to apply changes.");
+            draw_desc("Later mods override earlier ones on file conflicts. Use Up / Down to change load order. Restart the game to apply changes.");
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();

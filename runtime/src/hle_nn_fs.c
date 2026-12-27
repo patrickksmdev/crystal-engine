@@ -17,6 +17,7 @@ typedef struct {
     char root[1024];
     bool enabled;
     uint64_t hit_count;
+    int conflict_count;
 } ModEntry;
 
 static pthread_mutex_t g_mods_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -49,6 +50,127 @@ static void mkdir_p(const char *path) {
 
 static void get_disabled_mods_path(char *out, size_t n) {
     snprintf(out, n, "%s/disabled_mods.txt", g_mods_dir);
+}
+
+static void get_mods_order_path(char *out, size_t n) {
+    snprintf(out, n, "%s/mods_order.txt", g_mods_dir);
+}
+
+static int find_order_rank(char order[][256], int order_n, const char *name) {
+    for (int i = 0; i < order_n; i++) {
+        if (strcmp(order[i], name) == 0) return i;
+    }
+    return order_n + 1;
+}
+
+static void save_mods_order_locked(void) {
+    mkdir_p(g_mods_dir);
+    char path[1088];
+    get_mods_order_path(path, sizeof path);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    for (int i = 0; i < g_mod_count; i++) {
+        fprintf(f, "%s\n", g_mods[i].name);
+    }
+    fclose(f);
+}
+
+static uint64_t fnv1a_path(const char *rel) {
+    uint64_t h = 14695981039346656037ull;
+    for (const unsigned char *p = (const unsigned char *)rel; *p; p++) {
+        h ^= (uint64_t)*p;
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+#define MAX_CONFLICT_FILES 8192
+typedef struct {
+    uint64_t hash;
+    int owner;
+    bool conflicted;
+} ConflictHashSlot;
+
+static void collect_mod_files(const char *base_dir, const char *rel_prefix, int mod_idx, int depth,
+                              ConflictHashSlot *table, int *used, uint64_t *owner_mask_bits) {
+    if (depth > 16 || *used >= MAX_CONFLICT_FILES) return;
+    char full_dir[1400];
+    if (rel_prefix[0]) {
+        snprintf(full_dir, sizeof full_dir, "%s/%s", base_dir, rel_prefix);
+    } else {
+        snprintf(full_dir, sizeof full_dir, "%s", base_dir);
+    }
+    DIR *d = opendir(full_dir);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL && *used < MAX_CONFLICT_FILES) {
+        if (de->d_name[0] == '.' &&
+            (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0'))) {
+            continue;
+        }
+        char rel[1024];
+        if (rel_prefix[0]) {
+            snprintf(rel, sizeof rel, "%s/%s", rel_prefix, de->d_name);
+        } else {
+            snprintf(rel, sizeof rel, "%s", de->d_name);
+        }
+        char full[1600];
+        snprintf(full, sizeof full, "%s/%s", base_dir, rel);
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            collect_mod_files(base_dir, rel, mod_idx, depth + 1, table, used, owner_mask_bits);
+        } else if (S_ISREG(st.st_mode)) {
+            uint64_t h = fnv1a_path(rel);
+            int slot = (int)(h & (MAX_CONFLICT_FILES * 2 - 1));
+            for (int probe = 0; probe < MAX_CONFLICT_FILES * 2; probe++) {
+                ConflictHashSlot *e = &table[slot];
+                if (e->owner < 0) {
+                    e->hash = h;
+                    e->owner = mod_idx;
+                    e->conflicted = false;
+                    (*used)++;
+                    break;
+                }
+                if (e->hash == h) {
+                    if (e->owner != mod_idx) {
+                        if (!e->conflicted) {
+                            e->conflicted = true;
+                            g_mods[e->owner].conflict_count++;
+                        }
+                        g_mods[mod_idx].conflict_count++;
+                        if (mod_idx < 64) owner_mask_bits[mod_idx] |= (1ull << (e->owner & 63));
+                    }
+                    break;
+                }
+                slot = (slot + 1) & (MAX_CONFLICT_FILES * 2 - 1);
+            }
+        }
+    }
+    closedir(d);
+}
+
+static void compute_mod_conflicts_locked(void) {
+    for (int i = 0; i < g_mod_count; i++) g_mods[i].conflict_count = 0;
+    int enabled_n = 0;
+    for (int i = 0; i < g_mod_count; i++) {
+        if (g_mods[i].enabled) enabled_n++;
+    }
+    if (enabled_n < 2) return;
+    ConflictHashSlot *table = (ConflictHashSlot *)malloc((size_t)(MAX_CONFLICT_FILES * 2) * sizeof(ConflictHashSlot));
+    if (!table) return;
+    for (int i = 0; i < MAX_CONFLICT_FILES * 2; i++) {
+        table[i].hash = 0;
+        table[i].owner = -1;
+        table[i].conflicted = false;
+    }
+    int used = 0;
+    uint64_t dummy_mask[MAX_MODS] = {0};
+    for (int i = 0; i < g_mod_count; i++) {
+        if (!g_mods[i].enabled) continue;
+        collect_mod_files(g_mods[i].root, "", i, 0, table, &used, dummy_mask);
+    }
+    free(table);
 }
 
 static bool name_in_file(const char *path, const char *name) {
@@ -188,15 +310,45 @@ static void scan_mods_locked(void) {
         }
         m->enabled = !is_name_in_disabled_file_locked(m->name);
         m->hit_count = 0;
+        m->conflict_count = 0;
     }
     closedir(d);
 
     if (g_mod_count > 1) {
         qsort(g_mods, (size_t)g_mod_count, sizeof(ModEntry), cmp_mod_entry);
+        char order_path[1088];
+        get_mods_order_path(order_path, sizeof order_path);
+        FILE *of = fopen(order_path, "rb");
+        if (of) {
+            char order[MAX_MODS][256];
+            int order_n = 0;
+            char line[512];
+            while (fgets(line, sizeof line, of) && order_n < MAX_MODS) {
+                size_t len = strlen(line);
+                while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = '\0';
+                if (len > 0) snprintf(order[order_n++], sizeof order[0], "%s", line);
+            }
+            fclose(of);
+            if (order_n > 0) {
+                // Stable insertion sort by rank in mods_order.txt (unlisted mods keep alpha order at end)
+                for (int i = 1; i < g_mod_count; i++) {
+                    ModEntry cur = g_mods[i];
+                    int cur_r = find_order_rank(order, order_n, cur.name);
+                    int j = i - 1;
+                    while (j >= 0 && find_order_rank(order, order_n, g_mods[j].name) > cur_r) {
+                        g_mods[j + 1] = g_mods[j];
+                        j--;
+                    }
+                    g_mods[j + 1] = cur;
+                }
+            }
+        }
     }
+    compute_mod_conflicts_locked();
     for (int i = 0; i < g_mod_count; i++) {
-        LOG("[fs] mod[%d] '%s' (%s) -> %s\n",
-            i, g_mods[i].name, g_mods[i].enabled ? "enabled" : "disabled", g_mods[i].root);
+        LOG("[fs] mod[%d] '%s' (%s, conflicts=%d) -> %s\n",
+            i, g_mods[i].name, g_mods[i].enabled ? "enabled" : "disabled",
+            g_mods[i].conflict_count, g_mods[i].root);
     }
     g_mods_loaded = true;
 }
@@ -242,6 +394,7 @@ void crystal_fs_mod_set_enabled(int index, bool enabled) {
     if (index >= 0 && index < g_mod_count) {
         g_mods[index].enabled = enabled;
         save_disabled_mods_locked();
+        compute_mod_conflicts_locked();
         LOG("[fs] mod '%s' %s\n", g_mods[index].name, enabled ? "enabled" : "disabled");
     }
     pthread_mutex_unlock(&g_mods_mu);
@@ -253,6 +406,32 @@ uint64_t crystal_fs_mod_hit_count(int index) {
     uint64_t hits = (index >= 0 && index < g_mod_count) ? g_mods[index].hit_count : 0;
     pthread_mutex_unlock(&g_mods_mu);
     return hits;
+}
+
+int crystal_fs_mod_conflicts(int index) {
+    ensure_mods_loaded();
+    pthread_mutex_lock(&g_mods_mu);
+    int c = (index >= 0 && index < g_mod_count) ? g_mods[index].conflict_count : 0;
+    pthread_mutex_unlock(&g_mods_mu);
+    return c;
+}
+
+bool crystal_fs_mod_move(int index, int delta) {
+    ensure_mods_loaded();
+    bool moved = false;
+    pthread_mutex_lock(&g_mods_mu);
+    int target = index + delta;
+    if (index >= 0 && index < g_mod_count && target >= 0 && target < g_mod_count && delta != 0) {
+        ModEntry tmp = g_mods[index];
+        g_mods[index] = g_mods[target];
+        g_mods[target] = tmp;
+        save_mods_order_locked();
+        compute_mod_conflicts_locked();
+        LOG("[fs] moved mod '%s' %d -> %d\n", tmp.name, index, target);
+        moved = true;
+    }
+    pthread_mutex_unlock(&g_mods_mu);
+    return moved;
 }
 
 void crystal_fs_reload_mods(void) {

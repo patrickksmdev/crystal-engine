@@ -75,7 +75,8 @@ std::atomic<int> g_win_width{1280};
 std::atomic<int> g_win_height{720};
 std::atomic<int> g_render_scale{0};  // reserved
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
-std::atomic<int> g_turbo_speed{2};          // configured turbo multiplier (2..4)
+std::atomic<int> g_turbo_speed{2};          // configured map/general turbo multiplier (2..4)
+std::atomic<int> g_turbo_battle_speed{2};   // configured battle turbo multiplier (2..4)
 std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
 std::atomic<int> g_menu_pad_bind{1};        // 0=Off, 1=Back+Start, 2=Guide, 3=L3+R3
 std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
@@ -171,6 +172,7 @@ void load_settings_once() {
         FILE* f = fopen(path.c_str(), "rb");
         if (!f) return false;
         char line[256];
+        bool saw_turbo_battle = false;
         while (fgets(line, sizeof(line), f)) {
             char* eq = strchr(line, '=');
             if (!eq) continue;
@@ -208,8 +210,15 @@ void load_settings_once() {
                     g_post_shader_intensity.store(it, std::memory_order_relaxed);
                     nvn::postprocess::set_intensity(it);
                 } else if (key == "turbo_speed") {
-                    int ts = atoi(val);
-                    g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
+                    int ts = std::clamp(atoi(val), 2, 4);
+                    g_turbo_speed.store(ts, std::memory_order_relaxed);
+                    if (!saw_turbo_battle) {
+                        g_turbo_battle_speed.store(ts, std::memory_order_relaxed);
+                    }
+                } else if (key == "turbo_battle_speed") {
+                    int tbs = std::clamp(atoi(val), 2, 4);
+                    g_turbo_battle_speed.store(tbs, std::memory_order_relaxed);
+                    saw_turbo_battle = true;
                 } else if (key == "turbo_pad_bind") {
                     int tb = atoi(val);
                     g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
@@ -266,6 +275,7 @@ void save_settings() {
         fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
         fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
+        fprintf(f, "turbo_battle_speed=%d\n", g_turbo_battle_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "menu_pad_bind=%d\n", g_menu_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1036,10 +1046,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
         int turbo_idx = std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4) - 2;
         const char* turbo_labels[] = {"2x", "3x", "4x"};
-        if (draw_combo_row("##m_turbo_spd", "Turbo Speed",
-                           "Target speed multiplier when Turbo is active.",
-                           &turbo_idx, turbo_labels, 3, false, scale, false)) {
+        if (draw_combo_row("##m_turbo_spd", "Turbo Speed (Map)",
+                           "Target speed multiplier outside battle when Turbo is active.",
+                           &turbo_idx, turbo_labels, 3, false, scale, true)) {
             g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
+            save_settings();
+        }
+        int turbo_battle_idx = std::clamp(g_turbo_battle_speed.load(std::memory_order_relaxed), 2, 4) - 2;
+        if (draw_combo_row("##m_turbo_battle_spd", "Turbo Speed (Battle)",
+                           "Target speed multiplier during battle (for Auto-Turbo or manual Turbo).",
+                           &turbo_battle_idx, turbo_labels, 3, false, scale, false)) {
+            g_turbo_battle_speed.store(turbo_battle_idx + 2, std::memory_order_release);
             save_settings();
         }
         ImGui::EndChild();
@@ -1224,11 +1241,13 @@ void crystal_menu_close(void) {
 
 int crystal_menu_turbo_factor(void) {
     if (g_open.load(std::memory_order_relaxed)) return 1;
+    const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     if (g_turbo_held.load(std::memory_order_relaxed) ||
         g_turbo_toggle.load(std::memory_order_relaxed) ||
-        (g_auto_turbo_battle.load(std::memory_order_relaxed) &&
-         g_in_battle.load(std::memory_order_relaxed))) {
-        return std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4);
+        (g_auto_turbo_battle.load(std::memory_order_relaxed) && in_battle)) {
+        int spd = in_battle ? g_turbo_battle_speed.load(std::memory_order_relaxed)
+                            : g_turbo_speed.load(std::memory_order_relaxed);
+        return std::clamp(spd, 2, 4);
     }
     return 1;
 }

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_MODS 64
@@ -327,7 +328,166 @@ HLE_FUNC("_ZN2nn2fs8MountRomEPKcPvm", hle_fs_mount_rom) {
 
 HLE_FUNC("_ZN2nn2fs13UnmountMountEPKc", hle_fs_unmount_mount) { (void)c; }
 HLE_FUNC("_ZN2nn2fs7UnmountEPKc", hle_fs_unmount) { (void)c; }
-HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) { c->x[0] = RES_OK; }
+#define MAX_SAVE_BACKUPS 5
+#define SAVE_BACKUP_MIN_INTERVAL_SEC 5
+
+static pthread_mutex_t g_backup_mu = PTHREAD_MUTEX_INITIALIZER;
+static time_t g_last_backup_sec = 0;
+
+static int cmp_str_asc(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static void remove_dir_recursive(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        char child[1400];
+        snprintf(child, sizeof child, "%s/%s", path, de->d_name);
+        struct stat st;
+        if (stat(child, &st) == 0 && S_ISDIR(st.st_mode)) {
+            remove_dir_recursive(child);
+        } else {
+            unlink(child);
+        }
+    }
+    closedir(d);
+    rmdir(path);
+}
+
+static bool copy_file_bytes(const char *src, const char *dst) {
+    FILE *in = fopen(src, "rb");
+    if (!in) return false;
+    FILE *out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    unsigned char buf[16384];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+    }
+    if (ferror(in)) ok = false;
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    return ok;
+}
+
+static void backup_saves_rotating(void) {
+    pthread_mutex_lock(&g_backup_mu);
+    time_t now = time(NULL);
+    if (g_last_backup_sec != 0 && (now - g_last_backup_sec) < SAVE_BACKUP_MIN_INTERVAL_SEC) {
+        pthread_mutex_unlock(&g_backup_mu);
+        return;
+    }
+
+    char saves_dir[1024];
+    get_saves_dir(saves_dir, sizeof saves_dir);
+    DIR *d = opendir(saves_dir);
+    if (!d) {
+        pthread_mutex_unlock(&g_backup_mu);
+        return;
+    }
+
+    bool has_files = false;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || !strcmp(de->d_name, "backups")) {
+            continue;
+        }
+        char sp[1400];
+        snprintf(sp, sizeof sp, "%s/%s", saves_dir, de->d_name);
+        struct stat st;
+        if (stat(sp, &st) == 0 && S_ISREG(st.st_mode)) {
+            has_files = true;
+            break;
+        }
+    }
+    closedir(d);
+    if (!has_files) {
+        pthread_mutex_unlock(&g_backup_mu);
+        return;
+    }
+
+    char backups_root[1152];
+    snprintf(backups_root, sizeof backups_root, "%s/backups", saves_dir);
+    mkdir_p(backups_root);
+
+    struct tm tm_buf;
+    localtime_r(&now, &tm_buf);
+    char stamp[32];
+    strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", &tm_buf);
+
+    char snap_dir[1280];
+    snprintf(snap_dir, sizeof snap_dir, "%s/%s", backups_root, stamp);
+    mkdir_p(snap_dir);
+
+    d = opendir(saves_dir);
+    if (!d) {
+        pthread_mutex_unlock(&g_backup_mu);
+        return;
+    }
+    int copied = 0;
+    while ((de = readdir(d)) != NULL) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || !strcmp(de->d_name, "backups")) {
+            continue;
+        }
+        char sp[1400];
+        char dp[1600];
+        snprintf(sp, sizeof sp, "%s/%s", saves_dir, de->d_name);
+        struct stat st;
+        if (stat(sp, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        snprintf(dp, sizeof dp, "%s/%s", snap_dir, de->d_name);
+        if (copy_file_bytes(sp, dp)) copied++;
+    }
+    closedir(d);
+
+    if (copied > 0) {
+        g_last_backup_sec = now;
+        LOG("[fs] save backup created: %s (%d file%s)\n", snap_dir, copied, copied == 1 ? "" : "s");
+    }
+
+    // Rotate: keep only the newest MAX_SAVE_BACKUPS directories.
+    DIR *bd = opendir(backups_root);
+    if (bd) {
+        char *names[128];
+        int count = 0;
+        while ((de = readdir(bd)) != NULL && count < 128) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            char bp[1400];
+            snprintf(bp, sizeof bp, "%s/%s", backups_root, de->d_name);
+            struct stat st;
+            if (stat(bp, &st) == 0 && S_ISDIR(st.st_mode)) {
+                names[count++] = strdup(de->d_name);
+            }
+        }
+        closedir(bd);
+        if (count > MAX_SAVE_BACKUPS) {
+            qsort(names, (size_t)count, sizeof(names[0]), cmp_str_asc);
+            int to_remove = count - MAX_SAVE_BACKUPS;
+            for (int i = 0; i < to_remove; i++) {
+                char old_dir[1400];
+                snprintf(old_dir, sizeof old_dir, "%s/%s", backups_root, names[i]);
+                remove_dir_recursive(old_dir);
+            }
+        }
+        for (int i = 0; i < count; i++) free(names[i]);
+    }
+
+    pthread_mutex_unlock(&g_backup_mu);
+}
+
+HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) {
+    backup_saves_rotating();
+    c->x[0] = RES_OK;
+}
 HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {
     char saves_dir[1024];
     get_saves_dir(saves_dir, sizeof saves_dir);

@@ -427,11 +427,34 @@ static int32_t g_bestiary_last_area = -1;
 static int32_t g_bestiary_last_map = -1;
 static uint64_t g_bestiary_last_ms = 0;
 
+static uint64_t g_stolen_units[CRYSTAL_MAX_ENEMY_ATB];
+static int g_stolen_count = 0;
+
+static void ff_stolen_clear(void) {
+    g_stolen_count = 0;
+}
+
+static int ff_stolen_contains(uint64_t unit) {
+    if (unit < 0x10000ull) return 0;
+    for (int i = 0; i < g_stolen_count; i++) {
+        if (g_stolen_units[i] == unit) return 1;
+    }
+    return 0;
+}
+
+static void ff_stolen_add(uint64_t unit) {
+    if (unit < 0x10000ull || ff_stolen_contains(unit)) return;
+    if (g_stolen_count < CRYSTAL_MAX_ENEMY_ATB) {
+        g_stolen_units[g_stolen_count++] = unit;
+    }
+}
+
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
     g_bestiary_synced = 0;
     g_bestiary_last_area = -1;
     g_bestiary_last_map = -1;
+    ff_stolen_clear();
 }
 
 static int ff_scanned_contains(int32_t monster_id) {
@@ -1069,6 +1092,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
+        out[out_n].stolen = (uint8_t)(ff_stolen_contains(unit) ? 1 : 0);
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
@@ -1410,6 +1434,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
+        out[out_n].stolen = (uint8_t)(ff_stolen_contains(unit) ? 1 : 0);
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
@@ -1610,9 +1635,21 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
                 c->x[1] = 1u;
             }
         }
+        uint64_t steal_ok = 0;
+        uint64_t steal_target = 0;
+        if (c->x[0] <= 1u) {
+            steal_ok = c->x[0];
+            steal_target = c->x[2];
+        } else if (c->x[1] <= 1u) {
+            steal_ok = c->x[1];
+            steal_target = c->x[3];
+        }
         g_in_steal++;
         orig(c);
         g_in_steal--;
+        if (steal_ok && steal_target >= 0x10000ull) {
+            ff_stolen_add(steal_target);
+        }
         return;
     }
     orig(c);

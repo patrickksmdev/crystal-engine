@@ -932,7 +932,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
         }
         if (show_loot && e.scanned && (e.steal_text[0] || e.drop_count > 0)) {
             const float lfs = 10.0f * scale;
-            auto draw_loot_line = [&](const char* prefix, const char* name, ImU32 col) {
+            auto draw_loot_line = [&](const char* prefix, const char* name, ImU32 col, bool strike) {
                 char buf[80];
                 snprintf(buf, sizeof(buf), "%s %s", prefix, name);
                 ImVec2 ts = font ? font->CalcTextSizeA(lfs, FLT_MAX, 0.0f, buf) : ImGui::CalcTextSize(buf);
@@ -942,11 +942,19 @@ void draw_enemy_overlays(VkExtent2D extent) {
                                   ImVec2(lx + ts.x + 3.0f * scale, ly + ts.y + 1.0f * scale),
                                   IM_COL32(8, 10, 18, 210), rounding);
                 dl->AddText(font, lfs, ImVec2(lx, ly), col, buf);
+                if (strike) {
+                    float sy = ly + ts.y * 0.52f;
+                    dl->AddLine(ImVec2(lx, sy), ImVec2(lx + ts.x, sy), col, std::max(1.0f, scale));
+                }
                 cur_y += ts.y + 2.5f * scale;
             };
-            if (e.steal_text[0]) draw_loot_line("S:", e.steal_text, IM_COL32(255, 215, 110, 245));
+            if (e.steal_text[0]) {
+                ImU32 steal_col = e.stolen ? IM_COL32(150, 155, 165, 200)
+                                           : IM_COL32(255, 215, 110, 245);
+                draw_loot_line("S:", e.steal_text, steal_col, e.stolen != 0);
+            }
             for (int di = 0; di < e.drop_count; di++) {
-                draw_loot_line(di == 0 ? "D:" : "  ", e.drop_text[di], IM_COL32(145, 235, 175, 245));
+                draw_loot_line(di == 0 ? "D:" : "  ", e.drop_text[di], IM_COL32(145, 235, 175, 245), false);
             }
         }
     }

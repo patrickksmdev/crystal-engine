@@ -437,16 +437,85 @@ static void ff5_list_add_unique_int(Cpu *c, uint64_t list_ptr, int32_t value, co
     }
 }
 
+// FF V job_id -> intrinsic change_command_2 content_id (873 + cmd_id).
+// Used so Free Command Slots still exposes a job's signature command at job Lv.0.
+static const int32_t kFf5JobPrimaryCmdContent[23] = {
+    0,   // 0
+    0,   // 1  Freelancer
+    885, // 2  Knight (cmd 12)
+    881, // 3  Monk (cmd 8)
+    949, // 4  Thief (cmd 76)
+    929, // 5  White Mage (cmd 56)
+    935, // 6  Black Mage (cmd 62)
+    880, // 7  Blue Mage (cmd 7)
+    891, // 8  Red Mage (cmd 18)
+    896, // 9  Time Mage (cmd 23)
+    909, // 10 Summoner (cmd 36)
+    887, // 11 Berserker (cmd 14)
+    914, // 12 Mystic Knight (cmd 41)
+    946, // 13 Beastmaster (cmd 73)
+    0,   // 14 Geomancer (cmd 0)
+    893, // 15 Ninja (cmd 20)
+    941, // 16 Bard (cmd 68)
+    906, // 17 Dragoon (cmd 33)
+    916, // 18 Dancer (cmd 43)
+    951, // 19 Samurai (cmd 78)
+    923, // 20 Chemist (cmd 50)
+    903, // 21 Ranger (cmd 30)
+    0,   // 22 Mime
+};
+
+static int32_t ff5_get_char_job_primary_cmd(Cpu *c, uint64_t ch) {
+    if (!ch) return 0;
+    static GuestFn get_job_id = NULL;
+    if (!get_job_id) get_job_id = ff5_resolve_orig("f_7102e60530");
+    if (!get_job_id) return 0;
+    uint64_t orig_x0 = c->x[0];
+    uint64_t orig_x1 = c->x[1];
+    uint64_t orig_x30 = c->x[30];
+    uint64_t orig_sp = c->sp;
+    c->x[0] = ch;
+    c->x[1] = 0;
+    c->pc = 0x7102e60530ull;
+    get_job_id(c);
+    uint32_t job_id = (uint32_t)c->x[0];
+    c->x[0] = orig_x0;
+    c->x[1] = orig_x1;
+    c->x[30] = orig_x30;
+    c->sp = orig_sp;
+    if (job_id < 23u) return kFf5JobPrimaryCmdContent[job_id];
+    return 0;
+}
+
+static int ff5_list_contains_int(uint64_t list_ptr, int32_t value) {
+    if (!list_ptr) return 0;
+    uint64_t items = LD64(list_ptr + 0x10);
+    int32_t size = (int32_t)LD32(list_ptr + 0x18);
+    if (!items || size <= 0 || size > 4096) return 0;
+    for (int32_t i = 0; i < size; i++) {
+        if ((int32_t)LD32(items + 0x20 + (uint64_t)i * 4) == value) return 1;
+    }
+    return 0;
+}
+
 __attribute__((visibility("default")))
 void f_71029a3a30(Cpu *c) {  // JobInfomationProvider::GetLearnedAbilityAllIds
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_71029a3a30");
     if (!orig) return;
+    uint64_t ch = c->x[1];
     orig(c);
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
         crystal_menu_ff5_free_commands()) {
+        uint64_t list_ptr = c->x[0];
         // Mark Item (876) as learned so AbilityChangeController enables it.
-        ff5_list_add_unique_int(c, c->x[0], 876, "GetLearnedAbilityAllIds");
+        ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedAbilityAllIds");
+        // Also include the current job's primary command (e.g. Black Magic at Lv.0).
+        int32_t primary_cmd = ff5_get_char_job_primary_cmd(c, ch);
+        if (primary_cmd > 0) {
+            ff5_list_add_unique_int(c, list_ptr, primary_cmd, "GetLearnedAbilityAllIds(job)");
+        }
+        c->x[0] = list_ptr;
     }
 }
 
@@ -455,11 +524,19 @@ void f_71029a3910(Cpu *c) {  // JobInfomationProvider::GetLearnedJobAbilitys
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_71029a3910");
     if (!orig) return;
+    uint64_t ch = c->x[1];
     orig(c);
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
         crystal_menu_ff5_free_commands()) {
+        uint64_t list_ptr = c->x[0];
         // Ensure Item (876, type=7, cmd=3) is in the selectable ability list.
-        ff5_list_add_unique_int(c, c->x[0], 876, "GetLearnedJobAbilitys");
+        ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedJobAbilitys");
+        // Also include the current job's primary command (e.g. Black Magic at Lv.0).
+        int32_t primary_cmd = ff5_get_char_job_primary_cmd(c, ch);
+        if (primary_cmd > 0) {
+            ff5_list_add_unique_int(c, list_ptr, primary_cmd, "GetLearnedJobAbilitys(job)");
+        }
+        c->x[0] = list_ptr;
     }
 }
 
@@ -508,6 +585,8 @@ void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-b
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_710294f610");
     if (!orig) return;
+    uint64_t temp_ab_list = 0;
+    int32_t temp_content_id = 0;
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
         crystal_menu_ff5_free_commands()) {
         uint64_t self = c->x[0];
@@ -521,17 +600,33 @@ void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-b
             if (idx < len) {
                 uint64_t item = LD64(list + 0x20 + (uint64_t)idx * 8);
                 int32_t content_id = item ? (int32_t)LD32(item + 0x14) : 0;
+                uint64_t ab_list = LD64(ch + 0x68);
                 if (content_id == 876) {
                     // Mimic-style check at 0x710294f6e0 only allows 876 (Item) for JobId 22
                     // unless it is in character.OwnedAbilityIdList (ch + 0x68).
-                    uint64_t ab_list = LD64(ch + 0x68);
                     ff5_list_add_unique_int(c, ab_list, 876, "char.abilityIds");
+                    c->x[0] = self;
+                } else if (content_id > 0 && ab_list &&
+                           content_id == ff5_get_char_job_primary_cmd(c, ch) &&
+                           !ff5_list_contains_int(ab_list, content_id)) {
+                    // Temporarily allow equipping the current job's intrinsic command at Lv.0
+                    // without permanently unlocking it for other jobs.
+                    ff5_list_add_unique_int(c, ab_list, content_id, "char.abilityIds(temp)");
+                    temp_ab_list = ab_list;
+                    temp_content_id = content_id;
                     c->x[0] = self;
                 }
             }
         }
     }
     orig(c);
+    if (temp_ab_list && temp_content_id > 0) {
+        int32_t size = (int32_t)LD32(temp_ab_list + 0x18);
+        uint64_t items = LD64(temp_ab_list + 0x10);
+        if (items && size > 0 && (int32_t)LD32(items + 0x20 + (uint64_t)(size - 1) * 4) == temp_content_id) {
+            ST32(temp_ab_list + 0x18, (uint32_t)(size - 1));
+        }
+    }
 }
 
 static void ff5_change_cmd_hook(Cpu *c, const char *sym_name, int slot) {

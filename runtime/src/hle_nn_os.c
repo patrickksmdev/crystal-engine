@@ -1190,7 +1190,10 @@ HLE_FUNC("_ZN2nn2os26TimedWaitConditionVariableEPNS0_21ConditionVariableTypeEPNS
     c->x[0] = (r == 0) ? 1 : 0;
 }
 HLE_FUNC("_ZN2nn2os17ConvertToTimeSpanENS0_4TickE", hle_os_tick_to_ts) {
-    c->x[0] = (c->x[0] * 1000000000ull) / 19200000ull;
+    // 1e9 / 19.2e6 == 625 / 12 (exact). Use __int128 to avoid uint64_t overflow
+    // once CLOCK_MONOTONIC uptime exceeds ~16 minutes (960 s).
+    int64_t ticks = (int64_t)c->x[0];
+    c->x[0] = (uint64_t)(((__int128)ticks * 625) / 12);
 }
 
 // nn::audio SDL2 AudioOut backend (per-handle so multiple AudioOut instances never interleave)

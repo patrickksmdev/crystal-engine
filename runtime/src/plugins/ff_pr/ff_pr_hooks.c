@@ -2649,11 +2649,15 @@ static uint32_t ff_read_ability_weak_mask(uint64_t ability) {
     if (attr_id > 0 && attr_id < 24) {
         return 1u << (uint32_t)attr_id;
     }
-    // Recovery spells (Cure/Cura/Curaga, etc.) have _attribute_id == 0 and
-    // _system_id == 1 (AbilitySystemType::Recovery). Map to synthetic undead bit.
-    if (len > 7u) {
+    // HP-healing spells (Cure/Cura/Curaga, etc.) have _attribute_id == 0,
+    // _system_id == 1 (Recovery), _standard_value > 0, and _condition_group_id == 0.
+    // Status-cure spells like Poisona/Antidote/Esuna have _condition_group_id != 0
+    // (or _standard_value == 0) and should NOT trigger the undead Weak badge.
+    if (len > 17u) {
         int32_t sys_id = (int32_t)LD32(arr + 0x3cu);
-        if (sys_id == 1) {
+        int32_t std_val = (int32_t)LD32(arr + 0x44u);
+        int32_t cond_grp = (int32_t)LD32(arr + 0x64u);
+        if (sys_id == 1 && std_val > 0 && cond_grp == 0) {
             return 1u << 24;
         }
     }

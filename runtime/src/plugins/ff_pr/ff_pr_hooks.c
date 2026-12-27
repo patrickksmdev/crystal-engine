@@ -2279,5 +2279,13 @@ __attribute__((visibility("default"))) void f_710313ef00(Cpu *c) { ff_encounter_
 __attribute__((visibility("default"))) void f_7102e52be0(Cpu *c) { ff_encounter_check_hook(c, 0x7102e52be0ull, "ff3"); }
 __attribute__((visibility("default"))) void f_71031fce60(Cpu *c) { ff_encounter_check_hook(c, 0x71031fce60ull, "ff4"); }
 __attribute__((visibility("default"))) void f_7102f10b20(Cpu *c) { ff_encounter_check_hook(c, 0x7102f10b20ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.UI.MenuManager::Update
+    GuestFn orig = ff_resolve_addr(0x7102d4f730ull);
+    if (!orig) return;
+    if (g_game_profile && strcmp(g_game_profile->id, "ff5") == 0) {
+        ff5_run_live_refresh(c);
+    }
+    orig(c);
+}
 __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_check_hook(c, 0x71032cff40ull, "ff6"); }
 

@@ -163,6 +163,8 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Abas agora: `Video | Audio | Input | Mods` (`L/R` cicla entre abas; `B` fecha quando não há popup/edição ativa).
   - Nova opção `Menu Hotkey` (`Disabled`, `Back + Start`, `Guide / Home`, `L3 + R3`, persistida em `crystal_settings.ini`) agrupada com `Turbo Hotkey` na aba `Input`.
   - Corrigida navegação 2D no ImGui `1.91.9`: `ImGuiButtonFlags_EnableNav` nos toggles (`InvisibleButton`), `ImGuiChildFlags_NavFlattened` nos cards, ajuste direto de sliders com `◀/▶` (5%), ponte bidirecional entre `##content` e `Restart`/`Close`, foco automático no primeiro item ao abrir/trocar de aba e highlight unificado em azul claro (`ImGuiCol_NavCursor`). Validado in-game.
+- [x] **Remapeamento de botões e teclas (`runtime/src/hle_nn_hid.c`, `runtime/src/nnsdk/nvn/menu.cpp`):**
+  - Card `BUTTON REMAPPING` na aba `Input` para os 16 botões do Switch (`A/B/X/Y`, `L3/R3`, `L/R`, `ZL/ZR`, `Plus/Minus`, `D-Pad`), com captura interativa (`Esc` cancels), botão `Reset Defaults`, suporte a `LT/ZR` e modo `Auto` Nintendo/Xbox. Persistido em `crystal_settings.ini` (`key_bind_0..15`, `pad_bind_0..15`). Validado in-game.
 
 ## Comandos úteis
 ```bash

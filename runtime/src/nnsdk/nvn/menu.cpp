@@ -42,6 +42,15 @@ void crystal_fs_mod_set_enabled(int index, bool enabled);
 uint64_t crystal_fs_mod_hit_count(int index);
 void crystal_fs_reload_mods(void);
 bool crystal_present_overlay_frame(void);
+const char* crystal_input_action_name(int idx);
+int crystal_input_get_key(int idx);
+void crystal_input_set_key(int idx, int scancode);
+int crystal_input_get_pad(int idx);
+void crystal_input_set_pad(int idx, int pad_code);
+void crystal_input_reset_defaults(void);
+const char* crystal_input_key_name(int scancode);
+const char* crystal_input_pad_name(int pad_code);
+int crystal_input_poll_capture(bool want_pad, int* out_code);
 }
 
 namespace {
@@ -54,6 +63,9 @@ ImGuiID g_prev_content_nav_id = 0;
 ImGuiID g_last_content_nav_id = 0;
 ImGuiWindow* g_last_content_nav_win = nullptr;
 int g_down_wait = 0;
+int g_remap_idx = -1;       // -1 = idle, 0..15 = waiting for input
+bool g_remap_pad = false;   // false = keyboard, true = controller
+bool g_remap_armed = false; // wait until held button is released before capturing
 std::atomic<bool> g_settings_loaded{false};
 std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
@@ -206,6 +218,12 @@ void load_settings_once() {
                     g_menu_pad_bind.store(std::clamp(mb, 0, 3), std::memory_order_relaxed);
                 } else if (key == "skip_logos") {
                     g_skip_logos.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key.rfind("key_bind_", 0) == 0) {
+                    int idx = atoi(key.c_str() + 9);
+                    if (idx >= 0 && idx < 16) crystal_input_set_key(idx, atoi(val));
+                } else if (key.rfind("pad_bind_", 0) == 0) {
+                    int idx = atoi(key.c_str() + 9);
+                    if (idx >= 0 && idx < 16) crystal_input_set_pad(idx, atoi(val));
                 }
             }
             if (load_mods) {
@@ -251,6 +269,10 @@ void save_settings() {
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "menu_pad_bind=%d\n", g_menu_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
+        for (int i = 0; i < 16; ++i) {
+            fprintf(f, "key_bind_%d=%d\n", i, crystal_input_get_key(i));
+            fprintf(f, "pad_bind_%d=%d\n", i, crystal_input_get_pad(i));
+        }
         fclose(f);
     }
     if (FILE* f = fopen(game_p.c_str(), "wb")) {
@@ -633,8 +655,26 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     crystal_ui::draw_row_divider(0.24f);
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 
+    if (g_remap_idx >= 0) {
+        int code = 0;
+        int rc = crystal_input_poll_capture(g_remap_pad, &code);
+        if (!g_remap_armed) {
+            if (rc == 0) g_remap_armed = true;
+            else if (rc < 0) g_remap_idx = -1;
+        } else if (rc > 0) {
+            if (g_remap_pad) crystal_input_set_pad(g_remap_idx, code);
+            else crystal_input_set_key(g_remap_idx, code);
+            g_remap_idx = -1;
+            g_remap_armed = false;
+            save_settings();
+        } else if (rc < 0) {
+            g_remap_idx = -1;
+            g_remap_armed = false;
+        }
+    }
+
     int next_tab = g_active_tab;
-    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+    if (g_remap_idx < 0 && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) {
             next_tab = (g_active_tab + kNumTabs - 1) % kNumTabs;
         } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) {
@@ -885,6 +925,68 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                            &pad_bind, pad_labels, 5, false, scale, false)) {
             g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
             save_settings();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+
+        // BUTTON REMAPPING CARD
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_remap", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("BUTTON REMAPPING", scale, false);
+
+        ImGui::SetWindowFontScale(0.86f);
+        ImGui::TextColored(crystal_ui::kTextDim,
+                           "Click or press A on a slot, then press the new key/button (Esc cancels).");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::SameLine(ImGui::GetContentRegionAvail().x - 124.0f * scale);
+        if (crystal_ui::secondary_button("Reset Defaults", ImVec2(124.0f * scale, 28.0f * scale))) {
+            crystal_input_reset_defaults();
+            g_remap_idx = -1;
+            save_settings();
+        }
+        ImGui::Spacing();
+
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float col_w = std::min(190.0f * scale, avail * 0.30f);
+        const float pad_x = avail - col_w;
+        const float key_x = pad_x - col_w - 10.0f * scale;
+
+        ImGui::SetWindowFontScale(0.82f);
+        ImGui::TextColored(crystal_ui::kTextMuted, "Action");
+        ImGui::SameLine(key_x);
+        ImGui::TextColored(crystal_ui::kTextMuted, "Keyboard");
+        ImGui::SameLine(pad_x);
+        ImGui::TextColored(crystal_ui::kTextMuted, "Controller");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::Spacing();
+
+        for (int i = 0; i < 16; ++i) {
+            const bool cap_key = (g_remap_idx == i && !g_remap_pad);
+            const bool cap_pad = (g_remap_idx == i && g_remap_pad);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(crystal_ui::kText, "%s", crystal_input_action_name(i));
+            ImGui::SameLine(key_x);
+            char kb_lbl[64];
+            snprintf(kb_lbl, sizeof(kb_lbl), "%s##kb_%d",
+                     cap_key ? "Press key..." : crystal_input_key_name(crystal_input_get_key(i)), i);
+            if (cap_key ? crystal_ui::primary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))
+                        : crystal_ui::secondary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))) {
+                g_remap_idx = i;
+                g_remap_pad = false;
+                g_remap_armed = false;
+            }
+            ImGui::SameLine(pad_x);
+            char pd_lbl[64];
+            snprintf(pd_lbl, sizeof(pd_lbl), "%s##pd_%d",
+                     cap_pad ? "Press button..." : crystal_input_pad_name(crystal_input_get_pad(i)), i);
+            if (cap_pad ? crystal_ui::primary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))
+                        : crystal_ui::secondary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))) {
+                g_remap_idx = i;
+                g_remap_pad = true;
+                g_remap_armed = false;
+            }
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();

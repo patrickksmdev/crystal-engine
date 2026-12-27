@@ -81,6 +81,206 @@ extern void crystal_menu_toggle_turbo(void);
 extern void crystal_menu_close(void);
 extern void crystal_menu_push_event(const void *sdl_event);
 
+/* ---------------------------------------------------------------------------
+ * Configurable Keyboard / Controller Button Mapping (Switch Pro layout)
+ * --------------------------------------------------------------------------- */
+#define CRYSTAL_BIND_COUNT 16
+#define CRYSTAL_PAD_LT 100
+#define CRYSTAL_PAD_RT 101
+#define CRYSTAL_PAD_UNBOUND -1
+#define CRYSTAL_PAD_AUTO -2
+
+static const char *const kBindNames[CRYSTAL_BIND_COUNT] = {
+    "A (Confirm)",
+    "B (Cancel)",
+    "X (Menu)",
+    "Y",
+    "L3 (Left Stick)",
+    "R3 (Right Stick)",
+    "L",
+    "R",
+    "ZL",
+    "ZR",
+    "Plus (+)",
+    "Minus (-)",
+    "D-Pad Left",
+    "D-Pad Up",
+    "D-Pad Right",
+    "D-Pad Down",
+};
+
+static const int kDefaultKeyBinds[CRYSTAL_BIND_COUNT] = {
+    SDL_SCANCODE_Z,         /* 0: A (also Return/Space) */
+    SDL_SCANCODE_X,         /* 1: B (also Backspace/Esc) */
+    SDL_SCANCODE_C,         /* 2: X */
+    SDL_SCANCODE_V,         /* 3: Y */
+    0,                      /* 4: L3 */
+    0,                      /* 5: R3 */
+    SDL_SCANCODE_Q,         /* 6: L */
+    SDL_SCANCODE_E,         /* 7: R */
+    SDL_SCANCODE_1,         /* 8: ZL */
+    SDL_SCANCODE_3,         /* 9: ZR */
+    SDL_SCANCODE_TAB,       /* 10: Plus */
+    SDL_SCANCODE_M,         /* 11: Minus */
+    SDL_SCANCODE_LEFT,      /* 12: D-Left */
+    SDL_SCANCODE_UP,        /* 13: D-Up */
+    SDL_SCANCODE_RIGHT,     /* 14: D-Right */
+    SDL_SCANCODE_DOWN,      /* 15: D-Down */
+};
+
+static const int kDefaultPadBinds[CRYSTAL_BIND_COUNT] = {
+    CRYSTAL_PAD_AUTO, /* 0: A (Nintendo=A, other=B) */
+    CRYSTAL_PAD_AUTO, /* 1: B (Nintendo=B, other=A) */
+    CRYSTAL_PAD_AUTO, /* 2: X (Nintendo=X, other=Y) */
+    CRYSTAL_PAD_AUTO, /* 3: Y (Nintendo=Y, other=X) */
+    SDL_CONTROLLER_BUTTON_LEFTSTICK,
+    SDL_CONTROLLER_BUTTON_RIGHTSTICK,
+    SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
+    SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+    CRYSTAL_PAD_LT,
+    CRYSTAL_PAD_RT,
+    SDL_CONTROLLER_BUTTON_START,
+    SDL_CONTROLLER_BUTTON_BACK,
+    SDL_CONTROLLER_BUTTON_DPAD_LEFT,
+    SDL_CONTROLLER_BUTTON_DPAD_UP,
+    SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
+    SDL_CONTROLLER_BUTTON_DPAD_DOWN,
+};
+
+static int g_key_binds[CRYSTAL_BIND_COUNT];
+static int g_pad_binds[CRYSTAL_BIND_COUNT];
+static bool g_binds_inited = false;
+
+static void ensure_binds_init(void) {
+    if (g_binds_inited) return;
+    for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+        g_key_binds[i] = kDefaultKeyBinds[i];
+        g_pad_binds[i] = kDefaultPadBinds[i];
+    }
+    g_binds_inited = true;
+}
+
+const char *crystal_input_action_name(int idx) {
+    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return "";
+    return kBindNames[idx];
+}
+
+int crystal_input_get_key(int idx) {
+    ensure_binds_init();
+    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return 0;
+    return g_key_binds[idx];
+}
+
+void crystal_input_set_key(int idx, int scancode) {
+    ensure_binds_init();
+    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return;
+    g_key_binds[idx] = (scancode >= 0 && scancode < SDL_NUM_SCANCODES) ? scancode : 0;
+}
+
+int crystal_input_get_pad(int idx) {
+    ensure_binds_init();
+    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return CRYSTAL_PAD_UNBOUND;
+    return g_pad_binds[idx];
+}
+
+void crystal_input_set_pad(int idx, int pad_code) {
+    ensure_binds_init();
+    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return;
+    if (pad_code == CRYSTAL_PAD_AUTO || pad_code == CRYSTAL_PAD_UNBOUND ||
+        pad_code == CRYSTAL_PAD_LT || pad_code == CRYSTAL_PAD_RT ||
+        (pad_code >= 0 && pad_code < SDL_CONTROLLER_BUTTON_MAX)) {
+        g_pad_binds[idx] = pad_code;
+    }
+}
+
+void crystal_input_reset_defaults(void) {
+    g_binds_inited = false;
+    ensure_binds_init();
+}
+
+const char *crystal_input_key_name(int scancode) {
+    if (scancode <= 0 || scancode >= SDL_NUM_SCANCODES) return "Unbound";
+    const char *n = SDL_GetScancodeName((SDL_Scancode)scancode);
+    return (n && n[0]) ? n : "Key";
+}
+
+const char *crystal_input_pad_name(int pad_code) {
+    if (pad_code == CRYSTAL_PAD_AUTO) return "Auto";
+    if (pad_code == CRYSTAL_PAD_UNBOUND) return "Unbound";
+    if (pad_code == CRYSTAL_PAD_LT) return "LT / ZL";
+    if (pad_code == CRYSTAL_PAD_RT) return "RT / ZR";
+    switch (pad_code) {
+        case SDL_CONTROLLER_BUTTON_A: return "South (A/B)";
+        case SDL_CONTROLLER_BUTTON_B: return "East (B/A)";
+        case SDL_CONTROLLER_BUTTON_X: return "West (X/Y)";
+        case SDL_CONTROLLER_BUTTON_Y: return "North (Y/X)";
+        case SDL_CONTROLLER_BUTTON_BACK: return "Back / Minus";
+        case SDL_CONTROLLER_BUTTON_GUIDE: return "Guide / Home";
+        case SDL_CONTROLLER_BUTTON_START: return "Start / Plus";
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "L3";
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return "R3";
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return "LB / L";
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return "RB / R";
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: return "D-Pad Up";
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return "D-Pad Down";
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return "D-Pad Left";
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "D-Pad Right";
+        default: return "Button";
+    }
+}
+
+/* Returns: 0 = nothing yet, 1 = captured, -1 = cancelled (Escape). */
+int crystal_input_poll_capture(bool want_pad, int *out_code) {
+    int numkeys = 0;
+    const Uint8 *ks = SDL_GetKeyboardState(&numkeys);
+    if (ks && numkeys > SDL_SCANCODE_ESCAPE && ks[SDL_SCANCODE_ESCAPE]) {
+        return -1;
+    }
+    if (!want_pad) {
+        if (!ks) return 0;
+        for (int sc = SDL_SCANCODE_A; sc < numkeys && sc < SDL_NUM_SCANCODES; sc++) {
+            if (sc == SDL_SCANCODE_F1 || sc == SDL_SCANCODE_F2 || sc == SDL_SCANCODE_F3 ||
+                sc == SDL_SCANCODE_F4 || sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_ESCAPE ||
+                sc == SDL_SCANCODE_LGUI || sc == SDL_SCANCODE_RGUI) {
+                continue;
+            }
+            if (ks[sc]) {
+                if (out_code) *out_code = sc;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) {
+            if (b == SDL_CONTROLLER_BUTTON_GUIDE) continue;
+            if (SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b)) {
+                if (out_code) *out_code = b;
+                return 1;
+            }
+        }
+        if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) {
+            if (out_code) *out_code = CRYSTAL_PAD_LT;
+            return 1;
+        }
+        if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) {
+            if (out_code) *out_code = CRYSTAL_PAD_RT;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static bool pad_code_down(SDL_GameController *pad, int code) {
+    if (!pad || code == CRYSTAL_PAD_UNBOUND) return false;
+    if (code == CRYSTAL_PAD_LT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000;
+    if (code == CRYSTAL_PAD_RT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
+    if (code >= 0 && code < SDL_CONTROLLER_BUTTON_MAX) {
+        return SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)code) != 0;
+    }
+    return false;
+}
+
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
     if (__atomic_test_and_set(&g_exiting, __ATOMIC_SEQ_CST)) {
@@ -200,35 +400,25 @@ static void hid_poll_locked(void) {
     uint64_t btns = 0;
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
 
+    ensure_binds_init();
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         SDL_GameControllerType ctype = SDL_GameControllerGetType(g_pad);
         int is_nintendo = (ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR);
-        if (is_nintendo) {
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_A)) btns |= (1ull << 0); /* A */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_B)) btns |= (1ull << 1); /* B */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X)) btns |= (1ull << 2); /* X */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y)) btns |= (1ull << 3); /* Y */
-        } else {
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_B)) btns |= (1ull << 0); /* A */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_A)) btns |= (1ull << 1); /* B */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y)) btns |= (1ull << 2); /* X */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X)) btns |= (1ull << 3); /* Y */
+        for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+            int pc = g_pad_binds[i];
+            if (pc == CRYSTAL_PAD_AUTO) {
+                if (i == 0) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B;
+                else if (i == 1) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
+                else if (i == 2) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y;
+                else if (i == 3) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_Y : SDL_CONTROLLER_BUTTON_X;
+            }
+            if (pad_code_down(g_pad, pc)) {
+                btns |= (1ull << (uint64_t)i);
+            }
         }
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSTICK)) btns |= (1ull << 4);
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK)) btns |= (1ull << 5);
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) btns |= (1ull << 6); /* L */
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) btns |= (1ull << 7); /* R */
-        if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000) btns |= (1ull << 8); /* ZL */
-        if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) btns |= (1ull << 9); /* ZR */
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START)) btns |= (1ull << 10); /* Plus */
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK)) btns |= (1ull << 11); /* Minus */
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) btns |= (1ull << 12);
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) btns |= (1ull << 13);
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) btns |= (1ull << 14);
-        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) btns |= (1ull << 15);
 
         lx = clamp_axis((int32_t)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX));
         ly = clamp_axis(-(int32_t)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY));
@@ -255,20 +445,20 @@ static void hid_poll_locked(void) {
     }
     prev_fs_combo = fs_combo;
     if (ks && numkeys > SDL_SCANCODE_ESCAPE) {
-        if ((ks[SDL_SCANCODE_RETURN] && !alt_held) || ks[SDL_SCANCODE_Z] || ks[SDL_SCANCODE_SPACE]) btns |= (1ull << 0); /* A */
-        if (ks[SDL_SCANCODE_BACKSPACE] || ks[SDL_SCANCODE_X] || ks[SDL_SCANCODE_ESCAPE]) btns |= (1ull << 1); /* B */
-        if (ks[SDL_SCANCODE_C]) btns |= (1ull << 2); /* X */
-        if (ks[SDL_SCANCODE_V]) btns |= (1ull << 3); /* Y */
-        if (ks[SDL_SCANCODE_Q]) btns |= (1ull << 6); /* L */
-        if (ks[SDL_SCANCODE_E]) btns |= (1ull << 7); /* R */
-        if (ks[SDL_SCANCODE_1]) btns |= (1ull << 8); /* ZL */
-        if (ks[SDL_SCANCODE_3]) btns |= (1ull << 9); /* ZR */
-        if (ks[SDL_SCANCODE_TAB]) btns |= (1ull << 10); /* Plus */
-        if (ks[SDL_SCANCODE_M]) btns |= (1ull << 11); /* Minus */
-        if (ks[SDL_SCANCODE_LEFT]) btns |= (1ull << 12);
-        if (ks[SDL_SCANCODE_UP]) btns |= (1ull << 13);
-        if (ks[SDL_SCANCODE_RIGHT]) btns |= (1ull << 14);
-        if (ks[SDL_SCANCODE_DOWN]) btns |= (1ull << 15);
+        for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+            int sc = g_key_binds[i];
+            if (sc > 0 && sc < numkeys && ks[sc]) {
+                if (sc == SDL_SCANCODE_RETURN && alt_held) continue;
+                btns |= (1ull << (uint64_t)i);
+            }
+        }
+        /* Convenience secondary defaults for Confirm/Cancel when primary is untouched. */
+        if (g_key_binds[0] == SDL_SCANCODE_Z && ((ks[SDL_SCANCODE_RETURN] && !alt_held) || ks[SDL_SCANCODE_SPACE])) {
+            btns |= (1ull << 0);
+        }
+        if (g_key_binds[1] == SDL_SCANCODE_X && (ks[SDL_SCANCODE_BACKSPACE] || ks[SDL_SCANCODE_ESCAPE])) {
+            btns |= (1ull << 1);
+        }
         if (ks[SDL_SCANCODE_A]) lx = -32767;
         if (ks[SDL_SCANCODE_D]) lx = 32767;
         if (ks[SDL_SCANCODE_W]) ly = 32767;

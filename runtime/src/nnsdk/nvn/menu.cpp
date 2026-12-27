@@ -907,7 +907,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
             ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
                               ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
-            draw_section_label("REWARD MULTIPLIERS", scale, false);
+            draw_section_label("CHEATS", scale, false);
             static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
             static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
             auto mult_row = [&](const char* id, const char* title, const char* desc,
@@ -935,8 +935,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                      "Multiply post-battle EXP (use 0x for low-level challenge).", g_exp_mult, true);
             mult_row("##gil_mult", "Gil Multiplier",
                      "Multiply post-battle Gil rewards.", g_gil_mult, true);
-            mult_row("##abp_mult", "ABP / AP Multiplier",
-                     "Multiply post-battle ABP / AP / Magic AP rewards (FF V / VI).", g_abp_mult, true);
+            if (strcmp(g_game_profile->id, "ff5") == 0) {
+                mult_row("##abp_mult", "ABP Multiplier",
+                         "Multiply post-battle ABP rewards.", g_abp_mult, true);
+            } else if (strcmp(g_game_profile->id, "ff6") == 0) {
+                mult_row("##abp_mult", "Magic AP Multiplier",
+                         "Multiply post-battle Magic AP rewards.", g_abp_mult, true);
+            }
             {
                 static const float kEncSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
                 static const char* kEncLabels[] = {"0.5x", "1x", "2x", "4x"};

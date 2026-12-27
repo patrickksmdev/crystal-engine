@@ -128,7 +128,14 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
   - `HLE_HEAP` larger-bin fallback and milestone logging (`hle_libc.c`).
 
 ### `v0.7.0` — In Progress
-- [x] **Launcher `Import Saves` (`.tar.gz`):** safe archive validation (rejects absolute paths and `..`), automatic `_pre_import` safety backup, integrated into the `Backups` modal (`runtime/src/launcher.cpp`).
+- [x] **Launcher `Import Saves` (`.tar.gz`):** safe archive validation (rejects absolute paths and `..`), automatic `_pre_import` safety backup, integrated into the `Backups` modal (`94258c3`).
+- [x] **FF V `List<int>::Add` crash fix (`ff5_list_add_unique_int`):** fixed double-dereference and metadata initialization in slow path (`d3092e0`).
+- [x] **`nn::os::ConvertToTimeSpan` overflow fix:** replaced `uint64_t` multiplication with exact `__int128` `(ticks * 625) / 12` to prevent wrap-around past ~16 min system uptime (`cba6420`).
+- [x] **EH infinite rethrow loop / `HLE_HEAP` OOM fix:** clear `f->site = 0` upon entering landing pad in `hle_eh.c` (`99c830d`).
+- [x] **FF V `Free Command Slots` Lv.0 primary command:** expose and allow equipping current job's intrinsic `change_command_2` without permanently unlocking it on other jobs (`7640d58`).
+- [x] **Dynamic enemy overlay bounds & overlap avoidance (FF I–VI):** HP/ATB bars anchored above sprites via `UnityEngine.Renderer::get_bounds_Injected` (`MeshRenderer`/`SpriteRenderer`), status/weaknesses/loot below with dynamic vertical stacking (`cc5d6cd`).
+- [x] **Independent Map / Battle Turbo + Auto-Turbo Hotkey & Toast:** configurable `Auto-Turbo Hotkey`, cycling `Off → 2x → 3x → 4x → Off` per context, independent map/battle states, and `AUTO-TURBO: ON/OFF` fade toast (`7134fff`).
+- [x] **Per-game post-process shader & color tuning:** `post_shader`, intensity, saturation, contrast, and gamma moved to `crystal_settings_<game_id>.ini` with global fallback on first read (`81943ee`).
 - [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [ ] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`).
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.

@@ -1664,7 +1664,7 @@ void draw_swkbd_ui(VkExtent2D extent) {
 void draw_turbo_badge(VkExtent2D extent, int turbo) {
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
-    ImGui::SetNextWindowPos(ImVec2((float)extent.width - pad, pad), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::SetNextWindowPos(ImVec2((float)extent.width * 0.5f, pad), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.72f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.80f));

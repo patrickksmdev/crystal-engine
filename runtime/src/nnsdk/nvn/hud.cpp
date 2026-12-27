@@ -411,7 +411,7 @@ public:
         const bool bgra = format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB;
         if (!bgra && format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB) return;
         if (capture_wanted_) capture_wanted_ = false, record_capture(cmd, image, extent, bgra);  // antes de dibujar nada encima
-        const int32_t x = std::max<int32_t>(0, (static_cast<int32_t>(extent.width) - static_cast<int32_t>(kW)) / 2);
+        const int32_t x = std::max<int32_t>(0, static_cast<int32_t>(extent.width) - static_cast<int32_t>(kW) - 12);
         if (!hidden_ && extent.width >= kW && extent.height >= static_cast<uint32_t>(kY + kH) &&
             (!buffers_.empty() || create(buffers_, kW, kH))) {
             Buffer& b = buffers_[next_];

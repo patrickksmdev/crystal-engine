@@ -41,7 +41,7 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     }
     uint32_t job_id = (uint32_t)c->x[2];
     const bool do_master = (job_id != 1u && job_id != 22u && crystal_menu_ff5_master_passives());
-    const bool do_blue = (job_id != 10u && crystal_menu_ff5_any_job_blue());
+    const bool do_blue = (job_id != 19u && crystal_menu_ff5_any_job_blue());
     if (!do_master && !do_blue) {
         orig(c);
         return;
@@ -70,7 +70,7 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     if (do_blue) {
         c->x[0] = orig_x0;
         c->x[1] = orig_x1;
-        c->x[2] = 10u;  // Blue Mage: apply/remove innate Learning passive
+        c->x[2] = 19u;  // Blue Mage (MSG_JOB_NAME_15): apply/remove innate Learning passive
         c->x[30] = orig_x30;
         c->sp = orig_sp;
         c->pc = addr;

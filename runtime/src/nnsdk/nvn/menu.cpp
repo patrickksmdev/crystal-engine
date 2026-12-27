@@ -86,9 +86,26 @@ std::atomic<int> g_auto_turbo_pad_bind{0};  // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 
 std::atomic<int> g_menu_pad_bind{1};        // 0=Off, 1=Back+Start, 2=Guide, 3=L3+R3
 std::atomic<int> g_screenshot_pad_bind{0};  // 0=Off, 1=Back+Y, 2=Back+X, 3=Back+B, 4=R3
 std::atomic<int> g_button_glyphs{0};        // 0=Auto, 1=Nintendo, 2=Xbox, 3=PlayStation
-std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
+std::atomic<bool> g_map_turbo_on{false};    // active outside battle
+std::atomic<bool> g_battle_turbo_on{false}; // active inside battle
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
+std::mutex g_toast_mu;
+std::string g_toast_text;
+ImVec4 g_toast_color(0.95f, 0.76f, 0.34f, 1.0f);
+uint64_t g_toast_until_ms = 0;
+
+void show_toast(const char* text, ImVec4 col, uint64_t duration_ms = 1800) {
+    std::lock_guard lock(g_toast_mu);
+    g_toast_text = text ? text : "";
+    g_toast_color = col;
+    g_toast_until_ms = SDL_GetTicks64() + duration_ms;
+}
+
+bool has_active_toast() {
+    std::lock_guard lock(g_toast_mu);
+    return !g_toast_text.empty() && SDL_GetTicks64() < g_toast_until_ms;
+}
 std::atomic<int> g_post_shader{0};              // 0=Off, 1=Sharp Bilinear, 2=CRT Scanlines, 3=Warm LCD
 std::atomic<float> g_post_shader_intensity{0.65f};
 std::atomic<float> g_post_saturation{1.0f};
@@ -1138,12 +1155,12 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             focus_first_item = false;
         }
 
-        bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
+        bool turbo_on = g_map_turbo_on.load(std::memory_order_relaxed);
         if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
-                                           "Fast-forward gameplay using F2 (toggle) or hold F3.",
+                                           "Fast-forward map/field gameplay using F2 / Turbo Hotkey (or hold F3).",
                                            &turbo_on, false, g_fonts, scale)) {
-            g_turbo_toggle.store(turbo_on, std::memory_order_release);
-            NVN_LOG("[turbo] %s (x%d)\n", turbo_on ? "ON" : "OFF",
+            g_map_turbo_on.store(turbo_on, std::memory_order_release);
+            NVN_LOG("[turbo] %s (x%d, map)\n", turbo_on ? "ON" : "OFF",
                     std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
 
@@ -1421,9 +1438,10 @@ void crystal_menu_close(void) {
 int crystal_menu_turbo_factor(void) {
     if (g_open.load(std::memory_order_relaxed)) return 1;
     const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
-    if (g_turbo_held.load(std::memory_order_relaxed) ||
-        g_turbo_toggle.load(std::memory_order_relaxed) ||
-        (g_auto_turbo_battle.load(std::memory_order_relaxed) && in_battle)) {
+    const bool active = g_turbo_held.load(std::memory_order_relaxed) ||
+                        (in_battle ? g_battle_turbo_on.load(std::memory_order_relaxed)
+                                   : g_map_turbo_on.load(std::memory_order_relaxed));
+    if (active) {
         int spd = in_battle ? g_turbo_battle_speed.load(std::memory_order_relaxed)
                             : g_turbo_speed.load(std::memory_order_relaxed);
         return std::clamp(spd, 2, 4);
@@ -1461,7 +1479,12 @@ bool crystal_menu_skip_logos(void) {
 }
 
 void crystal_set_in_battle(bool in_battle) {
-    g_in_battle.store(in_battle, std::memory_order_relaxed);
+    bool prev = g_in_battle.exchange(in_battle, std::memory_order_acq_rel);
+    if (!prev && in_battle) {
+        // Entering battle: start ON only if Auto-Turbo is enabled.
+        g_battle_turbo_on.store(g_auto_turbo_battle.load(std::memory_order_relaxed),
+                                std::memory_order_release);
+    }
 }
 
 void crystal_menu_set_turbo_held(bool held) {
@@ -1469,15 +1492,36 @@ void crystal_menu_set_turbo_held(bool held) {
 }
 
 void crystal_menu_toggle_turbo(void) {
-    bool next = !g_turbo_toggle.load(std::memory_order_relaxed);
-    g_turbo_toggle.store(next, std::memory_order_release);
-    NVN_LOG("[turbo] %s (x%d)\n", next ? "ON" : "OFF", crystal_menu_turbo_factor());
+    const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
+    auto& active = in_battle ? g_battle_turbo_on : g_map_turbo_on;
+    auto& target = in_battle ? g_turbo_battle_speed : g_turbo_speed;
+    if (!active.load(std::memory_order_relaxed)) {
+        target.store(2, std::memory_order_release);
+        active.store(true, std::memory_order_release);
+        NVN_LOG("[turbo] ON (x2, %s)\n", in_battle ? "battle" : "map");
+    } else {
+        int cur = std::clamp(target.load(std::memory_order_relaxed), 2, 4);
+        if (cur < 4) {
+            target.store(cur + 1, std::memory_order_release);
+            NVN_LOG("[turbo] ON (x%d, %s)\n", cur + 1, in_battle ? "battle" : "map");
+        } else {
+            active.store(false, std::memory_order_release);
+            NVN_LOG("[turbo] OFF (%s)\n", in_battle ? "battle" : "map");
+        }
+    }
+    save_settings();
 }
 
 void crystal_menu_toggle_auto_turbo(void) {
     bool next = !g_auto_turbo_battle.load(std::memory_order_relaxed);
     g_auto_turbo_battle.store(next, std::memory_order_release);
+    if (g_in_battle.load(std::memory_order_relaxed)) {
+        g_battle_turbo_on.store(next, std::memory_order_release);
+    }
     save_settings();
+    show_toast(next ? "AUTO-TURBO: ON" : "AUTO-TURBO: OFF",
+               next ? ImVec4(0.32f, 0.88f, 0.56f, 1.0f)
+                    : ImVec4(0.75f, 0.78f, 0.84f, 1.0f));
     NVN_LOG("[auto-turbo] %s\n", next ? "ON" : "OFF");
 }
 
@@ -1786,14 +1830,49 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
     ImGui::PopStyleColor(2);
 }
 
+void draw_toast(VkExtent2D extent, bool below_turbo) {
+    std::string text;
+    ImVec4 col;
+    uint64_t until_ms = 0;
+    {
+        std::lock_guard lock(g_toast_mu);
+        text = g_toast_text;
+        col = g_toast_color;
+        until_ms = g_toast_until_ms;
+    }
+    uint64_t now_ms = SDL_GetTicks64();
+    if (text.empty() || now_ms >= until_ms) return;
+    uint64_t rem = until_ms - now_ms;
+    float alpha = (rem < 400) ? (float)rem / 400.0f : 1.0f;
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    const float y = below_turbo ? (54.0f * scale) : (16.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2((float)extent.width * 0.5f, y), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextWindowBgAlpha(0.76f * alpha);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.88f * alpha));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(col.x, col.y, col.z, 0.78f * alpha));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 6.0f * scale));
+    if (ImGui::Begin("##crystal_toast", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextColored(ImVec4(col.x, col.y, col.z, alpha), "%s", text.c_str());
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+}
+
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
     const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
+    const bool has_toast = !menu_open && !swkbd_open && has_active_toast();
     const bool has_atb = !menu_open && !swkbd_open && ff_pr::ui::has_enemy_overlay();
     const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(g_in_battle.load(std::memory_order_relaxed));
     const bool has_debug = !menu_open && !swkbd_open && ff_pr::ui::has_debug_overlay();
-    if (!menu_open && !swkbd_open && turbo <= 1 && !has_atb && !has_treasure && !has_debug) {
+    if (!menu_open && !swkbd_open && turbo <= 1 && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -1840,6 +1919,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         draw_menu_ui(win, extent);
     } else {
         if (turbo > 1) draw_turbo_badge(extent, turbo);
+        if (has_toast) draw_toast(extent, turbo > 1);
         if (has_treasure) ff_pr::ui::draw_treasure_badge(extent);
         if (has_atb) ff_pr::ui::draw_enemy_overlays(extent);
         if (has_debug) ff_pr::ui::draw_debug_overlay(extent, g_in_battle.load(std::memory_order_relaxed));

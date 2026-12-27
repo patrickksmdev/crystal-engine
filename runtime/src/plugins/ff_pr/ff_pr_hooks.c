@@ -108,13 +108,13 @@ static void ff5_run_live_refresh(Cpu *c) {
         if (ch->job_info < 0x10000ull || ch->owner < 0x10000ull) continue;
         const uint32_t jid = ch->job_id;
         ST64(ref_slot, ch->owner);
-        // Remove previously applied extra passives first (leak-free toggle OFF).
-        if (ch->applied_master && jid != 1u && jid != 22u) {
+        // Remove extra passives when disabled (even if persisted in a previous save session).
+        if (!want_master && jid != 1u && jid != 22u) {
             *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
             c->pc = 0x7102b21d90ull; fn_rm(c);
             ch->applied_master = 0;
         }
-        if (ch->applied_blue && jid != 19u) {
+        if (!want_blue && jid != 19u) {
             *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 19u;
             c->pc = 0x7102b21d90ull; fn_rm(c);
             ch->applied_blue = 0;

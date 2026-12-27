@@ -5,6 +5,8 @@
 #include <time.h>
 #include <unistd.h>
 
+extern void crystal_request_screenshot(void);
+
 typedef struct {
     int64_t sampling_number;
     uint64_t buttons;
@@ -321,6 +323,8 @@ static void hid_poll_locked(void) {
             crystal_menu_toggle();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F2) {
             crystal_menu_toggle_turbo();
+        } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F12) {
+            crystal_request_screenshot();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
                    crystal_menu_is_open()) {
             crystal_menu_close();

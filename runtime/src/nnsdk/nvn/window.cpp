@@ -7,10 +7,15 @@
 #include <pthread.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <iterator>
 #include <mutex>
 #include <string>
@@ -29,7 +34,62 @@
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/nvn/objects.h"
 
+#include "game_profile.h"
 extern "C" void hle_vi_signal_vsync_now(void);
+
+namespace {
+std::atomic<bool> g_screenshot_pending{false};
+
+uint32_t find_host_mem_type(VkPhysicalDevice gpu, uint32_t type_bits, VkMemoryPropertyFlags props) {
+    VkPhysicalDeviceMemoryProperties mp{};
+    vkGetPhysicalDeviceMemoryProperties(gpu, &mp);
+    for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
+        if ((type_bits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & props) == props) return i;
+    }
+    return UINT32_MAX;
+}
+
+bool write_bmp_file(const std::string& path, const uint8_t* pixels, uint32_t w, uint32_t h, bool is_bgra) {
+    const uint32_t row_bytes = (w * 3u + 3u) & ~3u;
+    const uint32_t img_bytes = row_bytes * h;
+    const uint32_t file_size = 54u + img_bytes;
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    uint8_t hdr[54] = {0};
+    hdr[0] = 'B'; hdr[1] = 'M';
+    memcpy(hdr + 2, &file_size, 4);
+    uint32_t off = 54u;
+    memcpy(hdr + 10, &off, 4);
+    uint32_t dib = 40u;
+    memcpy(hdr + 14, &dib, 4);
+    memcpy(hdr + 18, &w, 4);
+    memcpy(hdr + 22, &h, 4);
+    uint16_t planes = 1u, bpp = 24u;
+    memcpy(hdr + 26, &planes, 2);
+    memcpy(hdr + 28, &bpp, 2);
+    memcpy(hdr + 34, &img_bytes, 4);
+    fwrite(hdr, 1, sizeof(hdr), f);
+    std::vector<uint8_t> row(row_bytes, 0);
+    for (int32_t y = (int32_t)h - 1; y >= 0; y--) {
+        const uint8_t* src = pixels + (size_t)y * w * 4;
+        for (uint32_t x = 0; x < w; x++) {
+            uint8_t c0 = src[x * 4 + 0];
+            uint8_t c1 = src[x * 4 + 1];
+            uint8_t c2 = src[x * 4 + 2];
+            row[x * 3 + 0] = is_bgra ? c0 : c2;  // B
+            row[x * 3 + 1] = c1;                 // G
+            row[x * 3 + 2] = is_bgra ? c2 : c0;  // R
+        }
+        fwrite(row.data(), 1, row_bytes, f);
+    }
+    fclose(f);
+    return true;
+}
+}  // namespace
+
+extern "C" void crystal_request_screenshot(void) {
+    g_screenshot_pending.store(true, std::memory_order_release);
+}
 #include "nnsdk/runtime.h"
 
 namespace {
@@ -1003,6 +1063,49 @@ void nvn::present(Window& w, int index) {
     if (t && NVN_FLAG("captura_destello")) record_probe(probe, slot.cmd, *t, w.crop);
     // Apply optional fullscreen post-process shader on the game frame only (before HUD/overlays/menu).
     if (blitted) nvn::postprocess::record(slot.cmd, w.images[image], w.extent, w.format);
+    VkBuffer shot_buf = VK_NULL_HANDLE;
+    VkDeviceMemory shot_mem = VK_NULL_HANDLE;
+    const uint32_t shot_w = w.extent.width;
+    const uint32_t shot_h = w.extent.height;
+    const VkFormat shot_fmt = w.format;
+    if (g_screenshot_pending.exchange(false, std::memory_order_acq_rel) && shot_w > 0 && shot_h > 0) {
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.size = (VkDeviceSize)shot_w * shot_h * 4;
+        bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (vkCreateBuffer(c->device, &bci, nullptr, &shot_buf) == VK_SUCCESS) {
+            VkMemoryRequirements mr{};
+            vkGetBufferMemoryRequirements(c->device, shot_buf, &mr);
+            uint32_t mt = find_host_mem_type(
+                c->gpu, mr.memoryTypeBits,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            if (mt != UINT32_MAX) {
+                VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+                mai.allocationSize = mr.size;
+                mai.memoryTypeIndex = mt;
+                if (vkAllocateMemory(c->device, &mai, nullptr, &shot_mem) == VK_SUCCESS &&
+                    vkBindBufferMemory(c->device, shot_buf, shot_mem, 0) == VK_SUCCESS) {
+                    barrier(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                    VkBufferImageCopy region{};
+                    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                    region.imageExtent = {shot_w, shot_h, 1};
+                    vkCmdCopyImageToBuffer(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                           shot_buf, 1, &region);
+                    barrier(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                } else {
+                    if (shot_mem) vkFreeMemory(c->device, shot_mem, nullptr);
+                    vkDestroyBuffer(c->device, shot_buf, nullptr);
+                    shot_mem = VK_NULL_HANDLE;
+                    shot_buf = VK_NULL_HANDLE;
+                }
+            } else {
+                vkDestroyBuffer(c->device, shot_buf, nullptr);
+                shot_buf = VK_NULL_HANDLE;
+            }
+        }
+    }
     // Controles táctiles primero, con transparencia de verdad (el HUD copia buffers RGBA y no puede mezclar).
     nvn::touch::record(slot.cmd, w.images[image], w.extent, w.format);
     hud::record(slot.cmd, w.images[image], w.extent, w.format);  // FPS y gráfica, encima del frame
@@ -1022,6 +1125,31 @@ void nvn::present(Window& w, int index) {
     {
         std::lock_guard queue_lock(vk_queue_mutex());
         vkQueueSubmit(c->queue, 1, &si, slot.done);
+    }
+    if (shot_buf && shot_mem) {
+        vkWaitForFences(c->device, 1, &slot.done, VK_TRUE, UINT64_MAX);
+        void* mapped = nullptr;
+        if (vkMapMemory(c->device, shot_mem, 0, (VkDeviceSize)shot_w * shot_h * 4, 0, &mapped) == VK_SUCCESS && mapped) {
+            const char* data_env = getenv("CRYSTAL_DATA");
+            std::string base = (data_env && data_env[0]) ? std::string(data_env) : ".";
+            const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "game";
+            std::string dir = base + "/screenshots/" + gid;
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            time_t now = time(nullptr);
+            struct tm lt{};
+            localtime_r(&now, &lt);
+            char stamp[32];
+            strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &lt);
+            std::string out_path = dir + "/" + gid + "_" + stamp + ".bmp";
+            bool is_bgra = (shot_fmt == VK_FORMAT_B8G8R8A8_UNORM || shot_fmt == VK_FORMAT_B8G8R8A8_SRGB);
+            if (write_bmp_file(out_path, static_cast<const uint8_t*>(mapped), shot_w, shot_h, is_bgra)) {
+                NVN_LOG("[screenshot] saved %s (%ux%u)\n", out_path.c_str(), shot_w, shot_h);
+            }
+            vkUnmapMemory(c->device, shot_mem);
+        }
+        vkFreeMemory(c->device, shot_mem, nullptr);
+        vkDestroyBuffer(c->device, shot_buf, nullptr);
     }
     executor_lock.unlock();
     diag_mark(3);

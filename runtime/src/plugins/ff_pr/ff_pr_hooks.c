@@ -77,7 +77,10 @@ static __thread int g_ff5_in_stat_hook = 0;
 static void ff5_run_live_refresh(Cpu *c) {
     if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
     if (!__atomic_exchange_n(&g_ff5_live_refresh_pending, 0, __ATOMIC_ACQ_REL)) return;
-    if (g_ff5_char_count <= 0) return;
+    if (g_ff5_char_count <= 0) {
+        LOG("[ff5-mod] live refresh skipped: no cached characters yet\n");
+        return;
+    }
     GuestFn fn_rm = ff5_resolve_orig("f_7102b21d90");
     GuestFn fn_add = ff5_resolve_orig("f_7102b229b0");
     GuestFn fn_stat = ff5_resolve_orig("f_7102b23600");
@@ -92,51 +95,57 @@ static void ff5_run_live_refresh(Cpu *c) {
     static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
 
     Cpu saved = *c;
+    // Use a fresh guest stack slot as the OwnedCharacterData** ref parameter.
+    // (The original c->x[1] passed to AddPassive/ChangeParameter is a transient stack address.)
+    uint64_t ref_sp = (saved.sp - 32ull) & ~15ull;
+    uint64_t ref_slot = ref_sp + 8ull;
+    int refreshed = 0;
+
     g_ff5_in_passive_hook = 1;
     g_ff5_in_stat_hook = 1;
     for (int i = 0; i < g_ff5_char_count; i++) {
         FF5CachedChar *ch = &g_ff5_chars[i];
-        if (ch->job_info < 0x10000ull || ch->owner_ref < 0x10000ull) continue;
-        if (LD64(ch->owner_ref) != ch->owner) continue;
+        if (ch->job_info < 0x10000ull || ch->owner < 0x10000ull) continue;
         const uint32_t jid = ch->job_id;
+        ST64(ref_slot, ch->owner);
         // Remove previously applied extra passives first (leak-free toggle OFF).
         if (ch->applied_master && jid != 1u && jid != 22u) {
-            *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = 1u;
+            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
             c->pc = 0x7102b21d90ull; fn_rm(c);
             ch->applied_master = 0;
         }
         if (ch->applied_blue && jid != 19u) {
-            *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = 19u;
+            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 19u;
             c->pc = 0x7102b21d90ull; fn_rm(c);
             ch->applied_blue = 0;
         }
         // Re-apply current job's passives + enabled extra passives.
-        *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = jid;
+        *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = jid;
         c->pc = 0x7102b229b0ull; fn_add(c);
         if (want_master && jid != 1u && jid != 22u) {
-            *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = 1u;
+            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
             c->pc = 0x7102b229b0ull; fn_add(c);
             ch->applied_master = 1;
         }
         if (want_blue && jid != 19u) {
-            *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = 19u;
+            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 19u;
             c->pc = 0x7102b229b0ull; fn_add(c);
             ch->applied_blue = 1;
         }
         // Refresh job stat bonuses if ChangeParameter is available.
         if (fn_stat) {
-            *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = jid;
+            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = jid;
             c->pc = 0x7102b23600ull; fn_stat(c);
             if (want_stats && jid != 1u && jid != 22u && get_param) {
                 uint64_t param_container = LD64(ch->owner + 0x80);
                 if (param_container >= 0x10000ull) {
-                    *c = saved; c->x[0] = param_container; c->x[1] = 0;
+                    *c = saved; c->sp = ref_sp; c->x[0] = param_container; c->x[1] = 0;
                     c->pc = g_game_profile->ff5_get_param_helper; get_param(c);
                     uint64_t param_obj = c->x[0];
                     if (param_obj >= 0x10000ull) {
                         int32_t job_stats[4];
                         for (int k = 0; k < 4; k++) job_stats[k] = (int32_t)LD32(param_obj + kStatOffsets[k]);
-                        *c = saved; c->x[0] = ch->job_info; c->x[1] = ch->owner_ref; c->x[2] = 1u;
+                        *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
                         c->pc = 0x7102b23600ull; fn_stat(c);
                         for (int k = 0; k < 4; k++) {
                             int32_t cur = (int32_t)LD32(param_obj + kStatOffsets[k]);
@@ -146,12 +155,13 @@ static void ff5_run_live_refresh(Cpu *c) {
                 }
             }
         }
+        refreshed++;
     }
     g_ff5_in_passive_hook = 0;
     g_ff5_in_stat_hook = 0;
     *c = saved;
-    LOG("[ff5-mod] live refresh applied for %d character(s) (master=%d blue=%d stats=%d)\n",
-        g_ff5_char_count, want_master ? 1 : 0, want_blue ? 1 : 0, want_stats ? 1 : 0);
+    LOG("[ff5-mod] live refresh applied for %d/%d character(s) (master=%d blue=%d stats=%d)\n",
+        refreshed, g_ff5_char_count, want_master ? 1 : 0, want_blue ? 1 : 0, want_stats ? 1 : 0);
 }
 
 static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const char *label) {

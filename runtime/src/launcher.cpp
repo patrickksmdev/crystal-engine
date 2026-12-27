@@ -469,6 +469,53 @@ static std::string format_playtime(uint64_t sec) {
     return std::string(buf);
 }
 
+struct UpdateState {
+    std::atomic<bool> started{false};
+    std::atomic<bool> has_update{false};
+    std::mutex mu;
+    std::string latest_tag;
+};
+
+static bool parse_semver(const std::string& s, int& maj, int& min, int& pat) {
+    maj = min = pat = 0;
+    const char* p = s.c_str();
+    if (*p == 'v' || *p == 'V') p++;
+    return sscanf(p, "%d.%d.%d", &maj, &min, &pat) >= 2;
+}
+
+static void start_update_check(UpdateState& ust) {
+    bool expected = false;
+    if (!ust.started.compare_exchange_strong(expected, true)) return;
+    std::thread([&ust]() {
+        FILE* p = popen("curl -sf --max-time 4 https://api.github.com/repos/patrickksmdev/crystal-engine/releases/latest 2>/dev/null", "r");
+        if (!p) return;
+        std::string body;
+        char buf[1024];
+        while (size_t n = fread(buf, 1, sizeof buf, p)) {
+            body.append(buf, n);
+            if (body.size() > 65536) break;
+        }
+        pclose(p);
+        size_t pos = body.find("\"tag_name\"");
+        if (pos == std::string::npos) return;
+        size_t q1 = body.find('"', body.find(':', pos) + 1);
+        if (q1 == std::string::npos) return;
+        size_t q2 = body.find('"', q1 + 1);
+        if (q2 == std::string::npos) return;
+        std::string tag = body.substr(q1 + 1, q2 - q1 - 1);
+        int cmaj, cmin, cpat, lmaj, lmin, lpat;
+        if (!parse_semver(CRYSTAL_ENGINE_VERSION, cmaj, cmin, cpat)) return;
+        if (!parse_semver(tag, lmaj, lmin, lpat)) return;
+        bool newer = (lmaj > cmaj) || (lmaj == cmaj && lmin > cmin) ||
+                     (lmaj == cmaj && lmin == cmin && lpat > cpat);
+        if (newer) {
+            std::lock_guard lock(ust.mu);
+            ust.latest_tag = tag;
+            ust.has_update.store(true, std::memory_order_release);
+        }
+    }).detach();
+}
+
 static std::string now_compact_stamp() {
     time_t now = time(nullptr);
     struct tm lt{};
@@ -1455,6 +1502,11 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", crystal_data_dir().c_str());
 
     std::vector<GameEntry> games = scan_games(paths);
+    static UpdateState s_update_state;
+    const char* no_upd = getenv("CRYSTAL_NO_UPDATE_CHECK");
+    if (!no_upd || strcmp(no_upd, "1") != 0) {
+        start_update_check(s_update_state);
+    }
     int selected = 0;
     for (int i = 0; i < (int)games.size(); i++) {
         if (games[i].compiled) {
@@ -1572,6 +1624,19 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         ImGui::SameLine(sidebar_w - 64.0f);
         ImGui::TextDisabled("%s", CRYSTAL_ENGINE_VERSION);
         ImGui::TextDisabled("Pixel Remaster Suite (%d/%d)", ready_count, (int)games.size());
+        if (s_update_state.has_update.load(std::memory_order_acquire)) {
+            std::string tag;
+            {
+                std::lock_guard lock(s_update_state.mu);
+                tag = s_update_state.latest_tag;
+            }
+            if (!tag.empty()) {
+                std::string lbl = "Update available: " + tag;
+                if (crystal_ui::secondary_button(lbl.c_str(), ImVec2(-1, 26.0f))) {
+                    open_folder("https://github.com/patrickksmdev/crystal-engine/releases/latest");
+                }
+            }
+        }
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();

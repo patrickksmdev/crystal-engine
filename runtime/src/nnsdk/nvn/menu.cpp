@@ -1868,7 +1868,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     dl->AddCircleFilled(ImVec2(cx, cy), r, bg, 16);
     dl->AddCircle(ImVec2(cx, cy), r, rim, 16, std::max(1.0f, r * 0.16f));
 
-    const float s = r * 0.56f;
+    const float s = r * 0.64f;
     switch (kind) {
     case CRYSTAL_ST_POISON:
         dl->AddCircleFilled(ImVec2(cx - s * 0.35f, cy + s * 0.25f), s * 0.38f, fg, 10);
@@ -2065,8 +2065,8 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
             cur_y += atb_h + pad + gap;
         }
         if (show_status && e.status_count > 0) {
-            const float sr = 6.5f * scale;
-            const float gap = 3.0f * scale;
+            const float sr = 9.0f * scale;
+            const float gap = 3.5f * scale;
             const float total_w = (float)e.status_count * (sr * 2.0f) + (float)(e.status_count - 1) * gap;
             float sx = cx - total_w * 0.5f + sr;
             float sy = cur_y + sr + 2.0f * scale;

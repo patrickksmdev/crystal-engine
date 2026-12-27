@@ -1948,11 +1948,22 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddCircle(ImVec2(cx - s * 0.25f, cy), s * 0.45f, rim, 10, t * 0.9f);
         dl->AddCircleFilled(ImVec2(cx + s * 0.25f, cy), s * 0.42f, fg, 10);
         break;
-    case CRYSTAL_ST_FLOAT:
-        // Hovering triangle/chevron above a flat ground line.
-        dl->AddTriangleFilled(ImVec2(cx, cy - s * 0.72f), ImVec2(cx + s * 0.58f, cy + s * 0.08f), ImVec2(cx - s * 0.58f, cy + s * 0.08f), fg);
-        dl->AddLine(ImVec2(cx - s * 0.62f, cy + s * 0.52f), ImVec2(cx + s * 0.62f, cy + s * 0.52f), fg, t);
+    case CRYSTAL_ST_FLOAT: {
+        // Stylized wing icon for Float/Levitate.
+        ImVec2 wing[6] = {
+            ImVec2(cx - s * 0.70f, cy + s * 0.45f),
+            ImVec2(cx - s * 0.42f, cy - s * 0.08f),
+            ImVec2(cx + s * 0.05f, cy - s * 0.56f),
+            ImVec2(cx + s * 0.72f, cy - s * 0.72f),
+            ImVec2(cx + s * 0.46f, cy + s * 0.02f),
+            ImVec2(cx - s * 0.08f, cy + s * 0.46f),
+        };
+        dl->AddConvexPolyFilled(wing, 6, fg);
+        // Subtle feather notch lines carved in dark background color.
+        dl->AddLine(ImVec2(cx + s * 0.06f, cy - s * 0.05f), ImVec2(cx + s * 0.48f, cy - s * 0.24f), bg, t * 0.75f);
+        dl->AddLine(ImVec2(cx - s * 0.16f, cy + s * 0.18f), ImVec2(cx + s * 0.28f, cy + s * 0.02f), bg, t * 0.75f);
         break;
+    }
     case CRYSTAL_ST_MINI:
         dl->AddCircle(ImVec2(cx, cy), s * 0.68f, rim, 10, t * 0.8f);
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.24f, fg, 8);

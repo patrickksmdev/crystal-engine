@@ -1021,9 +1021,13 @@ void draw_enemy_overlays(VkExtent2D extent) {
             }
             cur_y += sr * 2.0f + 4.0f * scale;
         }
-        if (show_weak && e.scanned && e.weak_mask != 0 && has_skill_weak) {
-            uint32_t matched = e.weak_mask & sel_attr_mask;
-            if (matched != 0) {
+        if (show_weak && e.scanned && has_skill_weak) {
+            uint32_t hit_weak   = e.weak_mask   & sel_attr_mask;
+            uint32_t hit_resist = e.resist_mask & sel_attr_mask;
+            uint32_t hit_immune = e.immune_mask & sel_attr_mask;
+            uint32_t hit_absorb = e.absorb_mask & sel_attr_mask;
+            if (hit_weak != 0) {
+                uint32_t matched = hit_weak;
                 int attr_id = 0;
                 for (int b = 1; b < 25; b++) {
                     if (matched & (1u << b)) { attr_id = b; break; }
@@ -1192,6 +1196,71 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 }
                 dl->AddText(font, wfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
                             IM_COL32(255, 240, 232, 255), wtxt);
+                cur_y = std::max(cur_y, by) + badge_h + 2.0f * scale;
+            } else if (hit_absorb != 0 || hit_immune != 0 || hit_resist != 0) {
+                // Resonance-style resistance badge: shield icon + label
+                const bool is_absorb = (hit_absorb != 0);
+                const bool is_immune = (!is_absorb && hit_immune != 0);
+                const char* rtxt = is_absorb ? "Absorb" : (is_immune ? "Null" : "Resisted");
+                const ImU32 bg_col = is_absorb ? IM_COL32(12, 34, 22, 228)
+                                   : is_immune ? IM_COL32(26, 22, 34, 228)
+                                               : IM_COL32(14, 28, 48, 228);
+                const ImU32 edge_col = is_absorb ? IM_COL32(95, 225, 135, 225)
+                                     : is_immune ? IM_COL32(165, 155, 185, 220)
+                                                 : IM_COL32(90, 170, 235, 225);
+                const ImU32 icon_col = is_absorb ? IM_COL32(120, 245, 155, 255)
+                                     : is_immune ? IM_COL32(205, 198, 220, 255)
+                                                 : IM_COL32(215, 232, 250, 255);
+                const float rfs = 12.0f * scale;
+                ImVec2 ts = font ? font->CalcTextSizeA(rfs, FLT_MAX, 0.0f, rtxt) : ImGui::CalcTextSize(rtxt);
+                const float icon_r = 6.5f * scale;
+                const float icon_gap = 4.0f * scale;
+                const float px = 5.5f * scale;
+                const float py = 2.0f * scale;
+                const float badge_w = px * 2.0f + icon_r * 2.0f + icon_gap + ts.x;
+                const float badge_h = std::max(ts.y, icon_r * 2.0f) + py * 2.0f;
+                float bx = cx - badge_w * 0.5f;
+                float by = resolve_overlap_up(bx, cur_y + 1.0f * scale, bx + badge_w, badge_h);
+                dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + badge_w, by + badge_h), bg_col, badge_h * 0.42f);
+                dl->AddRect(ImVec2(bx, by), ImVec2(bx + badge_w, by + badge_h), edge_col, badge_h * 0.42f, 0, 1.3f * scale);
+                push_box(bx, by, bx + badge_w, by + badge_h);
+
+                // Vector shield silhouette
+                const float icx = bx + px + icon_r;
+                const float icy = by + badge_h * 0.5f;
+                const float sw = icon_r * 0.78f;
+                const float sh = icon_r * 0.86f;
+                ImVec2 sh_pts[5] = {
+                    ImVec2(icx - sw, icy - sh * 0.78f),
+                    ImVec2(icx + sw, icy - sh * 0.78f),
+                    ImVec2(icx + sw * 0.90f, icy + sh * 0.16f),
+                    ImVec2(icx, icy + sh),
+                    ImVec2(icx - sw * 0.90f, icy + sh * 0.16f),
+                };
+                dl->AddConvexPolyFilled(sh_pts, 5, (edge_col & 0x00FFFFFFu) | 0x40000000u);
+                if (is_absorb) {
+                    dl->AddPolyline(sh_pts, 5, icon_col, ImDrawFlags_Closed, 1.25f * scale);
+                    dl->AddLine(ImVec2(icx, icy - sh * 0.42f), ImVec2(icx, icy + sh * 0.42f), icon_col, 1.4f * scale);
+                    dl->AddLine(ImVec2(icx - sw * 0.42f, icy), ImVec2(icx + sw * 0.42f, icy), icon_col, 1.4f * scale);
+                } else if (is_immune) {
+                    dl->AddPolyline(sh_pts, 5, icon_col, ImDrawFlags_Closed, 1.25f * scale);
+                    dl->AddLine(ImVec2(icx - sw * 0.42f, icy - sh * 0.36f),
+                                ImVec2(icx + sw * 0.42f, icy + sh * 0.42f), icon_col, 1.35f * scale);
+                    dl->AddLine(ImVec2(icx + sw * 0.42f, icy - sh * 0.36f),
+                                ImVec2(icx - sw * 0.42f, icy + sh * 0.42f), icon_col, 1.35f * scale);
+                } else {
+                    // Half-filled shield matching FF Resonance "Resisted"
+                    ImVec2 left_half[4] = {
+                        ImVec2(icx - sw * 0.85f, icy - sh * 0.66f),
+                        ImVec2(icx, icy - sh * 0.66f),
+                        ImVec2(icx, icy + sh * 0.86f),
+                        ImVec2(icx - sw * 0.78f, icy + sh * 0.14f),
+                    };
+                    dl->AddConvexPolyFilled(left_half, 4, icon_col);
+                    dl->AddPolyline(sh_pts, 5, icon_col, ImDrawFlags_Closed, 1.25f * scale);
+                }
+                dl->AddText(font, rfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
+                            IM_COL32(238, 246, 255, 255), rtxt);
                 cur_y = std::max(cur_y, by) + badge_h + 2.0f * scale;
             }
         } else if (show_weak && e.scanned && e.weak_mask != 0) {

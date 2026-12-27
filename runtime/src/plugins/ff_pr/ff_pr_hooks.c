@@ -1549,6 +1549,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         if (ratio > 1.0f) ratio = 1.0f;
 
         uint32_t weak_mask = 0;
+        uint32_t resist_mask = 0;
+        uint32_t immune_mask = 0;
+        uint32_t absorb_mask = 0;
         if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
@@ -1572,9 +1575,17 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                             if ((int32_t)LD32(ent + 0x00) < 0) continue;
                             int32_t attr_id = (int32_t)LD32(ent + 0x08);
                             int32_t type_id = (int32_t)LD32(ent + 0x0c);
-                            if ((type_id == 1 || type_id == 7 || type_id == 9) &&
-                                attr_id >= 1 && attr_id < 24) {
-                                weak_mask |= (1u << (uint32_t)attr_id);
+                            if (attr_id >= 1 && attr_id < 24) {
+                                uint32_t bit = 1u << (uint32_t)attr_id;
+                                if (type_id == 1 || type_id == 7 || type_id == 9 || type_id == 401) {
+                                    weak_mask |= bit;
+                                } else if (type_id == 2 || type_id == 402) {
+                                    resist_mask |= bit;
+                                } else if (type_id == 3) {
+                                    immune_mask |= bit;
+                                } else if (type_id == 4) {
+                                    absorb_mask |= bit;
+                                }
                             }
                         }
                     }
@@ -1596,6 +1607,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].max_hp = max_hp;
         out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);
         out[out_n].weak_mask = weak_mask;
+        out[out_n].resist_mask = resist_mask;
+        out[out_n].immune_mask = immune_mask;
+        out[out_n].absorb_mask = absorb_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
         if (prism_menu_enemy_status() && param) {
@@ -1861,6 +1875,9 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         }
 
         uint32_t weak_mask = 0;
+        uint32_t resist_mask = 0;
+        uint32_t immune_mask = 0;
+        uint32_t absorb_mask = 0;
         if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
@@ -1883,9 +1900,17 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                                 if ((int32_t)LD32(ent + 0x00) < 0) continue;
                                 int32_t attr_id = (int32_t)LD32(ent + 0x08);
                                 int32_t type_id = (int32_t)LD32(ent + 0x0c);
-                                if ((type_id == 1 || type_id == 7 || type_id == 9) &&
-                                    attr_id >= 1 && attr_id < 24) {
-                                    weak_mask |= (1u << (uint32_t)attr_id);
+                                if (attr_id >= 1 && attr_id < 24) {
+                                    uint32_t bit = 1u << (uint32_t)attr_id;
+                                    if (type_id == 1 || type_id == 7 || type_id == 9 || type_id == 401) {
+                                        weak_mask |= bit;
+                                    } else if (type_id == 2 || type_id == 402) {
+                                        resist_mask |= bit;
+                                    } else if (type_id == 3) {
+                                        immune_mask |= bit;
+                                    } else if (type_id == 4) {
+                                        absorb_mask |= bit;
+                                    }
                                 }
                             }
                         }
@@ -1907,6 +1932,9 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].max_hp = max_hp;
         out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);
         out[out_n].weak_mask = weak_mask;
+        out[out_n].resist_mask = resist_mask;
+        out[out_n].immune_mask = immune_mask;
+        out[out_n].absorb_mask = absorb_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
         if (prism_menu_enemy_status() && param) {

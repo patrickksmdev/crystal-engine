@@ -91,7 +91,10 @@ typedef struct {
     int32_t hp;       // current HP
     int32_t max_hp;   // max HP
     int32_t monster_id; // monster ID (0 if unavailable)
-    uint32_t weak_mask; // bitmask of weak Last.Defaine.AttributeType values
+    uint32_t weak_mask;   // bitmask of weak Last.Defaine.AttributeType values (+ bit 24 undead)
+    uint32_t resist_mask; // bitmask of half-damage resistances
+    uint32_t immune_mask; // bitmask of null/immune resistances
+    uint32_t absorb_mask; // bitmask of absorbed elements
     int32_t steal_id[2]; // StealContentId1/2 (0 = none)
     char steal_text[64]; // resolved localized steal name(s)
     char drop_text[4][48]; // up to 4 distinct resolved drop item names

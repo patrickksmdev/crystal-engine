@@ -49,7 +49,7 @@ uint32_t find_host_mem_type(VkPhysicalDevice gpu, uint32_t type_bits, VkMemoryPr
     return UINT32_MAX;
 }
 
-bool write_bmp_file(const std::string& path, const uint8_t* pixels, uint32_t w, uint32_t h, bool is_bgra) {
+bool write_bmp_file(const std::string& path, const uint8_t* pixels, uint32_t w, uint32_t h, VkFormat fmt) {
     const uint32_t row_bytes = (w * 3u + 3u) & ~3u;
     const uint32_t img_bytes = row_bytes * h;
     const uint32_t file_size = 54u + img_bytes;
@@ -70,15 +70,31 @@ bool write_bmp_file(const std::string& path, const uint8_t* pixels, uint32_t w, 
     memcpy(hdr + 34, &img_bytes, 4);
     fwrite(hdr, 1, sizeof(hdr), f);
     std::vector<uint8_t> row(row_bytes, 0);
+    const bool is_bgra = (fmt == VK_FORMAT_B8G8R8A8_UNORM || fmt == VK_FORMAT_B8G8R8A8_SRGB);
+    const bool is_a2b10 = (fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32);
+    const bool is_a2r10 = (fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
     for (int32_t y = (int32_t)h - 1; y >= 0; y--) {
         const uint8_t* src = pixels + (size_t)y * w * 4;
         for (uint32_t x = 0; x < w; x++) {
-            uint8_t c0 = src[x * 4 + 0];
-            uint8_t c1 = src[x * 4 + 1];
-            uint8_t c2 = src[x * 4 + 2];
-            row[x * 3 + 0] = is_bgra ? c0 : c2;  // B
-            row[x * 3 + 1] = c1;                 // G
-            row[x * 3 + 2] = is_bgra ? c2 : c0;  // R
+            uint8_t r, g, b;
+            if (is_a2b10 || is_a2r10) {
+                uint32_t p = 0;
+                memcpy(&p, src + x * 4, 4);
+                uint32_t c0 = (p & 0x3ffu) >> 2;
+                uint32_t c1 = ((p >> 10) & 0x3ffu) >> 2;
+                uint32_t c2 = ((p >> 20) & 0x3ffu) >> 2;
+                if (is_a2b10) { r = (uint8_t)c0; g = (uint8_t)c1; b = (uint8_t)c2; }
+                else          { b = (uint8_t)c0; g = (uint8_t)c1; r = (uint8_t)c2; }
+            } else {
+                uint8_t c0 = src[x * 4 + 0];
+                uint8_t c1 = src[x * 4 + 1];
+                uint8_t c2 = src[x * 4 + 2];
+                if (is_bgra) { b = c0; g = c1; r = c2; }
+                else         { r = c0; g = c1; b = c2; }
+            }
+            row[x * 3 + 0] = b;
+            row[x * 3 + 1] = g;
+            row[x * 3 + 2] = r;
         }
         fwrite(row.data(), 1, row_bytes, f);
     }
@@ -1142,9 +1158,8 @@ void nvn::present(Window& w, int index) {
             char stamp[32];
             strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", &lt);
             std::string out_path = dir + "/" + gid + "_" + stamp + ".bmp";
-            bool is_bgra = (shot_fmt == VK_FORMAT_B8G8R8A8_UNORM || shot_fmt == VK_FORMAT_B8G8R8A8_SRGB);
-            if (write_bmp_file(out_path, static_cast<const uint8_t*>(mapped), shot_w, shot_h, is_bgra)) {
-                NVN_LOG("[screenshot] saved %s (%ux%u)\n", out_path.c_str(), shot_w, shot_h);
+            if (write_bmp_file(out_path, static_cast<const uint8_t*>(mapped), shot_w, shot_h, shot_fmt)) {
+                NVN_LOG("[screenshot] saved %s (%ux%u fmt=%d)\n", out_path.c_str(), shot_w, shot_h, (int)shot_fmt);
             }
             vkUnmapMemory(c->device, shot_mem);
         }

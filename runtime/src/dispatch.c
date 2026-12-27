@@ -2167,14 +2167,17 @@ __attribute__((visibility("default"))) void f_7102d4f6e0(Cpu *c) { ff_udm_update
 static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    const uint64_t is_ff6 = (strcmp(game_id, "ff6") == 0);
+    const uint64_t en_off = is_ff6 ? 0x28ull : 0x18ull;
+    const uint64_t move_off = is_ff6 ? 0x38ull : 0x28ull;
     uint64_t lot = c->x[0];
-    int32_t before = (lot >= 0x10000ull) ? (int32_t)LD32(lot + 0x28) : 0;
+    int32_t before = (lot >= 0x10000ull) ? (int32_t)LD32(lot + move_off) : 0;
     orig(c);
     if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0) return;
-    if (lot < 0x10000ull || !LD8(lot + 0x18)) return;  // respect in-game toggle OFF
+    if (lot < 0x10000ull || !LD8(lot + en_off)) return;  // respect in-game toggle OFF
     float mult = crystal_menu_enc_mult();
     if (mult == 1.0f || mult <= 0.0f) return;
-    int32_t after = (int32_t)LD32(lot + 0x28);
+    int32_t after = (int32_t)LD32(lot + move_off);
     int32_t delta = after - before;
     if (delta == 0 || delta > 16 || delta < -16) return;  // ignore reset/init jumps
     static float s_accum = 0.0f;
@@ -2183,7 +2186,7 @@ static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) 
     s_accum -= (float)scaled;
     int32_t next = before + scaled;
     if (next < 0) next = 0;
-    ST32(lot + 0x28, (uint32_t)next);
+    ST32(lot + move_off, (uint32_t)next);
 }
 
 __attribute__((visibility("default"))) void f_71030190f0(Cpu *c) { ff_encounter_check_hook(c, 0x71030190f0ull, "ff1"); }

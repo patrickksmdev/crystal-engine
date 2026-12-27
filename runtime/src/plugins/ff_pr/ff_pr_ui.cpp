@@ -1,6 +1,7 @@
 #include "plugins/ff_pr/ff_pr_ui.h"
 
 #include "game_profile.h"
+#include "missable_data.h"
 #include "nnsdk/nvn/menu.h"
 
 #include <algorithm>
@@ -810,8 +811,12 @@ void draw_treasure_badge(VkExtent2D extent) {
                                     (snap.hidden_opened >= snap.hidden_total));
     const bool bs_done = !bs_ok || (bsnap.found >= bsnap.total);
     const bool all_done = tr_done && bs_done;
-    ImVec4 border_col = all_done ? ImVec4(0.35f, 0.85f, 0.45f, 0.80f)
-                                 : ImVec4(0.95f, 0.76f, 0.34f, 0.75f);
+    const int32_t cur_area_id = tr_ok ? snap.area_id : bsnap.area_id;
+    const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : nullptr;
+    const bool is_missable = !all_done && ff_is_missable_area(gid, cur_area_id);
+    ImVec4 border_col = all_done    ? ImVec4(0.35f, 0.85f, 0.45f, 0.80f)
+                      : is_missable ? ImVec4(1.00f, 0.62f, 0.16f, 0.92f)
+                                    : ImVec4(0.95f, 0.76f, 0.34f, 0.75f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.82f));
     ImGui::PushStyleColor(ImGuiCol_Border, border_col);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
@@ -826,6 +831,14 @@ void draw_treasure_badge(VkExtent2D extent) {
                               : "";
         if (area_name[0]) {
             ImGui::TextColored(ImVec4(0.86f, 0.89f, 0.94f, 0.95f), "%s", area_name);
+            if (is_missable) {
+                ImGui::SameLine(0.0f, 6.0f * scale);
+                crystal_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
+                                       IM_COL32(255, 198, 92, 255), scale, 0.78f);
+            }
+        } else if (is_missable) {
+            crystal_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
+                                   IM_COL32(255, 198, 92, 255), scale, 0.78f);
         }
         if (tr_ok && snap.chests_total > 0) {
             bool done = snap.chests_opened >= snap.chests_total;

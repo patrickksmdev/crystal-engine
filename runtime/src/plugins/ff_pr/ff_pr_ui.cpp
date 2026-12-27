@@ -24,6 +24,7 @@ std::atomic<bool> g_ff5_master_passives{false};  // FF5: keep mastered job passi
 std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat bonuses on all jobs
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
+std::atomic<bool> g_ff5_any_job_blue{false};     // FF5: learn Blue Magic on any job
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
 std::atomic<bool> g_enemy_hp{false};             // FF1-FF6: show world-space enemy HP bars
 std::atomic<bool> g_enemy_hp_text{false};        // FF1-FF6: show enemy HP numbers above bar
@@ -226,6 +227,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff5_all_equip.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff5_free_commands") {
         g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff5_any_job_blue") {
+        g_ff5_any_job_blue.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_atb") {
         g_enemy_atb.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_hp") {
@@ -273,6 +276,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff5_master_stats=%d\n", g_ff5_master_stats.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_any_job_blue=%d\n", g_ff5_any_job_blue.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp_text=%d\n", g_enemy_hp_text.load(std::memory_order_relaxed) ? 1 : 0);
@@ -316,6 +320,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_ff5_master_stats.store(false, std::memory_order_release);
             g_ff5_all_equip.store(false, std::memory_order_release);
             g_ff5_free_commands.store(false, std::memory_order_release);
+            g_ff5_any_job_blue.store(false, std::memory_order_release);
             g_enemy_atb.store(false, std::memory_order_release);
             g_enemy_hp.store(false, std::memory_order_release);
             g_enemy_hp_text.store(false, std::memory_order_release);
@@ -585,8 +590,17 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
                 "##ff5_free_commands",
                 "Free Command Slots (Experimental)",
                 "Unlock job command slots 2-4 and enable multi-ability slot mode. Switch job to refresh.",
-                &free_cmd, false, fonts, scale, false)) {
+                &free_cmd, false, fonts, scale, true)) {
             g_ff5_free_commands.store(free_cmd, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool any_blue = g_ff5_any_job_blue.load(std::memory_order_relaxed);
+        if (crystal_ui::setting_toggle_row(
+                "##ff5_any_job_blue",
+                "Learn Blue Magic on Any Job",
+                "Grant the Blue Mage innate Learning passive to every job. Switch job to refresh.",
+                &any_blue, false, fonts, scale, false)) {
+            g_ff5_any_job_blue.store(any_blue, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -1072,6 +1086,11 @@ bool crystal_menu_ff5_all_equip(void) {
 bool crystal_menu_ff5_free_commands(void) {
     crystal_menu_ensure_settings_loaded();
     return g_ff5_free_commands.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_ff5_any_job_blue(void) {
+    crystal_menu_ensure_settings_loaded();
+    return g_ff5_any_job_blue.load(std::memory_order_relaxed);
 }
 
 bool crystal_menu_enemy_atb(void) {

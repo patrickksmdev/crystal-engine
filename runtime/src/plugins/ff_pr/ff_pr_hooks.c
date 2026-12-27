@@ -21,6 +21,7 @@ extern bool crystal_menu_ff5_master_passives(void);
 extern bool crystal_menu_ff5_master_stats(void);
 extern bool crystal_menu_ff5_all_equip(void);
 extern bool crystal_menu_ff5_free_commands(void);
+extern bool crystal_menu_ff5_any_job_blue(void);
 
 static GuestFn ff5_resolve_orig(const char *sym_name) {
     void *h = gamelib_handle();
@@ -39,7 +40,9 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
         return;
     }
     uint32_t job_id = (uint32_t)c->x[2];
-    if (job_id == 1u || job_id == 22u || !crystal_menu_ff5_master_passives()) {
+    const bool do_master = (job_id != 1u && job_id != 22u && crystal_menu_ff5_master_passives());
+    const bool do_blue = (job_id != 10u && crystal_menu_ff5_any_job_blue());
+    if (!do_master && !do_blue) {
         orig(c);
         return;
     }
@@ -55,21 +58,33 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     orig(c);
     eq_list = owner ? LD64(owner + 0x20) : 0;
     int32_t cnt_after_job = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
-    c->x[0] = orig_x0;
-    c->x[1] = orig_x1;
-    c->x[2] = 1u;  // Freelancer (Suppin): apply/remove all mastered job passives
-    c->x[30] = orig_x30;
-    c->sp = orig_sp;
-    c->pc = addr;
-    orig(c);
+    if (do_master) {
+        c->x[0] = orig_x0;
+        c->x[1] = orig_x1;
+        c->x[2] = 1u;  // Freelancer (Suppin): apply/remove all mastered job passives
+        c->x[30] = orig_x30;
+        c->sp = orig_sp;
+        c->pc = addr;
+        orig(c);
+    }
+    if (do_blue) {
+        c->x[0] = orig_x0;
+        c->x[1] = orig_x1;
+        c->x[2] = 10u;  // Blue Mage: apply/remove innate Learning passive
+        c->x[30] = orig_x30;
+        c->sp = orig_sp;
+        c->pc = addr;
+        orig(c);
+    }
     eq_list = owner ? LD64(owner + 0x20) : 0;
     int32_t cnt_after_master = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
     c->x[30] = orig_x30;
     c->sp = orig_sp;
     in_hook = 0;
     if (log_count++ < 20) {
-        LOG("[ff5-mod] %s mastered passives for job %u (eq_abilities: %d -> %d -> %d)\n",
-            label, job_id, cnt_before, cnt_after_job, cnt_after_master);
+        LOG("[ff5-mod] %s passives for job %u (master=%d blue=%d eq_abilities: %d -> %d -> %d)\n",
+            label, job_id, do_master ? 1 : 0, do_blue ? 1 : 0,
+            cnt_before, cnt_after_job, cnt_after_master);
     }
 }
 

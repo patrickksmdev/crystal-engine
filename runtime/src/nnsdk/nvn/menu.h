@@ -31,6 +31,7 @@ bool crystal_menu_ff5_master_passives(void);
 bool crystal_menu_ff5_master_stats(void);
 bool crystal_menu_ff5_all_equip(void);
 bool crystal_menu_ff5_free_commands(void);
+bool crystal_menu_ff5_any_job_blue(void);
 bool crystal_menu_enemy_atb(void);
 bool crystal_menu_enemy_hp(void);
 bool crystal_menu_enemy_hp_text(void);

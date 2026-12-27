@@ -67,11 +67,32 @@ static void *guest_alloc(size_t sz, size_t align) {
     uint64_t data_addr = (heap_cur + sizeof(AllocHdr) + align - 1) & ~(uint64_t)(align - 1);
     uint64_t next = data_addr + cap;
     if (next > HLE_HEAP + HLE_HEAP_SIZE) {
+        // Fallback: reuse a larger free block from higher bins before failing.
+        if (bin != UINT64_MAX) {
+            for (uint64_t fb = bin + 1; fb < HEAP_NUM_BINS; fb++) {
+                if (!heap_bins[fb]) continue;
+                FreeNode *node = heap_bins[fb];
+                heap_bins[fb] = node->next;
+                AllocHdr *fh = (AllocHdr *)((uint8_t *)node - sizeof(AllocHdr));
+                fh->size = sz;
+                fh->magic = HEAP_MAGIC_USED;
+                if (heap_freed_bytes >= fh->cap) heap_freed_bytes -= fh->cap;
+                pthread_mutex_unlock(&heap_mtx);
+                return (void *)node;
+            }
+        }
         pthread_mutex_unlock(&heap_mtx);
-        FATAL("HLE_HEAP exhausted (requested %zu, cap %zu, free_bytes %llu)\n",
-              sz, cap, (unsigned long long)heap_freed_bytes);
+        FATAL("HLE_HEAP exhausted (requested %zu, align %zu, cap %zu, free_bytes %llu)\n",
+              sz, align, cap, (unsigned long long)heap_freed_bytes);
     }
     heap_cur = next;
+    static uint64_t warn_mark = 512ull << 20;
+    uint64_t used = heap_cur - HLE_HEAP;
+    if (used >= warn_mark) {
+        LOG("[heap] HLE_HEAP bump reached %llu MB (freed_pool=%llu MB)\n",
+            (unsigned long long)(used >> 20), (unsigned long long)(heap_freed_bytes >> 20));
+        warn_mark += 512ull << 20;
+    }
     pthread_mutex_unlock(&heap_mtx);
 
     AllocHdr *h = (AllocHdr *)(uintptr_t)(data_addr - sizeof(AllocHdr));

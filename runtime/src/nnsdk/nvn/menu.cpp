@@ -31,6 +31,8 @@
 
 extern "C" {
 extern char** g_launch_argv;
+extern const char* g_game_dir;
+extern void crystal_meta_session_flush(void);
 SDL_Window* hle_vi_get_window(void);
 void hle_vi_toggle_fullscreen(void);
 void hle_vi_set_window_size(int width, int height);
@@ -1223,7 +1225,14 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     }
     if (crystal_ui::secondary_button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
+            crystal_meta_session_flush();
             fflush(NULL);
+            if (g_game_dir && g_game_dir[0]) {
+                char* const restart_argv[] = {
+                    g_launch_argv[0], (char*)"--game", (char*)g_game_dir, nullptr
+                };
+                execv("/proc/self/exe", restart_argv);
+            }
             execv("/proc/self/exe", g_launch_argv);
         }
     }

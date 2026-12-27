@@ -1573,13 +1573,18 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                             int32_t attr_id = (int32_t)LD32(ent + 0x08);
                             int32_t type_id = (int32_t)LD32(ent + 0x0c);
                             if ((type_id == 1 || type_id == 7 || type_id == 9) &&
-                                attr_id >= 1 && attr_id < 31) {
+                                attr_id >= 1 && attr_id < 24) {
                                 weak_mask |= (1u << (uint32_t)attr_id);
                             }
                         }
                     }
                 }
             }
+        }
+        if (prism_menu_enemy_weak() && scanned && param &&
+            ff_pr_active_profile()->param_undead_off &&
+            LD8(param + ff_pr_active_profile()->param_undead_off)) {
+            weak_mask |= (1u << 24);  // undead -> weak to Cure/Recovery
         }
 
         out[out_n].ratio = ratio;
@@ -1879,13 +1884,17 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                                 int32_t attr_id = (int32_t)LD32(ent + 0x08);
                                 int32_t type_id = (int32_t)LD32(ent + 0x0c);
                                 if ((type_id == 1 || type_id == 7 || type_id == 9) &&
-                                    attr_id >= 1 && attr_id < 31) {
+                                    attr_id >= 1 && attr_id < 24) {
                                     weak_mask |= (1u << (uint32_t)attr_id);
                                 }
                             }
                         }
                     }
                 }
+            }
+            if (ff_pr_active_profile()->param_undead_off &&
+                LD8(param + ff_pr_active_profile()->param_undead_off)) {
+                weak_mask |= (1u << 24);  // undead -> weak to Cure/Recovery
             }
         }
 
@@ -2619,11 +2628,10 @@ uint32_t ff_pr_get_selected_attr_mask(void) {
     return __atomic_load_n(&g_ff_selected_attr_mask, __ATOMIC_RELAXED);
 }
 
-static void ff_set_selected_attr(int32_t attr_id, const char *src) {
-    uint32_t mask = (attr_id > 0 && attr_id < 31) ? (1u << (uint32_t)attr_id) : 0u;
+static void ff_set_selected_mask(uint32_t mask, const char *src) {
     uint32_t prev = __atomic_exchange_n(&g_ff_selected_attr_mask, mask, __ATOMIC_RELAXED);
     if (prev != mask) {
-        fprintf(stderr, "[ff_pr] weak-select (%s): attr_id=%d mask=0x%x\n", src, attr_id, mask);
+        fprintf(stderr, "[ff_pr] weak-select (%s): mask=0x%x\n", src, mask);
     }
 }
 
@@ -2631,13 +2639,25 @@ static inline int ff_is_guest_ptr(uint64_t p) {
     return p >= 0x7000000000ull && p < 0x8000000000ull && (p & 7ull) == 0;
 }
 
-static int32_t ff_read_ability_attr_id(uint64_t ability) {
-    if (!ff_is_guest_ptr(ability)) return 0;
+static uint32_t ff_read_ability_weak_mask(uint64_t ability) {
+    if (!ff_is_guest_ptr(ability)) return 0u;
     uint64_t arr = LD64(ability + 0x18ull);
-    if (!ff_is_guest_ptr(arr)) return 0;
+    if (!ff_is_guest_ptr(arr)) return 0u;
     uint32_t len = LD32(arr + 0x18u);
-    if (len <= 5u || len > 256u) return 0;
-    return (int32_t)LD32(arr + 0x34u);
+    if (len <= 5u || len > 256u) return 0u;
+    int32_t attr_id = (int32_t)LD32(arr + 0x34u);
+    if (attr_id > 0 && attr_id < 24) {
+        return 1u << (uint32_t)attr_id;
+    }
+    // Recovery spells (Cure/Cura/Curaga, etc.) have _attribute_id == 0 and
+    // _system_id == 1 (AbilitySystemType::Recovery). Map to synthetic undead bit.
+    if (len > 7u) {
+        int32_t sys_id = (int32_t)LD32(arr + 0x3cu);
+        if (sys_id == 1) {
+            return 1u << 24;
+        }
+    }
+    return 0u;
 }
 
 static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
@@ -2664,7 +2684,7 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
             }
         }
         uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
-        ff_set_selected_attr(ff_read_ability_attr_id(ability), "desc");
+        ff_set_selected_mask(ff_read_ability_weak_mask(ability), "desc");
     }
     orig(c);
 }
@@ -2683,7 +2703,7 @@ static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->battle_cmd_normal_init == addr) {
-        ff_set_selected_attr(0, "cmd_init");
+        ff_set_selected_mask(0u, "cmd_init");
     }
     orig(c);
 }
@@ -2695,9 +2715,9 @@ static void ff_target_set_ability_hook(Cpu *c, uint64_t addr) {
     if (prof && prof->target_set_ability == addr) {
         uint64_t ability = c->x[1];
         if (ff_is_guest_ptr(ability)) {
-            int32_t attr_id = ff_read_ability_attr_id(ability);
-            if (attr_id > 0) {
-                ff_set_selected_attr(attr_id, "target");
+            uint32_t mask = ff_read_ability_weak_mask(ability);
+            if (mask != 0u) {
+                ff_set_selected_mask(mask, "target");
             }
         }
     }
@@ -2709,7 +2729,7 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->target_reset == addr) {
-        ff_set_selected_attr(0, "target_reset");
+        ff_set_selected_mask(0u, "target_reset");
     }
     orig(c);
 }

@@ -1025,12 +1025,14 @@ void draw_enemy_overlays(VkExtent2D extent) {
             uint32_t matched = e.weak_mask & sel_attr_mask;
             if (matched != 0) {
                 int attr_id = 0;
-                for (int b = 1; b < 16; b++) {
+                for (int b = 1; b < 25; b++) {
                     if (matched & (1u << b)) { attr_id = b; break; }
                 }
                 const bool is_ff6 = g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0;
                 ImU32 acol = IM_COL32(255, 195, 70, 255);
-                if (is_ff6) {
+                if (attr_id == 24) {
+                    acol = IM_COL32(255, 248, 200, 255); // Recovery / Cure vs Undead
+                } else if (is_ff6) {
                     switch (attr_id) {
                         case 1: acol = IM_COL32(255, 105,  60, 255); break; // Flame
                         case 2: acol = IM_COL32(105, 215, 255, 255); break; // Cold
@@ -1077,7 +1079,9 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 // Map attr_id to canonical element kind:
                 // 0=Flame, 1=Ice/Cold, 2=Thunder, 3=Earth/Ground, 4=Water, 5=Poison, 6=Holy, 7=Wind
                 int elem = -1;
-                if (is_ff6) {
+                if (attr_id == 24) {
+                    elem = 6; // Radiant Holy star for Cure vs Undead
+                } else if (is_ff6) {
                     static const int kMap[9] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
                     if (attr_id >= 1 && attr_id <= 8) elem = kMap[attr_id];
                 } else {

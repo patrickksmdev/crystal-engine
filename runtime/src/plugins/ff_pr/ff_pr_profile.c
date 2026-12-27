@@ -153,6 +153,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x7102b8ae00ull,
         .ability_data_list_off = 0u,
         .ability_item_owned_off = 0u,
+        .param_undead_off = 0x150u,
     },
     {
         .id = "ff4",
@@ -269,6 +270,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x7102a911b0ull,
         .ability_data_list_off = 0x80u,
         .ability_item_owned_off = 0x18u,
+        .param_undead_off = 0x150u,
     },
     {
         .id = "ff6",
@@ -323,6 +325,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_set_ability = 0x710299c120ull,
         .target_reset = 0x710299d340ull,
         .ability_data_list_off = 0x80u,
+        .param_undead_off = 0x158u,
     },
 };
 

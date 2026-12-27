@@ -32,29 +32,29 @@
 extern "C" {
 extern char** g_launch_argv;
 extern const char* g_game_dir;
-extern void crystal_meta_session_flush(void);
+extern void prism_meta_session_flush(void);
 SDL_Window* hle_vi_get_window(void);
 void hle_vi_toggle_fullscreen(void);
 void hle_vi_set_window_size(int width, int height);
-const char* crystal_fs_mods_dir(void);
-int crystal_fs_mod_count(void);
-const char* crystal_fs_mod_name(int index);
-bool crystal_fs_mod_enabled(int index);
-void crystal_fs_mod_set_enabled(int index, bool enabled);
-uint64_t crystal_fs_mod_hit_count(int index);
-int crystal_fs_mod_conflicts(int index);
-bool crystal_fs_mod_move(int index, int delta);
-void crystal_fs_reload_mods(void);
-bool crystal_present_overlay_frame(void);
-const char* crystal_input_action_name(int idx);
-int crystal_input_get_key(int idx);
-void crystal_input_set_key(int idx, int scancode);
-int crystal_input_get_pad(int idx);
-void crystal_input_set_pad(int idx, int pad_code);
-void crystal_input_reset_defaults(void);
-const char* crystal_input_key_name(int scancode);
-const char* crystal_input_pad_name(int pad_code);
-int crystal_input_poll_capture(bool want_pad, int* out_code);
+const char* prism_fs_mods_dir(void);
+int prism_fs_mod_count(void);
+const char* prism_fs_mod_name(int index);
+bool prism_fs_mod_enabled(int index);
+void prism_fs_mod_set_enabled(int index, bool enabled);
+uint64_t prism_fs_mod_hit_count(int index);
+int prism_fs_mod_conflicts(int index);
+bool prism_fs_mod_move(int index, int delta);
+void prism_fs_reload_mods(void);
+bool prism_present_overlay_frame(void);
+const char* prism_input_action_name(int idx);
+int prism_input_get_key(int idx);
+void prism_input_set_key(int idx, int scancode);
+int prism_input_get_pad(int idx);
+void prism_input_set_pad(int idx, int pad_code);
+void prism_input_reset_defaults(void);
+const char* prism_input_key_name(int scancode);
+const char* prism_input_pad_name(int pad_code);
+int prism_input_poll_capture(bool want_pad, int* out_code);
 }
 
 namespace {
@@ -159,18 +159,18 @@ struct ImageTarget {
 std::unordered_map<uint64_t, ImageTarget> g_targets;
 
 std::string data_dir() {
-    const char* d = getenv("CRYSTAL_DATA");
+    const char* d = getenv("PRISM_DATA");
     if (!d || !d[0]) d = getenv("NIER_DATA");
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
 std::string ini_path() {
-    return data_dir() + "/crystal_settings.ini";
+    return data_dir() + "/prism_settings.ini";
 }
 
 std::string game_ini_path() {
     if (g_game_profile && g_game_profile->id && g_game_profile->id[0]) {
-        return data_dir() + "/crystal_settings_" + std::string(g_game_profile->id) + ".ini";
+        return data_dir() + "/prism_settings_" + std::string(g_game_profile->id) + ".ini";
     }
     return ini_path();
 }
@@ -257,14 +257,14 @@ void load_settings_once() {
                     g_skip_logos.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key.rfind("key_bind_", 0) == 0) {
                     int idx = atoi(key.c_str() + 9);
-                    if (idx >= 0 && idx < 16) crystal_input_set_key(idx, atoi(val));
+                    if (idx >= 0 && idx < 16) prism_input_set_key(idx, atoi(val));
                 } else if (key.rfind("pad_bind_", 0) == 0) {
                     int idx = atoi(key.c_str() + 9);
-                    if (idx >= 0 && idx < 16) crystal_input_set_pad(idx, atoi(val));
+                    if (idx >= 0 && idx < 16) prism_input_set_pad(idx, atoi(val));
                 }
             }
             // Post-process shader & color tuning are per-game (loaded from global as fallback
-            // on first read, then saved only to crystal_settings_<game_id>.ini).
+            // on first read, then saved only to prism_settings_<game_id>.ini).
             if (key == "post_shader") {
                 int m = std::clamp(atoi(val), 0, 3);
                 g_post_shader.store(m, std::memory_order_relaxed);
@@ -332,8 +332,8 @@ void save_settings() {
         fprintf(f, "button_glyphs=%d\n", g_button_glyphs.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
         for (int i = 0; i < 16; ++i) {
-            fprintf(f, "key_bind_%d=%d\n", i, crystal_input_get_key(i));
-            fprintf(f, "pad_bind_%d=%d\n", i, crystal_input_get_pad(i));
+            fprintf(f, "key_bind_%d=%d\n", i, prism_input_get_key(i));
+            fprintf(f, "pad_bind_%d=%d\n", i, prism_input_get_pad(i));
         }
         fclose(f);
     }
@@ -351,7 +351,7 @@ void save_settings() {
 
 int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Input, 3=Mods, 4=Cheats
 int g_preview_hold_frames = 0;  // temporarily fade F1 menu while adjusting visual sliders
-crystal_ui::UiFonts g_fonts{};
+prism_ui::UiFonts g_fonts{};
 
 void apply_style(float scale) {
     ImGuiStyle& s = ImGui::GetStyle();
@@ -377,8 +377,8 @@ void apply_style(float scale) {
     c[ImGuiCol_ChildBg] = ImVec4(0.088f, 0.105f, 0.148f, 0.96f);
     c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.09f, 0.13f, 0.99f);
     c[ImGuiCol_Border] = ImVec4(0.32f, 0.38f, 0.52f, 0.28f);
-    c[ImGuiCol_Text] = crystal_ui::kText;
-    c[ImGuiCol_TextDisabled] = crystal_ui::kTextMuted;
+    c[ImGuiCol_Text] = prism_ui::kText;
+    c[ImGuiCol_TextDisabled] = prism_ui::kTextMuted;
     c[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.16f, 0.22f, 1.00f);
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.24f, 0.33f, 1.00f);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.24f, 0.30f, 0.42f, 1.00f);
@@ -388,17 +388,17 @@ void apply_style(float scale) {
     c[ImGuiCol_Header] = ImVec4(0.18f, 0.23f, 0.33f, 1.00f);
     c[ImGuiCol_HeaderHovered] = ImVec4(0.24f, 0.30f, 0.42f, 1.00f);
     c[ImGuiCol_HeaderActive] = ImVec4(0.29f, 0.36f, 0.50f, 1.00f);
-    c[ImGuiCol_CheckMark] = crystal_ui::kAccent;
-    c[ImGuiCol_SliderGrab] = crystal_ui::kAccentDim;
-    c[ImGuiCol_SliderGrabActive] = crystal_ui::kAccent;
-    c[ImGuiCol_PlotHistogram] = crystal_ui::kAccent;
+    c[ImGuiCol_CheckMark] = prism_ui::kAccent;
+    c[ImGuiCol_SliderGrab] = prism_ui::kAccentDim;
+    c[ImGuiCol_SliderGrabActive] = prism_ui::kAccent;
+    c[ImGuiCol_PlotHistogram] = prism_ui::kAccent;
     c[ImGuiCol_Separator] = ImVec4(0.32f, 0.38f, 0.52f, 0.24f);
     c[ImGuiCol_TitleBg] = ImVec4(0.06f, 0.07f, 0.10f, 1.00f);
     c[ImGuiCol_TitleBgActive] = ImVec4(0.06f, 0.07f, 0.10f, 1.00f);
     c[ImGuiCol_ScrollbarBg] = ImVec4(0.05f, 0.06f, 0.09f, 0.40f);
     c[ImGuiCol_ScrollbarGrab] = ImVec4(0.34f, 0.39f, 0.49f, 0.72f);
-    c[ImGuiCol_ScrollbarGrabHovered] = crystal_ui::kAccentDim;
-    c[ImGuiCol_ScrollbarGrabActive] = crystal_ui::kAccent;
+    c[ImGuiCol_ScrollbarGrabHovered] = prism_ui::kAccentDim;
+    c[ImGuiCol_ScrollbarGrabActive] = prism_ui::kAccent;
     c[ImGuiCol_NavCursor] = ImVec4(0.41f, 0.75f, 1.00f, 0.95f);
 
     s.ScaleAllSizes(scale);
@@ -406,24 +406,24 @@ void apply_style(float scale) {
 }
 
 void draw_section_label(const char* title, float scale, bool restart_all = false) {
-    crystal_ui::push_bold(g_fonts);
+    prism_ui::push_bold(g_fonts);
     ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextColored(crystal_ui::kAccent, "%s", title);
+    ImGui::TextColored(prism_ui::kAccent, "%s", title);
     ImGui::SetWindowFontScale(1.0f);
-    crystal_ui::pop_bold(g_fonts);
+    prism_ui::pop_bold(g_fonts);
     if (restart_all) {
         ImGui::SameLine(0.0f, 8.0f * scale);
-        crystal_ui::draw_badge("Restart", IM_COL32(238, 175, 62, 42), IM_COL32(246, 198, 102, 240), scale, 0.76f);
+        prism_ui::draw_badge("Restart", IM_COL32(238, 175, 62, 42), IM_COL32(246, 198, 102, 240), scale, 0.76f);
     }
     ImGui::Spacing();
-    crystal_ui::draw_row_divider(0.24f);
+    prism_ui::draw_row_divider(0.24f);
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 }
 
 void draw_desc(const char* text) {
     ImGui::SetWindowFontScale(0.90f);
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(crystal_ui::kTextMuted, "%s", text);
+    ImGui::TextColored(prism_ui::kTextMuted, "%s", text);
     ImGui::PopTextWrapPos();
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Spacing();
@@ -437,7 +437,7 @@ void draw_slider_float_row(const char* id, const char* title, const char* desc, 
     const float ctrl_w = std::min(210.0f * scale, avail * 0.44f);
     const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
     float row_y = ImGui::GetCursorPosY();
-    crystal_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
+    prism_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
     float end_y = ImGui::GetCursorPosY();
 
     ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
@@ -462,7 +462,7 @@ void draw_slider_float_row(const char* id, const char* title, const char* desc, 
 
     ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
     if (divider_after) {
-        crystal_ui::draw_row_divider();
+        prism_ui::draw_row_divider();
         ImGui::Dummy(ImVec2(0, 6.0f * scale));
     }
 }
@@ -475,7 +475,7 @@ bool draw_combo_row(const char* id, const char* title, const char* desc, int* cu
     const float ctrl_w = std::min(230.0f * scale, avail * 0.46f);
     const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
     float row_y = ImGui::GetCursorPosY();
-    crystal_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
+    prism_ui::draw_setting_label_col(title, desc, needs_restart, g_fonts, left_w, scale);
     float end_y = ImGui::GetCursorPosY();
 
     ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
@@ -485,7 +485,7 @@ bool draw_combo_row(const char* id, const char* title, const char* desc, int* cu
 
     ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
     if (divider_after) {
-        crystal_ui::draw_row_divider();
+        prism_ui::draw_row_divider();
         ImGui::Dummy(ImVec2(0, 6.0f * scale));
     }
     return changed;
@@ -587,7 +587,7 @@ bool ensure_imgui_locked(nvn::VkContext* c, SDL_Window* win, VkFormat format, ui
     io.IniFilename = nullptr;  // keep ImGui layout stateless
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-    g_fonts = crystal_ui::load_ui_fonts();
+    g_fonts = prism_ui::load_ui_fonts();
 
     if (!ImGui_ImplSDL2_InitForVulkan(win)) {
         NVN_LOG("[menu] ImGui_ImplSDL2_InitForVulkan failed\n");
@@ -694,12 +694,12 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
     if (previewing) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.28f);
     bool open = g_open.load(std::memory_order_relaxed);
-    if (!ImGui::Begin("##crystal_engine_overlay", &open,
+    if (!ImGui::Begin("##prism_recomp_overlay", &open,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove)) {
         ImGui::End();
         if (previewing) ImGui::PopStyleVar();
-        if (!open) crystal_menu_close();
+        if (!open) prism_menu_close();
         return;
     }
 
@@ -715,29 +715,29 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
     ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding,
                       ImGuiWindowFlags_NoNav);
-    crystal_ui::push_bold(g_fonts);
+    prism_ui::push_bold(g_fonts);
     ImGui::SetWindowFontScale(1.04f);
-    ImGui::TextColored(crystal_ui::kAccent, "CRYSTAL-ENGINE");
+    ImGui::TextColored(prism_ui::kAccent, "PRISM RECOMP");
     ImGui::SetWindowFontScale(1.0f);
-    crystal_ui::pop_bold(g_fonts);
+    prism_ui::pop_bold(g_fonts);
     ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextColored(crystal_ui::kTextDim, "%s",
+    ImGui::TextColored(prism_ui::kTextDim, "%s",
                        (g_game_profile && g_game_profile->name) ? g_game_profile->name : "Pixel Remaster");
-    ImGui::TextColored(crystal_ui::kTextDim, "Settings • %s", CRYSTAL_ENGINE_VERSION);
+    ImGui::TextColored(prism_ui::kTextDim, "Settings • %s", PRISM_RECOMP_VERSION);
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Spacing();
-    crystal_ui::draw_row_divider(0.24f);
+    prism_ui::draw_row_divider(0.24f);
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 
     if (g_remap_idx >= 0) {
         int code = 0;
-        int rc = crystal_input_poll_capture(g_remap_pad, &code);
+        int rc = prism_input_poll_capture(g_remap_pad, &code);
         if (!g_remap_armed) {
             if (rc == 0) g_remap_armed = true;
             else if (rc < 0) g_remap_idx = -1;
         } else if (rc > 0) {
-            if (g_remap_pad) crystal_input_set_pad(g_remap_idx, code);
-            else crystal_input_set_key(g_remap_idx, code);
+            if (g_remap_pad) prism_input_set_pad(g_remap_idx, code);
+            else prism_input_set_key(g_remap_idx, code);
             g_remap_idx = -1;
             g_remap_armed = false;
             save_settings();
@@ -760,11 +760,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
     for (int i = 0; i < kNumTabs; ++i) {
-        if (g_active_tab == i) crystal_ui::push_bold(g_fonts);
+        if (g_active_tab == i) prism_ui::push_bold(g_fonts);
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
             next_tab = i;
         }
-        if (g_active_tab == i) crystal_ui::pop_bold(g_fonts);
+        if (g_active_tab == i) prism_ui::pop_bold(g_fonts);
         ImGui::Dummy(ImVec2(0, 2.0f * scale));
     }
     ImGui::EndChild();
@@ -806,11 +806,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     }
 
     // Active tab header
-    crystal_ui::push_bold(g_fonts);
+    prism_ui::push_bold(g_fonts);
     ImGui::SetWindowFontScale(1.36f);
-    ImGui::TextColored(crystal_ui::kText, "%s", tabs[g_active_tab]);
+    ImGui::TextColored(prism_ui::kText, "%s", tabs[g_active_tab]);
     ImGui::SetWindowFontScale(1.0f);
-    crystal_ui::pop_bold(g_fonts);
+    prism_ui::pop_bold(g_fonts);
     ImGui::Dummy(ImVec2(0, 8.0f * scale));
 
     if (g_active_tab == 0) {
@@ -827,7 +827,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
         Uint32 flags = win ? SDL_GetWindowFlags(win) : 0;
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
-        if (crystal_ui::setting_toggle_row("##m_fs", "Fullscreen Borderless",
+        if (prism_ui::setting_toggle_row("##m_fs", "Fullscreen Borderless",
                                            "Switches between borderless desktop fullscreen and a resizable window (F11 / Alt+Enter).",
                                            &is_fs, false, g_fonts, scale)) {
             hle_vi_toggle_fullscreen();
@@ -860,7 +860,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             const float ctrl_w = std::min(230.0f * scale, avail * 0.46f);
             const float left_w = std::max(120.0f * scale, avail - ctrl_w - 16.0f * scale);
             float row_y = ImGui::GetCursorPosY();
-            crystal_ui::draw_setting_label_col("Window Resolution", swap_info, false, g_fonts, left_w, scale);
+            prism_ui::draw_setting_label_col("Window Resolution", swap_info, false, g_fonts, left_w, scale);
             float end_y = ImGui::GetCursorPosY();
             ImGui::SetCursorPos(ImVec2(start_x + avail - ctrl_w,
                                        row_y + std::max(0.0f, ((end_y - row_y) - 32.0f * scale) * 0.5f)));
@@ -889,7 +889,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_section_label("PERFORMANCE & IMAGE QUALITY", scale);
 
         bool show_fps = !flag_exists("sin_fps");
-        if (crystal_ui::setting_toggle_row("##m_fps", "Show FPS Counter",
+        if (prism_ui::setting_toggle_row("##m_fps", "Show FPS Counter",
                                            "Displays the live frame rate overlay on screen.",
                                            &show_fps, false, g_fonts, scale)) {
             set_flag_file("sin_fps", !show_fps);
@@ -967,7 +967,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 nvn::postprocess::set_gamma(v);
                 save_settings();
             }
-            if (crystal_ui::secondary_button("Reset Color##post", ImVec2(120.0f * scale, 26.0f * scale))) {
+            if (prism_ui::secondary_button("Reset Color##post", ImVec2(120.0f * scale, 26.0f * scale))) {
                 g_post_saturation.store(1.0f, std::memory_order_release);
                 g_post_contrast.store(1.0f, std::memory_order_release);
                 g_post_gamma.store(1.0f, std::memory_order_release);
@@ -1011,7 +1011,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
 
         bool mute = g_mute.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row("##m_mute", "Mute Audio",
+        if (prism_ui::setting_toggle_row("##m_mute", "Mute Audio",
                                            "Silences all game audio immediately without losing your volume level.",
                                            &mute, false, g_fonts, scale, false)) {
             g_mute.store(mute, std::memory_order_release);
@@ -1090,12 +1090,12 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
         const char* accept_lbl = (glyph_style == 2) ? "A" : (glyph_style == 3) ? "Cross" : "A";
         ImGui::SetWindowFontScale(0.86f);
-        ImGui::TextColored(crystal_ui::kTextDim,
+        ImGui::TextColored(prism_ui::kTextDim,
                            "Click or press %s on a slot, then press the new key/button (Esc cancels).", accept_lbl);
         ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine(ImGui::GetContentRegionAvail().x - 124.0f * scale);
-        if (crystal_ui::secondary_button("Reset Defaults", ImVec2(124.0f * scale, 28.0f * scale))) {
-            crystal_input_reset_defaults();
+        if (prism_ui::secondary_button("Reset Defaults", ImVec2(124.0f * scale, 28.0f * scale))) {
+            prism_input_reset_defaults();
             g_remap_idx = -1;
             save_settings();
         }
@@ -1107,11 +1107,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         const float key_x = pad_x - col_w - 10.0f * scale;
 
         ImGui::SetWindowFontScale(0.82f);
-        ImGui::TextColored(crystal_ui::kTextMuted, "Action");
+        ImGui::TextColored(prism_ui::kTextMuted, "Action");
         ImGui::SameLine(key_x);
-        ImGui::TextColored(crystal_ui::kTextMuted, "Keyboard");
+        ImGui::TextColored(prism_ui::kTextMuted, "Keyboard");
         ImGui::SameLine(pad_x);
-        ImGui::TextColored(crystal_ui::kTextMuted, "Controller");
+        ImGui::TextColored(prism_ui::kTextMuted, "Controller");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::Spacing();
 
@@ -1119,13 +1119,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             const bool cap_key = (g_remap_idx == i && !g_remap_pad);
             const bool cap_pad = (g_remap_idx == i && g_remap_pad);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(crystal_ui::kText, "%s", crystal_input_action_name(i));
+            ImGui::TextColored(prism_ui::kText, "%s", prism_input_action_name(i));
             ImGui::SameLine(key_x);
             char kb_lbl[64];
             snprintf(kb_lbl, sizeof(kb_lbl), "%s##kb_%d",
-                     cap_key ? "Press key..." : crystal_input_key_name(crystal_input_get_key(i)), i);
-            if (cap_key ? crystal_ui::primary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))
-                        : crystal_ui::secondary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))) {
+                     cap_key ? "Press key..." : prism_input_key_name(prism_input_get_key(i)), i);
+            if (cap_key ? prism_ui::primary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))
+                        : prism_ui::secondary_button(kb_lbl, ImVec2(col_w, 28.0f * scale))) {
                 g_remap_idx = i;
                 g_remap_pad = false;
                 g_remap_armed = false;
@@ -1133,9 +1133,9 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             ImGui::SameLine(pad_x);
             char pd_lbl[64];
             snprintf(pd_lbl, sizeof(pd_lbl), "%s##pd_%d",
-                     cap_pad ? "Press button..." : crystal_input_pad_name(crystal_input_get_pad(i)), i);
-            if (cap_pad ? crystal_ui::primary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))
-                        : crystal_ui::secondary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))) {
+                     cap_pad ? "Press button..." : prism_input_pad_name(prism_input_get_pad(i)), i);
+            if (cap_pad ? prism_ui::primary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))
+                        : prism_ui::secondary_button(pd_lbl, ImVec2(col_w, 28.0f * scale))) {
                 g_remap_idx = i;
                 g_remap_pad = true;
                 g_remap_armed = false;
@@ -1156,7 +1156,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
 
         bool turbo_on = g_map_turbo_on.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
+        if (prism_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
                                            "Fast-forward map/field gameplay using F2 / Turbo Hotkey (or hold F3).",
                                            &turbo_on, false, g_fonts, scale)) {
             g_map_turbo_on.store(turbo_on, std::memory_order_release);
@@ -1166,7 +1166,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
         if (g_game_profile && (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0)) {
             bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##auto_turbo_battle",
                     "Auto-Turbo in Battle",
                     "Automatically enable configured Turbo speed during battles and return to 1x afterwards.",
@@ -1177,7 +1177,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         {
             bool skip_logos = g_skip_logos.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##skip_logos",
                     "Skip Intro Logos",
                     "Skip Square Enix and copyright splash screens on startup (FF I - VI; global setting).",
@@ -1213,11 +1213,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_section_label("LAYEREDFS MODS", scale, true);
 
         ImGui::SetWindowFontScale(0.86f);
-        ImGui::TextColored(crystal_ui::kTextDim, "%s", crystal_fs_mods_dir());
+        ImGui::TextColored(prism_ui::kTextDim, "%s", prism_fs_mods_dir());
         ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine();
-        if (crystal_ui::secondary_button("Open Folder##mods", ImVec2(0, 0))) {
-            const char* dir = crystal_fs_mods_dir();
+        if (prism_ui::secondary_button("Open Folder##mods", ImVec2(0, 0))) {
+            const char* dir = prism_fs_mods_dir();
             if (dir && dir[0]) {
                 pid_t pid = fork();
                 if (pid == 0) {
@@ -1228,18 +1228,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             }
         }
         ImGui::SameLine();
-        if (crystal_ui::secondary_button("Refresh##mods", ImVec2(0, 0))) {
-            crystal_fs_reload_mods();
+        if (prism_ui::secondary_button("Refresh##mods", ImVec2(0, 0))) {
+            prism_fs_reload_mods();
         }
         ImGui::Spacing();
-        const int count = crystal_fs_mod_count();
+        const int count = prism_fs_mod_count();
         if (count == 0) {
             draw_desc("No mods found. Place each mod in its own folder as <mod_name>/romfs/<path> or <mod_name>/<path>.");
         } else {
             for (int i = 0; i < count; i++) {
-                bool en = crystal_fs_mod_enabled(i);
-                const uint64_t hits = crystal_fs_mod_hit_count(i);
-                const int conflicts = crystal_fs_mod_conflicts(i);
+                bool en = prism_fs_mod_enabled(i);
+                const uint64_t hits = prism_fs_mod_hit_count(i);
+                const int conflicts = prism_fs_mod_conflicts(i);
                 char id_buf[32];
                 char desc_buf[128];
                 snprintf(id_buf, sizeof id_buf, "##mod_%d", i);
@@ -1259,28 +1259,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                              conflicts, conflicts == 1 ? "" : "s");
                     mod_desc = desc_buf;
                 }
-                if (crystal_ui::setting_toggle_row(id_buf, crystal_fs_mod_name(i), mod_desc,
+                if (prism_ui::setting_toggle_row(id_buf, prism_fs_mod_name(i), mod_desc,
                                                    &en, false, g_fonts, scale, false)) {
-                    crystal_fs_mod_set_enabled(i, en);
+                    prism_fs_mod_set_enabled(i, en);
                 }
                 if (count > 1) {
                     char up_id[32], dn_id[32];
                     snprintf(up_id, sizeof up_id, "Up##mod_up_%d", i);
                     snprintf(dn_id, sizeof dn_id, "Down##mod_dn_%d", i);
                     ImGui::BeginDisabled(i == 0);
-                    if (crystal_ui::secondary_button(up_id, ImVec2(56.0f * scale, 22.0f * scale))) {
-                        crystal_fs_mod_move(i, -1);
+                    if (prism_ui::secondary_button(up_id, ImVec2(56.0f * scale, 22.0f * scale))) {
+                        prism_fs_mod_move(i, -1);
                     }
                     ImGui::EndDisabled();
                     ImGui::SameLine(0.0f, 6.0f * scale);
                     ImGui::BeginDisabled(i + 1 >= count);
-                    if (crystal_ui::secondary_button(dn_id, ImVec2(64.0f * scale, 22.0f * scale))) {
-                        crystal_fs_mod_move(i, +1);
+                    if (prism_ui::secondary_button(dn_id, ImVec2(64.0f * scale, 22.0f * scale))) {
+                        prism_fs_mod_move(i, +1);
                     }
                     ImGui::EndDisabled();
                     if (conflicts > 0) {
                         ImGui::SameLine(0.0f, 8.0f * scale);
-                        crystal_ui::draw_badge("CONFLICT", IM_COL32(255, 158, 42, 48),
+                        prism_ui::draw_badge("CONFLICT", IM_COL32(255, 158, 42, 48),
                                                IM_COL32(255, 198, 92, 255), scale, 0.74f);
                     }
                     if (i + 1 < count) ImGui::Separator();
@@ -1343,20 +1343,20 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PopStyleColor();
 
     // Footer bar with keycap hints
-    crystal_ui::draw_row_divider(0.24f);
+    prism_ui::draw_row_divider(0.24f);
     ImGui::SetCursorPos(ImVec2(20.0f * scale, body_h + 15.0f * scale));
-    crystal_ui::draw_keycap_hint("F1", "Toggle", scale);
+    prism_ui::draw_keycap_hint("F1", "Toggle", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint("Esc", "Close", scale);
+    prism_ui::draw_keycap_hint("Esc", "Close", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint("F11", "Fullscreen", scale);
+    prism_ui::draw_keycap_hint("F11", "Fullscreen", scale);
     const int gstyle = std::clamp(g_button_glyphs.load(std::memory_order_relaxed), 0, 3);
     const char* lr_hint = (gstyle == 2) ? "LB/RB" : (gstyle == 3) ? "L1/R1" : "L/R";
     const char* back_hint = (gstyle == 2) ? "B" : (gstyle == 3) ? "Circle" : "B";
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint(lr_hint, "Tabs", scale);
+    prism_ui::draw_keycap_hint(lr_hint, "Tabs", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint(back_hint, "Close", scale);
+    prism_ui::draw_keycap_hint(back_hint, "Close", scale);
 
     ImGui::SameLine(w - 236.0f * scale);
     ImGui::SetCursorPosY(body_h + 10.0f * scale);
@@ -1365,9 +1365,9 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::SetKeyboardFocusHere();
         g_focus_footer_pending = false;
     }
-    if (crystal_ui::secondary_button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
+    if (prism_ui::secondary_button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
-            crystal_meta_session_flush();
+            prism_meta_session_flush();
             fflush(NULL);
             if (g_game_dir && g_game_dir[0]) {
                 char* const restart_argv[] = {
@@ -1381,7 +1381,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     const bool restart_focused = ImGui::IsItemFocused();
     ImGui::SameLine(w - 116.0f * scale);
     ImGui::SetCursorPosY(body_h + 10.0f * scale);
-    if (crystal_ui::primary_button("Close", ImVec2(96.0f * scale, 32.0f * scale))) {
+    if (prism_ui::primary_button("Close", ImVec2(96.0f * scale, 32.0f * scale))) {
         open = false;
     }
     const bool close_focused = ImGui::IsItemFocused();
@@ -1393,18 +1393,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
     ImGui::End();
     if (previewing) ImGui::PopStyleVar();
-    if (!open) crystal_menu_close();
+    if (!open) prism_menu_close();
 }
 
 }  // namespace
 
 extern "C" {
 
-bool crystal_menu_is_open(void) {
+bool prism_menu_is_open(void) {
     return g_open.load(std::memory_order_acquire);
 }
 
-void crystal_menu_toggle(void) {
+void prism_menu_toggle(void) {
     load_settings_once();
     bool prev = g_open.load(std::memory_order_relaxed);
     bool next = !prev;
@@ -1425,7 +1425,7 @@ void crystal_menu_toggle(void) {
     NVN_LOG("[menu] %s\n", next ? "opened" : "closed");
 }
 
-void crystal_menu_close(void) {
+void prism_menu_close(void) {
     if (!g_open.exchange(false, std::memory_order_acq_rel)) return;
     if (SDL_Window* win = hle_vi_get_window()) {
         Uint32 flags = SDL_GetWindowFlags(win);
@@ -1435,7 +1435,7 @@ void crystal_menu_close(void) {
     NVN_LOG("[menu] closed\n");
 }
 
-int crystal_menu_turbo_factor(void) {
+int prism_menu_turbo_factor(void) {
     if (g_open.load(std::memory_order_relaxed)) return 1;
     const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     const bool active = g_turbo_held.load(std::memory_order_relaxed) ||
@@ -1449,36 +1449,36 @@ int crystal_menu_turbo_factor(void) {
     return 1;
 }
 
-void crystal_menu_ensure_settings_loaded(void) {
+void prism_menu_ensure_settings_loaded(void) {
     load_settings_once();
 }
 
-int crystal_menu_turbo_pad_bind(void) {
+int prism_menu_turbo_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
 }
 
-int crystal_menu_auto_turbo_pad_bind(void) {
+int prism_menu_auto_turbo_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_auto_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
 }
 
-int crystal_menu_pad_bind(void) {
+int prism_menu_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_menu_pad_bind.load(std::memory_order_relaxed), 0, 3);
 }
 
-int crystal_menu_screenshot_pad_bind(void) {
+int prism_menu_screenshot_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_screenshot_pad_bind.load(std::memory_order_relaxed), 0, 4);
 }
 
-bool crystal_menu_skip_logos(void) {
+bool prism_menu_skip_logos(void) {
     load_settings_once();
     return g_skip_logos.load(std::memory_order_relaxed);
 }
 
-void crystal_set_in_battle(bool in_battle) {
+void prism_set_in_battle(bool in_battle) {
     bool prev = g_in_battle.exchange(in_battle, std::memory_order_acq_rel);
     if (!prev && in_battle) {
         // Entering battle: start ON only if Auto-Turbo is enabled.
@@ -1487,11 +1487,11 @@ void crystal_set_in_battle(bool in_battle) {
     }
 }
 
-void crystal_menu_set_turbo_held(bool held) {
+void prism_menu_set_turbo_held(bool held) {
     g_turbo_held.store(held, std::memory_order_release);
 }
 
-void crystal_menu_toggle_turbo(void) {
+void prism_menu_toggle_turbo(void) {
     const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     auto& active = in_battle ? g_battle_turbo_on : g_map_turbo_on;
     auto& target = in_battle ? g_turbo_battle_speed : g_turbo_speed;
@@ -1512,7 +1512,7 @@ void crystal_menu_toggle_turbo(void) {
     save_settings();
 }
 
-void crystal_menu_toggle_auto_turbo(void) {
+void prism_menu_toggle_auto_turbo(void) {
     bool next = !g_auto_turbo_battle.load(std::memory_order_relaxed);
     g_auto_turbo_battle.store(next, std::memory_order_release);
     if (g_in_battle.load(std::memory_order_relaxed)) {
@@ -1525,8 +1525,8 @@ void crystal_menu_toggle_auto_turbo(void) {
     NVN_LOG("[auto-turbo] %s\n", next ? "ON" : "OFF");
 }
 
-uint64_t crystal_game_ticks(uint64_t real_ticks) {
-    const uint64_t factor = (uint64_t)std::clamp(crystal_menu_turbo_factor(), 1, 4);
+uint64_t prism_game_ticks(uint64_t real_ticks) {
+    const uint64_t factor = (uint64_t)std::clamp(prism_menu_turbo_factor(), 1, 4);
     std::lock_guard lock(g_vclock_mu);
     if (g_vclock_last_real == 0) {
         g_vclock_last_real = real_ticks;
@@ -1541,7 +1541,7 @@ uint64_t crystal_game_ticks(uint64_t real_ticks) {
     return g_vclock_virt;
 }
 
-int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
+int prism_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
     const char* vd = getenv("SDL_VIDEODRIVER");
     if (vd && strcmp(vd, "dummy") == 0) return -1;
     if (!hle_vi_get_window()) return -1;
@@ -1604,7 +1604,7 @@ int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
                 g_swkbd_done = true;
                 g_swkbd_accepted = true;
             } else if (ev.type == SDL_MOUSEBUTTONDOWN) {
-                crystal_menu_push_event(&ev);
+                prism_menu_push_event(&ev);
                 saw_mouse_down = true;
             } else if (ev.type == SDL_MOUSEBUTTONUP && saw_mouse_down) {
                 // Requeue so ImGui renders one frame with MouseDown=true before release.
@@ -1612,7 +1612,7 @@ int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
                 break;
             } else if (ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP ||
                        ev.type == SDL_MOUSEWHEEL || ev.type == SDL_WINDOWEVENT) {
-                crystal_menu_push_event(&ev);
+                prism_menu_push_event(&ev);
             }
         }
 
@@ -1620,7 +1620,7 @@ int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
             std::lock_guard lock(g_swkbd_mu);
             if (g_swkbd_done) break;
         }
-        if (crystal_present_overlay_frame()) {
+        if (prism_present_overlay_frame()) {
             SDL_Delay(2);
         } else {
             std::unique_lock lock(g_swkbd_mu);
@@ -1650,7 +1650,7 @@ int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
     return result;
 }
 
-void crystal_menu_push_event(const void* sdl_event) {
+void prism_menu_push_event(const void* sdl_event) {
     if (!sdl_event) return;
     std::lock_guard lock(g_event_mu);
     if (g_pending_events.size() < 256) {
@@ -1658,39 +1658,39 @@ void crystal_menu_push_event(const void* sdl_event) {
     }
 }
 
-float crystal_menu_master_volume(void) {
+float prism_menu_master_volume(void) {
     load_settings_once();
     if (g_mute.load(std::memory_order_relaxed)) return 0.0f;
     return g_volume.load(std::memory_order_relaxed);
 }
 
-int crystal_menu_operation_mode(void) {
+int prism_menu_operation_mode(void) {
     load_settings_once();
     return g_op_mode.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_fullscreen(void) {
+bool prism_menu_fullscreen(void) {
     load_settings_once();
     return g_fullscreen.load(std::memory_order_relaxed);
 }
 
-void crystal_menu_set_fullscreen(bool fullscreen) {
+void prism_menu_set_fullscreen(bool fullscreen) {
     load_settings_once();
     g_fullscreen.store(fullscreen, std::memory_order_release);
     save_settings();
 }
 
-int crystal_menu_window_width(void) {
+int prism_menu_window_width(void) {
     load_settings_once();
     return g_win_width.load(std::memory_order_relaxed);
 }
 
-int crystal_menu_window_height(void) {
+int prism_menu_window_height(void) {
     load_settings_once();
     return g_win_height.load(std::memory_order_relaxed);
 }
 
-void crystal_menu_set_window_size(int width, int height) {
+void prism_menu_set_window_size(int width, int height) {
     if (width < 320 || width > 7680 || height < 240 || height > 4320) return;
     load_settings_once();
     g_win_width.store(width, std::memory_order_release);
@@ -1698,12 +1698,12 @@ void crystal_menu_set_window_size(int width, int height) {
     save_settings();
 }
 
-int crystal_menu_render_scale(void) {
+int prism_menu_render_scale(void) {
     load_settings_once();
     return g_render_scale.load(std::memory_order_relaxed);
 }
 
-float crystal_menu_fsr_sharpness(void) {
+float prism_menu_fsr_sharpness(void) {
     load_settings_once();
     return g_fsr_sharpness.load(std::memory_order_relaxed);
 }
@@ -1720,7 +1720,7 @@ void draw_swkbd_ui(VkExtent2D extent) {
     ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(w, 0.0f), ImGuiCond_Always);
 
-    if (!ImGui::Begin("##crystal_swkbd", nullptr,
+    if (!ImGui::Begin("##prism_swkbd", nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                           ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -1819,7 +1819,7 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 6.0f * scale));
-    if (ImGui::Begin("##crystal_turbo_badge", nullptr,
+    if (ImGui::Begin("##prism_turbo_badge", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
@@ -1853,7 +1853,7 @@ void draw_toast(VkExtent2D extent, bool below_turbo) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 6.0f * scale));
-    if (ImGui::Begin("##crystal_toast", nullptr,
+    if (ImGui::Begin("##prism_toast", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
@@ -1867,7 +1867,7 @@ void draw_toast(VkExtent2D extent, bool below_turbo) {
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
-    const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
+    const int turbo = (menu_open || swkbd_open) ? 1 : prism_menu_turbo_factor();
     const bool has_toast = !menu_open && !swkbd_open && has_active_toast();
     const bool has_atb = !menu_open && !swkbd_open && ff_pr::ui::has_enemy_overlay();
     const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(g_in_battle.load(std::memory_order_relaxed));

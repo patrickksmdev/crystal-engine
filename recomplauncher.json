@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Final Fantasy I-VI Pixel Remaster (Crystal Engine)",
-  "repo": "patrickksmdev/crystal-engine",
+  "name": "Final Fantasy I-VI Pixel Remaster (Prism Recomp)",
+  "repo": "patrickksmdev/prism-recomp",
   "inputs": [
     {
       "id": "game",
@@ -20,8 +20,8 @@
   ],
   "start": {
     "program": [
-      "CrystalEngine-x86_64.AppImage",
-      "crystal_engine"
+      "PrismRecomp-x86_64.AppImage",
+      "prism_recomp"
     ],
     "opens": "game",
     "args": [
@@ -29,13 +29,13 @@
       "{input:game}"
     ],
     "env": {
-      "CRYSTAL_DATA": "{data}"
+      "PRISM_DATA": "{data}"
     }
   },
   "prepare": {
     "program": [
-      "CrystalEngine-x86_64.AppImage",
-      "crystal_engine"
+      "PrismRecomp-x86_64.AppImage",
+      "prism_recomp"
     ],
     "args": [
       "--prepare",
@@ -43,11 +43,11 @@
       "{input:game}"
     ],
     "env": {
-      "CRYSTAL_DATA": "{data}"
+      "PRISM_DATA": "{data}"
     },
-    "label": "Build game library (libcrystal_game.so)",
+    "label": "Build game library (libprism_game.so)",
     "done": [
-      "{data}/libcrystal_game.so"
+      "{data}/libprism_game.so"
     ]
   },
   "saves": [
@@ -73,7 +73,7 @@
       "format": "ini",
       "file": [
         {
-          "path": "{data}/crystal_settings.ini"
+          "path": "{data}/prism_settings.ini"
         }
       ]
     }

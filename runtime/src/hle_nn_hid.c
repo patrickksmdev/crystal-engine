@@ -5,7 +5,7 @@
 #include <time.h>
 #include <unistd.h>
 
-extern void crystal_request_screenshot(void);
+extern void prism_request_screenshot(void);
 
 typedef struct {
     int64_t sampling_number;
@@ -74,28 +74,28 @@ static int32_t clamp_axis(int32_t v) {
 }
 
 extern void hle_vi_toggle_fullscreen(void);
-extern bool crystal_menu_is_open(void);
-extern void crystal_menu_toggle(void);
-extern int crystal_menu_turbo_pad_bind(void);
-extern int crystal_menu_auto_turbo_pad_bind(void);
-extern int crystal_menu_pad_bind(void);
-extern int crystal_menu_screenshot_pad_bind(void);
-extern void crystal_menu_set_turbo_held(bool held);
-extern void crystal_menu_toggle_turbo(void);
-extern void crystal_menu_toggle_auto_turbo(void);
-extern void crystal_menu_close(void);
-extern void crystal_menu_push_event(const void *sdl_event);
+extern bool prism_menu_is_open(void);
+extern void prism_menu_toggle(void);
+extern int prism_menu_turbo_pad_bind(void);
+extern int prism_menu_auto_turbo_pad_bind(void);
+extern int prism_menu_pad_bind(void);
+extern int prism_menu_screenshot_pad_bind(void);
+extern void prism_menu_set_turbo_held(bool held);
+extern void prism_menu_toggle_turbo(void);
+extern void prism_menu_toggle_auto_turbo(void);
+extern void prism_menu_close(void);
+extern void prism_menu_push_event(const void *sdl_event);
 
 /* ---------------------------------------------------------------------------
  * Configurable Keyboard / Controller Button Mapping (Switch Pro layout)
  * --------------------------------------------------------------------------- */
-#define CRYSTAL_BIND_COUNT 16
-#define CRYSTAL_PAD_LT 100
-#define CRYSTAL_PAD_RT 101
-#define CRYSTAL_PAD_UNBOUND -1
-#define CRYSTAL_PAD_AUTO -2
+#define PRISM_BIND_COUNT 16
+#define PRISM_PAD_LT 100
+#define PRISM_PAD_RT 101
+#define PRISM_PAD_UNBOUND -1
+#define PRISM_PAD_AUTO -2
 
-static const char *const kBindNames[CRYSTAL_BIND_COUNT] = {
+static const char *const kBindNames[PRISM_BIND_COUNT] = {
     "A (Confirm)",
     "B (Cancel)",
     "X (Menu)",
@@ -114,7 +114,7 @@ static const char *const kBindNames[CRYSTAL_BIND_COUNT] = {
     "D-Pad Down",
 };
 
-static const int kDefaultKeyBinds[CRYSTAL_BIND_COUNT] = {
+static const int kDefaultKeyBinds[PRISM_BIND_COUNT] = {
     SDL_SCANCODE_Z,         /* 0: A (also Return/Space) */
     SDL_SCANCODE_X,         /* 1: B (also Backspace/Esc) */
     SDL_SCANCODE_C,         /* 2: X */
@@ -133,17 +133,17 @@ static const int kDefaultKeyBinds[CRYSTAL_BIND_COUNT] = {
     SDL_SCANCODE_DOWN,      /* 15: D-Down */
 };
 
-static const int kDefaultPadBinds[CRYSTAL_BIND_COUNT] = {
-    CRYSTAL_PAD_AUTO, /* 0: A (Nintendo=A, other=B) */
-    CRYSTAL_PAD_AUTO, /* 1: B (Nintendo=B, other=A) */
-    CRYSTAL_PAD_AUTO, /* 2: X (Nintendo=X, other=Y) */
-    CRYSTAL_PAD_AUTO, /* 3: Y (Nintendo=Y, other=X) */
+static const int kDefaultPadBinds[PRISM_BIND_COUNT] = {
+    PRISM_PAD_AUTO, /* 0: A (Nintendo=A, other=B) */
+    PRISM_PAD_AUTO, /* 1: B (Nintendo=B, other=A) */
+    PRISM_PAD_AUTO, /* 2: X (Nintendo=X, other=Y) */
+    PRISM_PAD_AUTO, /* 3: Y (Nintendo=Y, other=X) */
     SDL_CONTROLLER_BUTTON_LEFTSTICK,
     SDL_CONTROLLER_BUTTON_RIGHTSTICK,
     SDL_CONTROLLER_BUTTON_LEFTSHOULDER,
     SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
-    CRYSTAL_PAD_LT,
-    CRYSTAL_PAD_RT,
+    PRISM_PAD_LT,
+    PRISM_PAD_RT,
     SDL_CONTROLLER_BUTTON_START,
     SDL_CONTROLLER_BUTTON_BACK,
     SDL_CONTROLLER_BUTTON_DPAD_LEFT,
@@ -152,68 +152,68 @@ static const int kDefaultPadBinds[CRYSTAL_BIND_COUNT] = {
     SDL_CONTROLLER_BUTTON_DPAD_DOWN,
 };
 
-static int g_key_binds[CRYSTAL_BIND_COUNT];
-static int g_pad_binds[CRYSTAL_BIND_COUNT];
+static int g_key_binds[PRISM_BIND_COUNT];
+static int g_pad_binds[PRISM_BIND_COUNT];
 static bool g_binds_inited = false;
 
 static void ensure_binds_init(void) {
     if (g_binds_inited) return;
-    for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+    for (int i = 0; i < PRISM_BIND_COUNT; i++) {
         g_key_binds[i] = kDefaultKeyBinds[i];
         g_pad_binds[i] = kDefaultPadBinds[i];
     }
     g_binds_inited = true;
 }
 
-const char *crystal_input_action_name(int idx) {
-    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return "";
+const char *prism_input_action_name(int idx) {
+    if (idx < 0 || idx >= PRISM_BIND_COUNT) return "";
     return kBindNames[idx];
 }
 
-int crystal_input_get_key(int idx) {
+int prism_input_get_key(int idx) {
     ensure_binds_init();
-    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return 0;
+    if (idx < 0 || idx >= PRISM_BIND_COUNT) return 0;
     return g_key_binds[idx];
 }
 
-void crystal_input_set_key(int idx, int scancode) {
+void prism_input_set_key(int idx, int scancode) {
     ensure_binds_init();
-    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return;
+    if (idx < 0 || idx >= PRISM_BIND_COUNT) return;
     g_key_binds[idx] = (scancode >= 0 && scancode < SDL_NUM_SCANCODES) ? scancode : 0;
 }
 
-int crystal_input_get_pad(int idx) {
+int prism_input_get_pad(int idx) {
     ensure_binds_init();
-    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return CRYSTAL_PAD_UNBOUND;
+    if (idx < 0 || idx >= PRISM_BIND_COUNT) return PRISM_PAD_UNBOUND;
     return g_pad_binds[idx];
 }
 
-void crystal_input_set_pad(int idx, int pad_code) {
+void prism_input_set_pad(int idx, int pad_code) {
     ensure_binds_init();
-    if (idx < 0 || idx >= CRYSTAL_BIND_COUNT) return;
-    if (pad_code == CRYSTAL_PAD_AUTO || pad_code == CRYSTAL_PAD_UNBOUND ||
-        pad_code == CRYSTAL_PAD_LT || pad_code == CRYSTAL_PAD_RT ||
+    if (idx < 0 || idx >= PRISM_BIND_COUNT) return;
+    if (pad_code == PRISM_PAD_AUTO || pad_code == PRISM_PAD_UNBOUND ||
+        pad_code == PRISM_PAD_LT || pad_code == PRISM_PAD_RT ||
         (pad_code >= 0 && pad_code < SDL_CONTROLLER_BUTTON_MAX)) {
         g_pad_binds[idx] = pad_code;
     }
 }
 
-void crystal_input_reset_defaults(void) {
+void prism_input_reset_defaults(void) {
     g_binds_inited = false;
     ensure_binds_init();
 }
 
-const char *crystal_input_key_name(int scancode) {
+const char *prism_input_key_name(int scancode) {
     if (scancode <= 0 || scancode >= SDL_NUM_SCANCODES) return "Unbound";
     const char *n = SDL_GetScancodeName((SDL_Scancode)scancode);
     return (n && n[0]) ? n : "Key";
 }
 
-const char *crystal_input_pad_name(int pad_code) {
-    if (pad_code == CRYSTAL_PAD_AUTO) return "Auto";
-    if (pad_code == CRYSTAL_PAD_UNBOUND) return "Unbound";
-    if (pad_code == CRYSTAL_PAD_LT) return "LT / ZL";
-    if (pad_code == CRYSTAL_PAD_RT) return "RT / ZR";
+const char *prism_input_pad_name(int pad_code) {
+    if (pad_code == PRISM_PAD_AUTO) return "Auto";
+    if (pad_code == PRISM_PAD_UNBOUND) return "Unbound";
+    if (pad_code == PRISM_PAD_LT) return "LT / ZL";
+    if (pad_code == PRISM_PAD_RT) return "RT / ZR";
     switch (pad_code) {
         case SDL_CONTROLLER_BUTTON_A: return "South (A/B)";
         case SDL_CONTROLLER_BUTTON_B: return "East (B/A)";
@@ -235,7 +235,7 @@ const char *crystal_input_pad_name(int pad_code) {
 }
 
 /* Returns: 0 = nothing yet, 1 = captured, -1 = cancelled (Escape). */
-int crystal_input_poll_capture(bool want_pad, int *out_code) {
+int prism_input_poll_capture(bool want_pad, int *out_code) {
     int numkeys = 0;
     const Uint8 *ks = SDL_GetKeyboardState(&numkeys);
     if (ks && numkeys > SDL_SCANCODE_ESCAPE && ks[SDL_SCANCODE_ESCAPE]) {
@@ -265,11 +265,11 @@ int crystal_input_poll_capture(bool want_pad, int *out_code) {
             }
         }
         if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000) {
-            if (out_code) *out_code = CRYSTAL_PAD_LT;
+            if (out_code) *out_code = PRISM_PAD_LT;
             return 1;
         }
         if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000) {
-            if (out_code) *out_code = CRYSTAL_PAD_RT;
+            if (out_code) *out_code = PRISM_PAD_RT;
             return 1;
         }
     }
@@ -277,9 +277,9 @@ int crystal_input_poll_capture(bool want_pad, int *out_code) {
 }
 
 static bool pad_code_down(SDL_GameController *pad, int code) {
-    if (!pad || code == CRYSTAL_PAD_UNBOUND) return false;
-    if (code == CRYSTAL_PAD_LT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000;
-    if (code == CRYSTAL_PAD_RT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
+    if (!pad || code == PRISM_PAD_UNBOUND) return false;
+    if (code == PRISM_PAD_LT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 8000;
+    if (code == PRISM_PAD_RT) return SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000;
     if (code >= 0 && code < SDL_CONTROLLER_BUTTON_MAX) {
         return SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)code) != 0;
     }
@@ -291,7 +291,7 @@ static void request_clean_exit(const char *reason) {
     if (__atomic_test_and_set(&g_exiting, __ATOMIC_SEQ_CST)) {
         return;
     }
-    LOG("[crystal-engine] closing cleanly (%s)\n", reason);
+    LOG("[prism-recomp] closing cleanly (%s)\n", reason);
     if (g_pad) {
         SDL_GameControllerClose(g_pad);
         g_pad = NULL;
@@ -317,22 +317,22 @@ static void hid_poll_locked(void) {
         } else if (ev.type == SDL_WINDOWEVENT) {
             if (ev.window.event == SDL_WINDOWEVENT_CLOSE) {
                 request_clean_exit("window close");
-            } else if (crystal_menu_is_open()) {
-                crystal_menu_push_event(&ev);
+            } else if (prism_menu_is_open()) {
+                prism_menu_push_event(&ev);
             }
         } else if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_CONTROLLERDEVICEREMOVED) {
             open_first_controller();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F1) {
-            crystal_menu_toggle();
+            prism_menu_toggle();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F2) {
-            crystal_menu_toggle_turbo();
+            prism_menu_toggle_turbo();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_F12) {
-            crystal_request_screenshot();
+            prism_request_screenshot();
         } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
-                   crystal_menu_is_open()) {
-            crystal_menu_close();
-        } else if (crystal_menu_is_open()) {
-            crystal_menu_push_event(&ev);
+                   prism_menu_is_open()) {
+            prism_menu_close();
+        } else if (prism_menu_is_open()) {
+            prism_menu_push_event(&ev);
         }
     }
     if (!g_pad) open_first_controller();
@@ -341,7 +341,7 @@ static void hid_poll_locked(void) {
         int nk_turbo = 0;
         const Uint8 *ks_turbo = SDL_GetKeyboardState(&nk_turbo);
         bool f3_held = (ks_turbo && nk_turbo > SDL_SCANCODE_F3 && ks_turbo[SDL_SCANCODE_F3]);
-        crystal_menu_set_turbo_held(f3_held && !crystal_menu_is_open());
+        prism_menu_set_turbo_held(f3_held && !prism_menu_is_open());
     }
 
     /* Controller menu hotkey, Turbo hotkey, and Screenshot hotkey are configurable in F1 */
@@ -353,10 +353,10 @@ static void hid_poll_locked(void) {
     int pad_turbo = 0;
     int pad_auto_turbo = 0;
     int pad_shot = 0;
-    int menu_bind = crystal_menu_pad_bind();
-    int turbo_bind = crystal_menu_turbo_pad_bind();
-    int auto_turbo_bind = crystal_menu_auto_turbo_pad_bind();
-    int shot_bind = crystal_menu_screenshot_pad_bind();
+    int menu_bind = prism_menu_pad_bind();
+    int turbo_bind = prism_menu_turbo_pad_bind();
+    int auto_turbo_bind = prism_menu_auto_turbo_pad_bind();
+    int shot_bind = prism_menu_screenshot_pad_bind();
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         int back = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK);
         switch (menu_bind) {
@@ -389,23 +389,23 @@ static void hid_poll_locked(void) {
         }
     }
     if (pad_menu && !prev_pad_menu) {
-        crystal_menu_toggle();
+        prism_menu_toggle();
     }
-    if (pad_turbo && !prev_pad_turbo && !crystal_menu_is_open()) {
-        crystal_menu_toggle_turbo();
+    if (pad_turbo && !prev_pad_turbo && !prism_menu_is_open()) {
+        prism_menu_toggle_turbo();
     }
-    if (pad_auto_turbo && !prev_pad_auto_turbo && !crystal_menu_is_open()) {
-        crystal_menu_toggle_auto_turbo();
+    if (pad_auto_turbo && !prev_pad_auto_turbo && !prism_menu_is_open()) {
+        prism_menu_toggle_auto_turbo();
     }
     if (pad_shot && !prev_pad_shot) {
-        crystal_request_screenshot();
+        prism_request_screenshot();
     }
     prev_pad_menu = pad_menu;
     prev_pad_turbo = pad_turbo;
     prev_pad_auto_turbo = pad_auto_turbo;
     prev_pad_shot = pad_shot;
 
-    if (crystal_menu_is_open()) {
+    if (prism_menu_is_open()) {
         int numkeys_open = 0;
         const Uint8 *ks_open = SDL_GetKeyboardState(&numkeys_open);
         int alt_open = (ks_open && numkeys_open > SDL_SCANCODE_RALT) &&
@@ -442,9 +442,9 @@ static void hid_poll_locked(void) {
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR);
-        for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+        for (int i = 0; i < PRISM_BIND_COUNT; i++) {
             int pc = g_pad_binds[i];
-            if (pc == CRYSTAL_PAD_AUTO) {
+            if (pc == PRISM_PAD_AUTO) {
                 if (i == 0) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B;
                 else if (i == 1) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
                 else if (i == 2) pc = is_nintendo ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y;
@@ -480,7 +480,7 @@ static void hid_poll_locked(void) {
     }
     prev_fs_combo = fs_combo;
     if (ks && numkeys > SDL_SCANCODE_ESCAPE) {
-        for (int i = 0; i < CRYSTAL_BIND_COUNT; i++) {
+        for (int i = 0; i < PRISM_BIND_COUNT; i++) {
             int sc = g_key_binds[i];
             if (sc > 0 && sc < numkeys && ks[sc]) {
                 if (sc == SDL_SCANCODE_RETURN && alt_held) continue;

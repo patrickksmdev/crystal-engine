@@ -7,10 +7,10 @@
 #include "cpu.h"
 
 #if defined(_WIN32)
-#define ECHO_GAMELIB_NAME "crystal_game.dll"
+#define ECHO_GAMELIB_NAME "prism_game.dll"
 #define ECHO_GAMELIB_EXPORT __declspec(dllexport)
 #else
-#define ECHO_GAMELIB_NAME "libcrystal_game.so"
+#define ECHO_GAMELIB_NAME "libprism_game.so"
 #define ECHO_GAMELIB_EXPORT __attribute__((visibility("default")))
 #endif
 
@@ -33,22 +33,22 @@ typedef const EchoGameLibTables *(*EchoGameLibEntry)(void);
 extern "C" {
 #endif
 
-/* Find the path to a usable libcrystal_game.so without loading it.
- * Checks: $CRYSTAL_GAME_LIB, $ECHO_GAME_LIB, <exe_dir>/libcrystal_game.so,
- *         $CRYSTAL_DATA/libcrystal_game.so, $NIER_DATA/libcrystal_game.so, <game_dir>/libcrystal_game.so.
+/* Find the path to a usable libprism_game.so without loading it.
+ * Checks: $PRISM_GAME_LIB, $ECHO_GAME_LIB, <exe_dir>/libprism_game.so,
+ *         $PRISM_DATA/libprism_game.so, $NIER_DATA/libprism_game.so, <game_dir>/libprism_game.so.
  * Returns true and writes the path into out (if non-NULL). */
 bool gamelib_find(const char *game_dir, char *out, size_t out_size);
 
-/* True if libcrystal_game.so exists in one of the search locations. */
+/* True if libprism_game.so exists in one of the search locations. */
 bool gamelib_present(const char *game_dir);
 
-/* Load libcrystal_game.so via dlopen (once). On failure, writes a reason into why. */
+/* Load libprism_game.so via dlopen (once). On failure, writes a reason into why. */
 bool gamelib_load(const char *game_dir, char *why, size_t why_size);
 
 /* Returns the loaded tables (NULL before gamelib_load succeeds). */
 const EchoGameLibTables *gamelib_tables(void);
 
-/* Returns the dlopen handle for libcrystal_game.so (NULL before gamelib_load succeeds). */
+/* Returns the dlopen handle for libprism_game.so (NULL before gamelib_load succeeds). */
 void *gamelib_handle(void);
 
 #ifdef __cplusplus

@@ -19,7 +19,7 @@
   <circle cx="128" cy="128" r="120" fill="url(#bg)" stroke="url(#rim)" stroke-width="8"/>
   <!-- Soft inner aura -->
   <ellipse cx="128" cy="128" rx="68" ry="88" fill="url(#glow)"/>
-  <!-- Faceted crystal diamond -->
+  <!-- Faceted prism diamond -->
   <polygon points="128,34 61,128 128,128" fill="#8ae0ff"/>
   <polygon points="128,34 195,128 128,128" fill="#52b8ec"/>
   <polygon points="128,222 61,128 128,128" fill="#3b90c8"/>

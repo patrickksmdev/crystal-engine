@@ -95,7 +95,7 @@ void probe_limits(VkContext& c) {
 
 bool create(VkContext& c) {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "crystal-engine";
+    app.pApplicationName = "prism-recomp";
     app.apiVersion = VK_API_VERSION_1_1;
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
         SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER);

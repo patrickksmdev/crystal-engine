@@ -52,14 +52,14 @@ jobs:
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install unicorn capstone
 
-      - name: Build host runtime (crystal_engine)
+      - name: Build host runtime (prism_recomp)
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang-19 \
             -DCMAKE_CXX_COMPILER=clang++-19
-          cmake --build build --target crystal_engine -j"$(nproc)"
-          ls -lh build/crystal_engine
+          cmake --build build --target prism_recomp -j"$(nproc)"
+          ls -lh build/prism_recomp
 
       - name: Package AppImage
         run: |
@@ -77,7 +77,7 @@ jobs:
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CrystalEngine-x86_64-AppImage
+          name: PrismRecomp-x86_64-AppImage
           path: build/dist/*.AppImage
 
       - name: Attach AppImage to GitHub Release

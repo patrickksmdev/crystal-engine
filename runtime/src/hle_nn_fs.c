@@ -27,7 +27,7 @@ static ModEntry g_mods[MAX_MODS];
 static int g_mod_count = 0;
 
 static const char *get_data_dir(void) {
-    const char *data = getenv("CRYSTAL_DATA");
+    const char *data = getenv("PRISM_DATA");
     if (!data || !data[0]) data = getenv("NIER_DATA");
     return (data && data[0]) ? data : NULL;
 }
@@ -244,7 +244,7 @@ static void get_saves_dir(char *out, size_t n) {
 }
 
 static void scan_mods_locked(void) {
-    const char *env_dir = getenv("CRYSTAL_MODS_DIR");
+    const char *env_dir = getenv("PRISM_MODS_DIR");
     if (!env_dir || !env_dir[0]) env_dir = getenv("ECHO_MODS_DIR");
     if (env_dir && env_dir[0]) {
         snprintf(g_mods_dir, sizeof g_mods_dir, "%s", env_dir);
@@ -359,12 +359,12 @@ static void ensure_mods_loaded(void) {
     pthread_mutex_unlock(&g_mods_mu);
 }
 
-const char *crystal_fs_mods_dir(void) {
+const char *prism_fs_mods_dir(void) {
     ensure_mods_loaded();
     return g_mods_dir;
 }
 
-int crystal_fs_mod_count(void) {
+int prism_fs_mod_count(void) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     int n = g_mod_count;
@@ -372,7 +372,7 @@ int crystal_fs_mod_count(void) {
     return n;
 }
 
-const char *crystal_fs_mod_name(int index) {
+const char *prism_fs_mod_name(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     const char *name = (index >= 0 && index < g_mod_count) ? g_mods[index].name : "";
@@ -380,7 +380,7 @@ const char *crystal_fs_mod_name(int index) {
     return name;
 }
 
-bool crystal_fs_mod_enabled(int index) {
+bool prism_fs_mod_enabled(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     bool en = (index >= 0 && index < g_mod_count) ? g_mods[index].enabled : false;
@@ -388,7 +388,7 @@ bool crystal_fs_mod_enabled(int index) {
     return en;
 }
 
-void crystal_fs_mod_set_enabled(int index, bool enabled) {
+void prism_fs_mod_set_enabled(int index, bool enabled) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     if (index >= 0 && index < g_mod_count) {
@@ -400,7 +400,7 @@ void crystal_fs_mod_set_enabled(int index, bool enabled) {
     pthread_mutex_unlock(&g_mods_mu);
 }
 
-uint64_t crystal_fs_mod_hit_count(int index) {
+uint64_t prism_fs_mod_hit_count(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     uint64_t hits = (index >= 0 && index < g_mod_count) ? g_mods[index].hit_count : 0;
@@ -408,7 +408,7 @@ uint64_t crystal_fs_mod_hit_count(int index) {
     return hits;
 }
 
-int crystal_fs_mod_conflicts(int index) {
+int prism_fs_mod_conflicts(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     int c = (index >= 0 && index < g_mod_count) ? g_mods[index].conflict_count : 0;
@@ -416,7 +416,7 @@ int crystal_fs_mod_conflicts(int index) {
     return c;
 }
 
-bool crystal_fs_mod_move(int index, int delta) {
+bool prism_fs_mod_move(int index, int delta) {
     ensure_mods_loaded();
     bool moved = false;
     pthread_mutex_lock(&g_mods_mu);
@@ -434,7 +434,7 @@ bool crystal_fs_mod_move(int index, int delta) {
     return moved;
 }
 
-void crystal_fs_reload_mods(void) {
+void prism_fs_reload_mods(void) {
     pthread_mutex_lock(&g_mods_mu);
     scan_mods_locked();
     pthread_mutex_unlock(&g_mods_mu);
@@ -683,7 +683,7 @@ static void backup_saves_rotating(void) {
 static pthread_mutex_t g_meta_mu = PTHREAD_MUTEX_INITIALIZER;
 static time_t g_session_last_flush = 0;
 
-void crystal_meta_session_flush(void) {
+void prism_meta_session_flush(void) {
     if (!g_game_profile || !g_game_profile->id || !g_game_profile->id[0]) return;
     pthread_mutex_lock(&g_meta_mu);
     if (g_session_last_flush == 0) {
@@ -722,7 +722,7 @@ void crystal_meta_session_flush(void) {
     pthread_mutex_unlock(&g_meta_mu);
 }
 
-void crystal_meta_session_start(void) {
+void prism_meta_session_start(void) {
     pthread_mutex_lock(&g_meta_mu);
     g_session_last_flush = time(NULL);
     pthread_mutex_unlock(&g_meta_mu);
@@ -730,7 +730,7 @@ void crystal_meta_session_start(void) {
 
 HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) {
     backup_saves_rotating();
-    crystal_meta_session_flush();
+    prism_meta_session_flush();
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {

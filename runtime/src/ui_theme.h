@@ -9,11 +9,11 @@
 
 #include "imgui.h"
 
-#ifndef CRYSTAL_ENGINE_VERSION
-#define CRYSTAL_ENGINE_VERSION "dev"
+#ifndef PRISM_RECOMP_VERSION
+#define PRISM_RECOMP_VERSION "dev"
 #endif
 
-namespace crystal_ui {
+namespace prism_ui {
 
 // Unified palette (dark slate + warm gold accent + muted semantic colors)
 inline constexpr ImVec4 kAccent      = ImVec4(0.94f, 0.75f, 0.32f, 1.00f);
@@ -344,4 +344,4 @@ inline bool setting_toggle_row(const char* id, const char* title, const char* de
     return clicked;
 }
 
-}  // namespace crystal_ui
+}  // namespace prism_ui

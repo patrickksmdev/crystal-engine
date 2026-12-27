@@ -56,7 +56,7 @@ public:
         VkMemoryBarrier rw{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         rw.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         // La nitidez de RCAS en "stops" (0 = la máxima; 0,25 un poco menos, sin halos).
-        const float sharpness_stops = std::clamp(crystal_menu_fsr_sharpness(), 0.0f, 1.0f);
+        const float sharpness_stops = std::clamp(prism_menu_fsr_sharpness(), 0.0f, 1.0f);
         const float rcas_con0 = std::exp2(-sharpness_stops);
         if (easu) {
             dispatch(cmd, easu_, src, mid_.view, easu_con, sizeof easu_con, out);

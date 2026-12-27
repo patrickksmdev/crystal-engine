@@ -31,8 +31,8 @@
 #include "imgui_impl_vulkan.h"
 #include "ui_theme.h"
 
-#ifndef CRYSTAL_ENGINE_VERSION
-#define CRYSTAL_ENGINE_VERSION "dev"
+#ifndef PRISM_RECOMP_VERSION
+#define PRISM_RECOMP_VERSION "dev"
 #endif
 
 namespace {
@@ -55,8 +55,8 @@ std::string clean_path(const std::string& p) {
     return std::filesystem::path(p).lexically_normal().string();
 }
 
-std::string crystal_data_dir() {
-    const char* d = getenv("CRYSTAL_DATA");
+std::string prism_data_dir() {
+    const char* d = getenv("PRISM_DATA");
     if (!d || !d[0]) d = getenv("NIER_DATA");
     return (d && d[0]) ? std::string(d) : std::string(".");
 }
@@ -66,14 +66,14 @@ std::string config_file_path(const char* name) {
     const char* home = getenv("HOME");
     if (xdg_cfg && xdg_cfg[0]) {
         mkdir(xdg_cfg, 0755);
-        std::string dir = std::string(xdg_cfg) + "/crystal-engine";
+        std::string dir = std::string(xdg_cfg) + "/prism-recomp";
         mkdir(dir.c_str(), 0755);
         return dir + "/" + name;
     }
     if (home && home[0]) {
         std::string cfg = std::string(home) + "/.config";
         mkdir(cfg.c_str(), 0755);
-        std::string dir = cfg + "/crystal-engine";
+        std::string dir = cfg + "/prism-recomp";
         mkdir(dir.c_str(), 0755);
         return dir + "/" + name;
     }
@@ -113,7 +113,7 @@ void save_config_line(const char* name, const std::string& val) {
 void save_custom_data_dir(const std::string& path) {
     if (path.empty()) return;
     mkdir(path.c_str(), 0755);
-    setenv("CRYSTAL_DATA", path.c_str(), 1);
+    setenv("PRISM_DATA", path.c_str(), 1);
     setenv("NIER_DATA", path.c_str(), 1);
     save_config_line("data_dir.txt", path);
 }
@@ -124,7 +124,7 @@ void save_custom_games_dir(const std::string& path) {
 }
 
 void restore_host_env() {
-    const char* orig = getenv("CRYSTAL_ORIG_LD_LIBRARY_PATH");
+    const char* orig = getenv("PRISM_ORIG_LD_LIBRARY_PATH");
     if (orig) {
         if (orig[0]) setenv("LD_LIBRARY_PATH", orig, 1);
         else unsetenv("LD_LIBRARY_PATH");
@@ -188,7 +188,7 @@ void open_folder(const std::string& path) {
     }
 }
 
-void set_crystal_window_icon(SDL_Window* win) {
+void set_prism_window_icon(SDL_Window* win) {
     constexpr int S = 64;
     std::vector<uint32_t> px(S * S, 0);
     const float cx = (S - 1) * 0.5f;
@@ -287,8 +287,8 @@ RepoPaths detect_paths(const char* initial_game_dir) {
     RepoPaths out{};
     std::string exe = get_exe_dir();
     const char* appdir = getenv("APPDIR");
-    if (file_ok(exe + "/../share/crystal-engine/tools/gen.py")) {
-        out.repo_root = exe + "/../share/crystal-engine";
+    if (file_ok(exe + "/../share/prism-recomp/tools/gen.py")) {
+        out.repo_root = exe + "/../share/prism-recomp";
         out.is_appimage = true;
     } else if (file_ok(exe + "/../tools/gen.py")) {
         out.repo_root = exe + "/..";
@@ -304,11 +304,11 @@ RepoPaths detect_paths(const char* initial_game_dir) {
     if (appdir && appdir[0]) out.is_appimage = true;
     out.repo_root = clean_path(out.repo_root);
 
-    // AppImage mount (/tmp/.mount_*) is read-only; keep generated files & .so in CRYSTAL_DATA.
-    out.work_root = clean_path(out.is_appimage ? crystal_data_dir() : out.repo_root);
+    // AppImage mount (/tmp/.mount_*) is read-only; keep generated files & .so in PRISM_DATA.
+    out.work_root = clean_path(out.is_appimage ? prism_data_dir() : out.repo_root);
 
-    // Prefer CRYSTAL_GAMES_DIR, then saved games_dir.txt, then parent of initial_game_dir.
-    const char* env_gd = getenv("CRYSTAL_GAMES_DIR");
+    // Prefer PRISM_GAMES_DIR, then saved games_dir.txt, then parent of initial_game_dir.
+    const char* env_gd = getenv("PRISM_GAMES_DIR");
     if (env_gd && env_gd[0] && dir_ok(env_gd)) {
         out.games_root = env_gd;
     } else {
@@ -431,7 +431,7 @@ std::string format_backup_stamp(const std::string& name) {
 }
 
 static std::string game_meta_path(const std::string& game_id) {
-    return crystal_data_dir() + "/saves/" + game_id + "/meta.ini";
+    return prism_data_dir() + "/saves/" + game_id + "/meta.ini";
 }
 
 static void load_game_meta(const std::string& game_id, uint64_t& playtime_sec, time_t& last_played) {
@@ -455,7 +455,7 @@ static void load_game_meta(const std::string& game_id, uint64_t& playtime_sec, t
 }
 
 static void save_game_last_played(const std::string& game_id, uint64_t playtime_sec) {
-    std::string saves_root = crystal_data_dir() + "/saves";
+    std::string saves_root = prism_data_dir() + "/saves";
     mkdir(saves_root.c_str(), 0755);
     std::string game_dir = saves_root + "/" + game_id;
     mkdir(game_dir.c_str(), 0755);
@@ -494,7 +494,7 @@ static void start_update_check(UpdateState& ust) {
     bool expected = false;
     if (!ust.started.compare_exchange_strong(expected, true)) return;
     std::thread([&ust]() {
-        FILE* p = popen("curl -sf --max-time 4 https://api.github.com/repos/patrickksmdev/crystal-engine/releases/latest 2>/dev/null", "r");
+        FILE* p = popen("curl -sf --max-time 4 https://api.github.com/repos/patrickksmdev/prism-recomp/releases/latest 2>/dev/null", "r");
         if (!p) return;
         std::string body;
         char buf[1024];
@@ -511,7 +511,7 @@ static void start_update_check(UpdateState& ust) {
         if (q2 == std::string::npos) return;
         std::string tag = body.substr(q1 + 1, q2 - q1 - 1);
         int cmaj, cmin, cpat, lmaj, lmin, lpat;
-        if (!parse_semver(CRYSTAL_ENGINE_VERSION, cmaj, cmin, cpat)) return;
+        if (!parse_semver(PRISM_RECOMP_VERSION, cmaj, cmin, cpat)) return;
         if (!parse_semver(tag, lmaj, lmin, lpat)) return;
         bool newer = (lmaj > cmaj) || (lmaj == cmaj && lmin > cmin) ||
                      (lmaj == cmaj && lmin == cmin && lpat > cpat);
@@ -562,7 +562,7 @@ static std::vector<SaveExportInfo> list_save_exports(const std::string& game_id)
     namespace fs = std::filesystem;
     std::vector<SaveExportInfo> out;
     std::error_code ec;
-    fs::path exports_dir = fs::path(crystal_data_dir()) / "exports";
+    fs::path exports_dir = fs::path(prism_data_dir()) / "exports";
     if (!fs::is_directory(exports_dir, ec)) return out;
     std::string prefix = game_id + "_";
     for (const auto& entry : fs::directory_iterator(exports_dir, ec)) {
@@ -651,7 +651,7 @@ static bool import_saves_archive(const std::string& game_id, const std::string& 
         return false;
     }
 
-    fs::path saves_dir = fs::path(crystal_data_dir()) / "saves" / game_id;
+    fs::path saves_dir = fs::path(prism_data_dir()) / "saves" / game_id;
     fs::create_directories(saves_dir, ec);
 
     // Safety snapshot of current saves before overwriting.
@@ -693,7 +693,7 @@ static bool import_saves_archive(const std::string& game_id, const std::string& 
 
 static bool export_saves_archive(const std::string& game_id, std::string& out_path) {
     namespace fs = std::filesystem;
-    std::string data_dir = crystal_data_dir();
+    std::string data_dir = prism_data_dir();
     std::string saves_dir = data_dir + "/saves/" + game_id;
     std::error_code ec;
     if (!fs::is_directory(saves_dir, ec)) return false;
@@ -720,7 +720,7 @@ static bool export_saves_archive(const std::string& game_id, std::string& out_pa
 
 static bool export_diagnostics_report(const GameEntry& g, std::string& out_path) {
     namespace fs = std::filesystem;
-    std::string data_dir = crystal_data_dir();
+    std::string data_dir = prism_data_dir();
     std::string exports_dir = data_dir + "/exports";
     std::error_code ec;
     fs::create_directories(exports_dir, ec);
@@ -728,7 +728,7 @@ static bool export_diagnostics_report(const GameEntry& g, std::string& out_path)
     FILE* f = fopen(out_path.c_str(), "wb");
     if (!f) return false;
 
-    fprintf(f, "=== crystal-engine diagnostics ===\n");
+    fprintf(f, "=== prism-recomp diagnostics ===\n");
     fprintf(f, "game_id=%s\n", g.profile->id);
     fprintf(f, "game_name=%s\n", g.profile->name);
     fprintf(f, "expected_build_id=%s\n", g.profile->build_id ? g.profile->build_id : "");
@@ -751,8 +751,8 @@ static bool export_diagnostics_report(const GameEntry& g, std::string& out_path)
         fclose(sf);
         fprintf(f, "\n");
     };
-    append_file("global settings", data_dir + "/crystal_settings.ini");
-    append_file("game settings", data_dir + "/crystal_settings_" + g.profile->id + ".ini");
+    append_file("global settings", data_dir + "/prism_settings.ini");
+    append_file("game settings", data_dir + "/prism_settings_" + g.profile->id + ".ini");
     append_file("disabled_mods.txt", data_dir + "/mods/" + g.profile->id + "/disabled_mods.txt");
     append_file("mods_order.txt", data_dir + "/mods/" + g.profile->id + "/mods_order.txt");
 
@@ -782,7 +782,7 @@ std::vector<SaveBackupInfo> list_save_backups(const std::string& game_id) {
     namespace fs = std::filesystem;
     std::vector<SaveBackupInfo> out;
     std::error_code ec;
-    fs::path root = fs::path(crystal_data_dir()) / "saves" / game_id / "backups";
+    fs::path root = fs::path(prism_data_dir()) / "saves" / game_id / "backups";
     if (!fs::is_directory(root, ec)) return out;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
         if (!entry.is_directory(ec)) continue;
@@ -806,7 +806,7 @@ std::vector<SaveBackupInfo> list_save_backups(const std::string& game_id) {
 int restore_save_backup(const std::string& game_id, const std::string& backup_dir, std::string& err_out) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    fs::path saves_dir = fs::path(crystal_data_dir()) / "saves" / game_id;
+    fs::path saves_dir = fs::path(prism_data_dir()) / "saves" / game_id;
     fs::path src_dir = backup_dir;
     if (!fs::is_directory(src_dir, ec)) {
         err_out = "Backup folder not found.";
@@ -868,7 +868,7 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         }
         e.has_subsdk0 = file_ok(e.dump_dir + "/exefs/subsdk0");
         e.has_romfs = dir_ok(e.dump_dir + "/romfs");
-        std::string data_dir = crystal_data_dir();
+        std::string data_dir = prism_data_dir();
         e.has_saves = count_files_recursive(data_dir + "/saves/" + profs[i].id, 1) > 0;
         {
             auto bks = list_save_backups(profs[i].id);
@@ -884,10 +884,10 @@ std::vector<GameEntry> scan_games(const RepoPaths& paths) {
         }
 
         // Check per-game library locations
-        std::string cand1 = clean_path(paths.work_root + "/games/" + profs[i].id + "/libcrystal_game.so");
-        std::string cand2 = clean_path(paths.work_root + "/games/" + profs[i].id + "/build/libcrystal_game.so");
-        std::string cand3 = clean_path(e.dump_dir + "/libcrystal_game.so");
-        std::string cand4 = clean_path(exe + "/libcrystal_game.so");
+        std::string cand1 = clean_path(paths.work_root + "/games/" + profs[i].id + "/libprism_game.so");
+        std::string cand2 = clean_path(paths.work_root + "/games/" + profs[i].id + "/build/libprism_game.so");
+        std::string cand3 = clean_path(e.dump_dir + "/libprism_game.so");
+        std::string cand4 = clean_path(exe + "/libprism_game.so");
         std::string cand5 = clean_path(exe + "/libecho_game.so");
 
         if (file_ok(cand1)) {
@@ -997,7 +997,7 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf,
             }
         } else if (ln.rfind("[ld] ", 0) == 0) {
             st.progress.store(cc_end - 0.01f);
-            st.set_status("Linking libcrystal_game.so...");
+            st.set_status("Linking libprism_game.so...");
         }
     };
 
@@ -1033,7 +1033,7 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf,
     return WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1;
 }
 
-#define CRYSTAL_GAMELIB_ABI 1
+#define PRISM_GAMELIB_ABI 1
 
 static void fnv1a_file(const std::string& path, uint64_t& h, bool& any) {
     FILE* f = fopen(path.c_str(), "rb");
@@ -1067,9 +1067,9 @@ static void write_gamelib_meta(const RepoPaths& paths, const std::string& so_pat
     std::string meta_path = so_path + ".meta";
     FILE* f = fopen(meta_path.c_str(), "wb");
     if (!f) return;
-    fprintf(f, "abi=%d\n", CRYSTAL_GAMELIB_ABI);
+    fprintf(f, "abi=%d\n", PRISM_GAMELIB_ABI);
     fprintf(f, "codegen=%016llx\n", (unsigned long long)(ok ? hash : 0ull));
-    fprintf(f, "engine=%s\n", CRYSTAL_ENGINE_VERSION);
+    fprintf(f, "engine=%s\n", PRISM_RECOMP_VERSION);
     fclose(f);
 }
 
@@ -1089,14 +1089,14 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
     }
 
     st.worker = std::thread([&st, paths, entry, do_gen, do_jt, do_eh, do_compile, clean_rebuild]() {
-        std::string data = crystal_data_dir();
+        std::string data = prism_data_dir();
         mkdir(data.c_str(), 0755);
         std::string log_path = data + "/launcher_" + entry.profile->id + ".log";
         FILE* logf = fopen(log_path.c_str(), "wb");
 
         std::string gen_dir = entry.gen_dir;
         std::string game_out_dir = paths.work_root + "/games/" + entry.profile->id;
-        std::string out_so = game_out_dir + "/libcrystal_game.so";
+        std::string out_so = game_out_dir + "/libprism_game.so";
         std::string obj_dir = game_out_dir + "/obj";
         std::string py = paths.python_bin;
         std::string nso_main = entry.dump_dir + "/exefs/main";
@@ -1204,27 +1204,27 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "SUB_N=$(find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' | wc -l); "
                     "MAIN_N=$(find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' | wc -l); "
                     "echo \"[cc:total] $((SUB_N + MAIN_N + 1))\"; "
-                    "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' && "
+                    "export PRISM_CC=\"$CC\" PRISM_INC='" + inc_dir + "' && "
                     "find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
-                    "CRYSTAL_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
-                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "PRISM_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
+                    "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
                     "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
                     "echo \"[cc:subsdk0] $base\"; "
-                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
-                    "export CRYSTAL_OBJ='" + obj_dir + "' && "
+                    "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
+                    "export PRISM_OBJ='" + obj_dir + "' && "
                     "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
                     "xargs -0 -P $(nproc) -n 1 sh -c '"
-                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
                     "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
                     "echo \"[cc] $base\"; "
-                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
+                    "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
                     "rm -f '" + obj_dir + "'/subsdk0_*.o && "
                     "echo '[ld] Linking " + out_so + "...' && "
-                    "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
+                    "\"$PRISM_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
             } else {
                 c5 =
                     "CC=$(command -v clang || command -v gcc || true); "
@@ -1233,19 +1233,19 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     + clean_cmd + "mkdir -p '" + obj_dir + "' && "
                     "MAIN_N=$(find '" + gen_dir + "' -maxdepth 1 -name '*.c' | wc -l); "
                     "echo \"[cc:total] $((MAIN_N + 1))\"; "
-                    "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
+                    "export PRISM_CC=\"$CC\" PRISM_INC='" + inc_dir + "' PRISM_OBJ='" + obj_dir + "' && "
                     "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
                     "xargs -0 -P $(nproc) -n 1 sh -c '"
-                    "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+                    "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
                     "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
                     "echo \"[cc] $base\"; "
-                    "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+                    "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
                     "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-                    "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
+                    "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; else echo \"[cc:skip]\"; fi' _ && "
                     "echo '[ld] Linking " + out_so + "...' && "
-                    "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+                    "\"$PRISM_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
             }
-            if (!run_step("Compiling libcrystal_game.so", c5, true)) return;
+            if (!run_step("Compiling libprism_game.so", c5, true)) return;
             write_gamelib_meta(paths, out_so);
         }
 
@@ -1285,7 +1285,7 @@ struct LauncherVk {
         SDL_Vulkan_GetInstanceExtensions(win, &ext_count, exts.data());
 
         VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-        ai.pApplicationName = "crystal-engine launcher";
+        ai.pApplicationName = "prism-recomp launcher";
         ai.apiVersion = VK_API_VERSION_1_1;
         VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ici.pApplicationInfo = &ai;
@@ -1471,7 +1471,7 @@ struct LauncherVk {
     }
 };
 
-void apply_crystal_style() {
+void apply_prism_style() {
     ImGuiStyle& s = ImGui::GetStyle();
     s = ImGuiStyle();
     ImGui::StyleColorsDark(&s);
@@ -1510,12 +1510,12 @@ extern "C" {
 
 bool echo_gamelib_needs_update(const char* game_dir, char* out_reason, size_t out_size) {
     if (!game_dir || !game_dir[0]) return false;
-    const char* env_lib = getenv("CRYSTAL_GAME_LIB");
+    const char* env_lib = getenv("PRISM_GAME_LIB");
     if (!env_lib || !env_lib[0]) env_lib = getenv("ECHO_GAME_LIB");
     std::vector<std::string> candidates;
     if (env_lib && env_lib[0]) candidates.push_back(std::string(env_lib) + ".meta");
-    candidates.push_back(std::string(game_dir) + "/libcrystal_game.so.meta");
-    candidates.push_back(get_exe_dir() + "/libcrystal_game.so.meta");
+    candidates.push_back(std::string(game_dir) + "/libprism_game.so.meta");
+    candidates.push_back(get_exe_dir() + "/libprism_game.so.meta");
 
     std::string meta_path;
     for (const auto& p : candidates) {
@@ -1534,10 +1534,10 @@ bool echo_gamelib_needs_update(const char* game_dir, char* out_reason, size_t ou
     }
     fclose(f);
 
-    if (meta_abi >= 0 && meta_abi != CRYSTAL_GAMELIB_ABI) {
+    if (meta_abi >= 0 && meta_abi != PRISM_GAMELIB_ABI) {
         if (out_reason && out_size > 0) {
             snprintf(out_reason, out_size, "Game library ABI updated (%d -> %d). Rebuild required.",
-                     meta_abi, CRYSTAL_GAMELIB_ABI);
+                     meta_abi, PRISM_GAMELIB_ABI);
         }
         return true;
     }
@@ -1575,7 +1575,7 @@ int echo_prepare_headless(const char* game_dir) {
         return 1;
     }
 
-    std::string data = crystal_data_dir();
+    std::string data = prism_data_dir();
     mkdir(data.c_str(), 0755);
     std::string out_so = data + "/" + ECHO_GAMELIB_NAME;
     if (file_ok(out_so) || gamelib_present(game_dir)) {
@@ -1645,38 +1645,38 @@ int echo_prepare_headless(const char* game_dir) {
         compile_cmd =
             "CC=$(command -v clang || command -v gcc || true); "
             "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
-            "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' && "
-            "CRYSTAL_OBJ='" + sub_obj_dir + "' find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
-            "CRYSTAL_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
-            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "export PRISM_CC=\"$CC\" PRISM_INC='" + inc_dir + "' && "
+            "PRISM_OBJ='" + sub_obj_dir + "' find '" + sub_gen_dir + "' -maxdepth 1 -name '*.c' -print0 | "
+            "PRISM_OBJ='" + sub_obj_dir + "' xargs -0 -r -P $(nproc) -n 1 sh -c '"
+            "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
             "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
-            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
             "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
-            "export CRYSTAL_OBJ='" + obj_dir + "' && "
+            "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "export PRISM_OBJ='" + obj_dir + "' && "
             "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' ! -name 'subsdk0_*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
             "xargs -0 -P $(nproc) -n 1 sh -c '"
-            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
             "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
-            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
             "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
-            "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "\"$PRISM_CC\" -shared -Wl,--allow-shlib-undefined '" + sub_obj_dir + "'/*.o '" + obj_dir + "'/*.o -o '" + out_so + "'";
     } else {
         compile_cmd =
             "CC=$(command -v clang || command -v gcc || true); "
             "if [ -z \"$CC\" ]; then echo 'No C compiler (clang/gcc) found!' >&2; exit 1; fi; "
-            "export CRYSTAL_CC=\"$CC\" CRYSTAL_INC='" + inc_dir + "' CRYSTAL_OBJ='" + obj_dir + "' && "
+            "export PRISM_CC=\"$CC\" PRISM_INC='" + inc_dir + "' PRISM_OBJ='" + obj_dir + "' && "
             "{ find '" + gen_dir + "' -maxdepth 1 -name '*.c' -print0; printf '%s\\0' '" + entry_c + "'; } | "
             "xargs -0 -P $(nproc) -n 1 sh -c '"
-            "base=$(basename \"$1\"); out=\"$CRYSTAL_OBJ/$base.o\"; "
+            "base=$(basename \"$1\"); out=\"$PRISM_OBJ/$base.o\"; "
             "if [ ! -f \"$out\" ] || [ \"$1\" -nt \"$out\" ]; then "
-            "\"$CRYSTAL_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
+            "\"$PRISM_CC\" -O2 -fPIC -Wno-unused-variable -Wno-unused-label -Wno-parentheses "
             "-Wno-shift-count-overflow -Wno-unused-function -Wno-unused-but-set-variable "
-            "-I\"$CRYSTAL_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
-            "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
+            "-I\"$PRISM_INC\" -c \"$1\" -o \"$out\" || exit 255; fi' _ && "
+            "\"$PRISM_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
     }
-    if (!run_step(0.70f, "Compiling libcrystal_game.so", compile_cmd)) return 1;
+    if (!run_step(0.70f, "Compiling libprism_game.so", compile_cmd)) return 1;
 
     printf("progress 1.0 Ready\n");
     fflush(stdout);
@@ -1691,7 +1691,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         return false;
     }
 
-    SDL_Window* win = SDL_CreateWindow("Crystal Engine — Launcher",
+    SDL_Window* win = SDL_CreateWindow("Prism Recomp — Launcher",
                                        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        1040, 660,
                                        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -1700,7 +1700,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
         SDL_Quit();
         return false;
     }
-    set_crystal_window_icon(win);
+    set_prism_window_icon(win);
 
     std::vector<SDL_GameController*> controllers;
     for (int i = 0; i < SDL_NumJoysticks(); i++) {
@@ -1725,8 +1725,8 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-    crystal_ui::UiFonts ui_fonts = crystal_ui::load_ui_fonts();
-    apply_crystal_style();
+    prism_ui::UiFonts ui_fonts = prism_ui::load_ui_fonts();
+    apply_prism_style();
     io.FontGlobalScale = ui_fonts.font_scale(1.0f);
     ImGui_ImplSDL2_InitForVulkan(win);
 
@@ -1748,11 +1748,11 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
     char games_root_buf[1024];
     snprintf(games_root_buf, sizeof(games_root_buf), "%s", paths.games_root.c_str());
     char data_dir_buf[1024];
-    snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", crystal_data_dir().c_str());
+    snprintf(data_dir_buf, sizeof(data_dir_buf), "%s", prism_data_dir().c_str());
 
     std::vector<GameEntry> games = scan_games(paths);
     static UpdateState s_update_state;
-    const char* no_upd = getenv("CRYSTAL_NO_UPDATE_CHECK");
+    const char* no_upd = getenv("PRISM_NO_UPDATE_CHECK");
     if (!no_upd || strcmp(no_upd, "1") != 0) {
         start_update_check(s_update_state);
     }
@@ -1853,7 +1853,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
 
         ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2((float)win_w, (float)win_h), ImGuiCond_Always);
-        ImGui::Begin("##crystal_launcher", nullptr,
+        ImGui::Begin("##prism_launcher", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
 
@@ -1869,9 +1869,9 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             else if (ge.dumped && !ge.compiled) missing_build_count++;
         }
         ImGui::BeginChild("##games_list", ImVec2(sidebar_w, body_h), true);
-        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "CRYSTAL-ENGINE");
+        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "PRISM RECOMP");
         ImGui::SameLine(sidebar_w - 64.0f);
-        ImGui::TextDisabled("%s", CRYSTAL_ENGINE_VERSION);
+        ImGui::TextDisabled("%s", PRISM_RECOMP_VERSION);
         ImGui::TextDisabled("Pixel Remaster Suite (%d/%d)", ready_count, (int)games.size());
         if (s_update_state.has_update.load(std::memory_order_acquire)) {
             std::string tag;
@@ -1881,8 +1881,8 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
             }
             if (!tag.empty()) {
                 std::string lbl = "Update available: " + tag;
-                if (crystal_ui::secondary_button(lbl.c_str(), ImVec2(-1, 26.0f))) {
-                    open_folder("https://github.com/patrickksmdev/crystal-engine/releases/latest");
+                if (prism_ui::secondary_button(lbl.c_str(), ImVec2(-1, 26.0f))) {
+                    open_folder("https://github.com/patrickksmdev/prism-recomp/releases/latest");
                 }
             }
         }
@@ -1911,7 +1911,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 selected = i;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && g.compiled && g.dumped && !bstate.running.load()) {
                     snprintf(out_game_dir, out_size, "%s", g.dump_dir.c_str());
-                    setenv("CRYSTAL_GAME_LIB", g.lib_path.c_str(), 1);
+                    setenv("PRISM_GAME_LIB", g.lib_path.c_str(), 1);
                     setenv("ECHO_GAME_LIB", g.lib_path.c_str(), 1);
                     play = true;
                 }
@@ -2032,7 +2032,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 if (ImGui::Button("PLAY", ImVec2(170.0f, 44.0f))) {
                     save_game_last_played(g.profile->id, g.playtime_sec);
                     snprintf(out_game_dir, out_size, "%s", g.dump_dir.c_str());
-                    setenv("CRYSTAL_GAME_LIB", g.lib_path.c_str(), 1);
+                    setenv("PRISM_GAME_LIB", g.lib_path.c_str(), 1);
                     setenv("ECHO_GAME_LIB", g.lib_path.c_str(), 1);
                     play = true;
                 }
@@ -2097,14 +2097,14 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 const float gap = 8.0f;
                 const float avail_w = ImGui::GetContentRegionAvail().x;
                 const float sec_w = std::max(96.0f, std::min(132.0f, (avail_w - gap * 3.0f) * 0.25f));
-                if (crystal_ui::secondary_button("Open Saves", ImVec2(sec_w, sec_h))) {
-                    std::string base = crystal_data_dir() + "/saves";
+                if (prism_ui::secondary_button("Open Saves", ImVec2(sec_w, sec_h))) {
+                    std::string base = prism_data_dir() + "/saves";
                     mkdir(base.c_str(), 0755);
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open save files folder for %s", g.profile->id);
                 ImGui::SameLine(0.0f, gap);
-                if (crystal_ui::secondary_button("Backups", ImVec2(sec_w, sec_h))) {
+                if (prism_ui::secondary_button("Backups", ImVec2(sec_w, sec_h))) {
                     ImGui::OpenPopup("Restore Save Backup");
                 }
                 if (ImGui::IsItemHovered()) {
@@ -2112,17 +2112,17 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                                       g.profile->id, g.backup_count, g.backup_count == 1 ? "" : "s");
                 }
                 ImGui::SameLine(0.0f, gap);
-                if (crystal_ui::secondary_button("Open Mods", ImVec2(sec_w, sec_h))) {
-                    std::string base = crystal_data_dir() + "/mods";
+                if (prism_ui::secondary_button("Open Mods", ImVec2(sec_w, sec_h))) {
+                    std::string base = prism_data_dir() + "/mods";
                     mkdir(base.c_str(), 0755);
                     open_folder(base + "/" + g.profile->id);
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open LayeredFS mods folder for %s", g.profile->id);
                 ImGui::SameLine(0.0f, gap);
-                if (crystal_ui::secondary_button("Diagnostics", ImVec2(sec_w, sec_h))) {
+                if (prism_ui::secondary_button("Diagnostics", ImVec2(sec_w, sec_h))) {
                     std::string out_path;
                     if (export_diagnostics_report(g, out_path)) {
-                        open_folder(crystal_data_dir() + "/exports");
+                        open_folder(prism_data_dir() + "/exports");
                     }
                 }
                 if (ImGui::IsItemHovered()) {
@@ -2143,7 +2143,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 if (ImGui::BeginPopupModal("Restore Save Backup", nullptr, ImGuiWindowFlags_NoResize)) {
                     if (!s_import_mode) {
                         auto backups = list_save_backups(g.profile->id);
-                        ImGui::TextColored(crystal_ui::kAccent, "%s — Save Backups", g.profile->name);
+                        ImGui::TextColored(prism_ui::kAccent, "%s — Save Backups", g.profile->name);
                         ImGui::TextDisabled("Restoring creates a safety backup of your current save first.");
                         ImGui::Separator();
                         ImGui::Spacing();
@@ -2166,7 +2166,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                                 ImGui::TextDisabled("%d files  •  %.0f KB", b.file_count,
                                                     (double)b.total_bytes / 1024.0);
                                 ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
-                                if (crystal_ui::primary_button("Restore", ImVec2(82.0f, 26.0f))) {
+                                if (prism_ui::primary_button("Restore", ImVec2(82.0f, 26.0f))) {
                                     std::string err;
                                     int n = restore_save_backup(g.profile->id, b.path, err);
                                     if (n >= 0) {
@@ -2184,36 +2184,36 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                         }
                         ImGui::EndChild();
                         ImGui::Spacing();
-                        if (crystal_ui::secondary_button("Open Folder", ImVec2(114.0f, 30.0f))) {
-                            open_folder(crystal_data_dir() + "/saves/" + g.profile->id + "/backups");
+                        if (prism_ui::secondary_button("Open Folder", ImVec2(114.0f, 30.0f))) {
+                            open_folder(prism_data_dir() + "/saves/" + g.profile->id + "/backups");
                         }
                         ImGui::SameLine(0.0f, 8.0f);
-                        if (crystal_ui::secondary_button("Export Saves", ImVec2(118.0f, 30.0f))) {
+                        if (prism_ui::secondary_button("Export Saves", ImVec2(118.0f, 30.0f))) {
                             std::string out_path;
                             if (export_saves_archive(g.profile->id, out_path)) {
                                 s_restore_msg = "Exported: " + out_path;
                                 s_restore_err = false;
-                                open_folder(crystal_data_dir() + "/exports");
+                                open_folder(prism_data_dir() + "/exports");
                             } else {
                                 s_restore_msg = "Failed to export saves archive.";
                                 s_restore_err = true;
                             }
                         }
                         ImGui::SameLine(0.0f, 8.0f);
-                        if (crystal_ui::secondary_button("Import Saves", ImVec2(118.0f, 30.0f))) {
+                        if (prism_ui::secondary_button("Import Saves", ImVec2(118.0f, 30.0f))) {
                             s_import_mode = true;
                             s_restore_msg.clear();
                             s_restore_err = false;
                         }
                         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
-                        if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
+                        if (prism_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
                             s_restore_msg.clear();
                             s_import_mode = false;
                             ImGui::CloseCurrentPopup();
                         }
                     } else {
                         auto exports = list_save_exports(g.profile->id);
-                        ImGui::TextColored(crystal_ui::kAccent, "%s — Import Save Archive", g.profile->name);
+                        ImGui::TextColored(prism_ui::kAccent, "%s — Import Save Archive", g.profile->name);
                         ImGui::TextDisabled("Place .tar.gz save archives in exports/. Current saves are backed up first.");
                         ImGui::Separator();
                         ImGui::Spacing();
@@ -2239,7 +2239,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                                 ImGui::SameLine(372.0f);
                                 ImGui::TextDisabled("%.0f KB", (double)ex.size_bytes / 1024.0);
                                 ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
-                                if (crystal_ui::primary_button("Import", ImVec2(82.0f, 26.0f))) {
+                                if (prism_ui::primary_button("Import", ImVec2(82.0f, 26.0f))) {
                                     std::string err;
                                     if (import_saves_archive(g.profile->id, ex.path, err)) {
                                         s_restore_err = false;
@@ -2255,19 +2255,19 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                         }
                         ImGui::EndChild();
                         ImGui::Spacing();
-                        if (crystal_ui::secondary_button("Back to Backups", ImVec2(138.0f, 30.0f))) {
+                        if (prism_ui::secondary_button("Back to Backups", ImVec2(138.0f, 30.0f))) {
                             s_import_mode = false;
                             s_restore_msg.clear();
                             s_restore_err = false;
                         }
                         ImGui::SameLine(0.0f, 8.0f);
-                        if (crystal_ui::secondary_button("Open Exports", ImVec2(124.0f, 30.0f))) {
-                            std::string exp_dir = crystal_data_dir() + "/exports";
+                        if (prism_ui::secondary_button("Open Exports", ImVec2(124.0f, 30.0f))) {
+                            std::string exp_dir = prism_data_dir() + "/exports";
                             mkdir(exp_dir.c_str(), 0755);
                             open_folder(exp_dir);
                         }
                         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
-                        if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
+                        if (prism_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
                             s_restore_msg.clear();
                             s_import_mode = false;
                             ImGui::CloseCurrentPopup();
@@ -2443,7 +2443,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                     SDL_SetClipboardText(bstate.log.c_str());
                 }
                 ImGui::SameLine();
-                ImGui::TextDisabled("Saved to %s/launcher_%s.log", crystal_data_dir().c_str(), g.profile->id);
+                ImGui::TextDisabled("Saved to %s/launcher_%s.log", prism_data_dir().c_str(), g.profile->id);
 
                 ImGui::BeginChild("##build_log", ImVec2(0, 0), true, ImGuiWindowFlags_HorizontalScrollbar);
                 {

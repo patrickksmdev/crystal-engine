@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Headless smoke test runner for Final Fantasy I-VI Pixel Remaster (crystal-engine).
+"""Headless smoke test runner for Final Fantasy I-VI Pixel Remaster (prism-recomp).
 
-Boots each game in an isolated temporary CRYSTAL_DATA directory using SDL dummy
+Boots each game in an isolated temporary PRISM_DATA directory using SDL dummy
 video/audio drivers, monitors stdout/stderr for FATAL/crash signals, and reports
 boot milestones (game profile, Vulkan/NVN, audio, asset bundles, NVN draws).
 
 Example:
     python3 tools/smoke_test.py
     python3 tools/smoke_test.py --games ff4,ff5,ff6 --duration 12
-    python3 tools/smoke_test.py --save-logs /tmp/crystal_smoke_logs
+    python3 tools/smoke_test.py --save-logs /tmp/prism_smoke_logs
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ RE_BUNDLE = re.compile(r"\[fs\]\s+OpenFile\(rom:/.*?\.bundle\)\s*->\s*ok")
 RE_DRAW = re.compile(r"\[nvn\]\s+draw\s+(\d+):")
 RE_FATAL = re.compile(r"(FATAL:|signal \d+|Segmentation fault|Aborted)", re.IGNORECASE)
 RE_UNIMPL = re.compile(r"\[hle\]\s+UNIMPLEMENTED\s+(\S+)")
-RE_GAMELIB = re.compile(r"\[gamelib\]\s+loaded\s+.*libcrystal_game\.so|\[dispatch\]\s+initialized")
+RE_GAMELIB = re.compile(r"\[gamelib\]\s+loaded\s+.*libprism_game\.so|\[dispatch\]\s+initialized")
 
 
 @dataclass
@@ -56,11 +56,11 @@ class GameResult:
 
 
 def resolve_gamelib(game: str, libs_dir: Path, build_dir: Path) -> Path | None:
-    candidate = libs_dir / game / "libcrystal_game.so"
+    candidate = libs_dir / game / "libprism_game.so"
     if candidate.is_file():
         return candidate
     if game == "ff6":
-        fallback = build_dir / "libcrystal_game.so"
+        fallback = build_dir / "libprism_game.so"
         if fallback.is_file():
             return fallback
     return None
@@ -88,7 +88,7 @@ def run_one(
     gamelib = resolve_gamelib(game, libs_dir, engine_bin.parent)
     if gamelib is None:
         return GameResult(
-            game=game, status="SKIP", elapsed_s=0.0, reason="missing libcrystal_game.so",
+            game=game, status="SKIP", elapsed_s=0.0, reason="missing libprism_game.so",
             exit_code=None, gamelib_ok=False, profile_matched=False, vulkan_gpu="",
             audio_ok=False, bundles_opened=0, max_draw=0, unimpl_count=0,
             fatal_lines=[], log_path=None,
@@ -97,10 +97,10 @@ def run_one(
     if save_logs_dir is not None:
         save_logs_dir.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix=f"crystal_smoke_{game}_") as tmp_data:
+    with tempfile.TemporaryDirectory(prefix=f"prism_smoke_{game}_") as tmp_data:
         env = os.environ.copy()
-        env["CRYSTAL_DATA"] = tmp_data
-        env["CRYSTAL_GAME_LIB"] = str(gamelib)
+        env["PRISM_DATA"] = tmp_data
+        env["PRISM_GAME_LIB"] = str(gamelib)
         env["SDL_VIDEODRIVER"] = "dummy"
         env["SDL_AUDIODRIVER"] = "dummy"
         env["ECHO_NO_LAUNCHER"] = "1"
@@ -228,7 +228,7 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parent.parent
     workspace_root = repo_root.parent
 
-    parser = argparse.ArgumentParser(description="Headless smoke test for FF1-FF6 on crystal-engine")
+    parser = argparse.ArgumentParser(description="Headless smoke test for FF1-FF6 on prism-recomp")
     parser.add_argument(
         "--games",
         default=",".join(ALL_GAMES),
@@ -249,8 +249,8 @@ def main() -> int:
     parser.add_argument(
         "--engine",
         type=Path,
-        default=repo_root / "build" / "crystal_engine",
-        help="Path to crystal_engine binary",
+        default=repo_root / "build" / "prism_recomp",
+        help="Path to prism_recomp binary",
     )
     parser.add_argument(
         "--games-dir",
@@ -262,7 +262,7 @@ def main() -> int:
         "--libs-dir",
         type=Path,
         default=repo_root / "games",
-        help="Directory containing ff1..ff6/libcrystal_game.so",
+        help="Directory containing ff1..ff6/libprism_game.so",
     )
     parser.add_argument(
         "--save-logs",

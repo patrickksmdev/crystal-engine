@@ -322,7 +322,7 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
         close(pipefd[1]);
-        const char *orig_ld = getenv("CRYSTAL_ORIG_LD_LIBRARY_PATH");
+        const char *orig_ld = getenv("PRISM_ORIG_LD_LIBRARY_PATH");
         if (orig_ld) {
             if (orig_ld[0]) setenv("LD_LIBRARY_PATH", orig_ld, 1);
             else unsetenv("LD_LIBRARY_PATH");
@@ -332,7 +332,7 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
         char *const zargv[] = {
             (char *)"zenity",
             (char *)"--entry",
-            (char *)"--title=Crystal Engine",
+            (char *)"--title=Prism Recomp",
             (char *)"--text=Enter text:",
             entry_arg,
             NULL
@@ -340,7 +340,7 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
         execvp("zenity", zargv);
         char *const kargv[] = {
             (char *)"kdialog",
-            (char *)"--title", (char *)"Crystal Engine",
+            (char *)"--title", (char *)"Prism Recomp",
             (char *)"--inputbox", (char *)"Enter text:",
             (char *)(initial ? initial : ""),
             NULL
@@ -366,7 +366,7 @@ static bool swkbd_prompt_desktop(const char *initial, char *out, size_t out_cap)
     return true;
 }
 
-extern int crystal_swkbd_prompt(const char *initial, char *out, size_t out_cap);
+extern int prism_swkbd_prompt(const char *initial, char *out, size_t out_cap);
 
 HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", hle_swkbd_show) {
     uint64_t out = c->x[0];
@@ -375,11 +375,11 @@ HLE_FUNC("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", hle
     u16_to_utf8(g_swkbd_init_u16, g_swkbd_init_len, init_utf8, sizeof init_utf8);
 
     const char *chosen = NULL;
-    const char *env = getenv("CRYSTAL_KBD");
+    const char *env = getenv("PRISM_KBD");
     if (env && env[0]) {
         chosen = env;
     } else {
-        int ui_rc = crystal_swkbd_prompt(init_utf8, res_utf8, sizeof res_utf8);
+        int ui_rc = prism_swkbd_prompt(init_utf8, res_utf8, sizeof res_utf8);
         if (ui_rc == 1 && res_utf8[0]) {
             chosen = res_utf8;
         } else if (ui_rc == -1 && swkbd_prompt_desktop(init_utf8, res_utf8, sizeof res_utf8) && res_utf8[0]) {
@@ -818,10 +818,10 @@ HLE_FUNC("log10f", hle_log10f) {
     c->v[0] = (u128)bits;
 }
 
-extern uint64_t crystal_game_ticks(uint64_t real_ticks);
+extern uint64_t prism_game_ticks(uint64_t real_ticks);
 
 HLE_FUNC("_ZN2nn2os20GetSystemTickOrderedEv", hle_get_sys_tick_ordered) {
-    c->x[0] = crystal_game_ticks(rt_ticks());
+    c->x[0] = prism_game_ticks(rt_ticks());
 }
 
 /* Save callee-saved AArch64 registers (x19..x30, sp) into guest jmp_buf so

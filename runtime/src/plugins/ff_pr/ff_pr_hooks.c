@@ -11,17 +11,17 @@
 // ---------------------------------------------------------------------------
 // FF5 Gameplay Mod Hooks (ELF PLT/GOT interposition)
 //
-// Direct ARM64 BL/B calls inside libcrystal_game.so compile to PLT32 calls
+// Direct ARM64 BL/B calls inside libprism_game.so compile to PLT32 calls
 // against the exported f_71xxxxxxxx symbols (bypassing rt_dispatch). Defining
 // matching symbols here intercepts BOTH direct calls and indirect calls via
-// main_table.c, without editing generated/*.c or rebuilding libcrystal_game.so.
+// main_table.c, without editing generated/*.c or rebuilding libprism_game.so.
 // ---------------------------------------------------------------------------
 
-extern bool crystal_menu_ff5_master_passives(void);
-extern bool crystal_menu_ff5_master_stats(void);
-extern bool crystal_menu_ff5_all_equip(void);
-extern bool crystal_menu_ff5_free_commands(void);
-extern bool crystal_menu_ff5_any_job_blue(void);
+extern bool prism_menu_ff5_master_passives(void);
+extern bool prism_menu_ff5_master_stats(void);
+extern bool prism_menu_ff5_all_equip(void);
+extern bool prism_menu_ff5_free_commands(void);
+extern bool prism_menu_ff5_any_job_blue(void);
 
 static GuestFn ff5_resolve_orig(const char *sym_name) {
     void *h = gamelib_handle();
@@ -41,7 +41,7 @@ static volatile int g_ff5_live_refresh_pending = 0;
 static __thread int g_ff5_in_passive_hook = 0;
 static __thread int g_ff5_in_stat_hook = 0;
 
-void crystal_ff5_request_live_refresh(void) {
+void prism_ff5_request_live_refresh(void) {
     __atomic_store_n(&g_ff5_live_refresh_pending, 1, __ATOMIC_RELEASE);
 }
 
@@ -86,9 +86,9 @@ static void ff5_run_live_refresh(Cpu *c) {
     int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
     if (ch_items < 0x10000ull || ch_cnt <= 0 || ch_cnt > 16) return;
 
-    const bool want_master = crystal_menu_ff5_master_passives();
-    const bool want_blue = crystal_menu_ff5_any_job_blue();
-    const bool want_stats = crystal_menu_ff5_master_stats();
+    const bool want_master = prism_menu_ff5_master_passives();
+    const bool want_blue = prism_menu_ff5_any_job_blue();
+    const bool want_stats = prism_menu_ff5_master_stats();
     GuestFn get_param = g_game_profile->ff5_get_param_helper
                             ? ff5_resolve_orig("f_7102c94cc0")
                             : NULL;
@@ -173,8 +173,8 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     }
     ff5_capture_types(c->x[0], c->x[1]);
     uint32_t job_id = (uint32_t)c->x[2];
-    const bool do_master = (job_id != 1u && job_id != 22u && crystal_menu_ff5_master_passives());
-    const bool do_blue = (job_id != 19u && crystal_menu_ff5_any_job_blue());
+    const bool do_master = (job_id != 1u && job_id != 22u && prism_menu_ff5_master_passives());
+    const bool do_blue = (job_id != 19u && prism_menu_ff5_any_job_blue());
     if (!do_master && !do_blue) {
         orig(c);
         return;
@@ -258,7 +258,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     }
     ff5_capture_types(c->x[0], c->x[1]);
     uint32_t job_id = (uint32_t)c->x[2];
-    if (job_id == 1u || job_id == 22u || !crystal_menu_ff5_master_stats()) {
+    if (job_id == 1u || job_id == 22u || !prism_menu_ff5_master_stats()) {
         orig(c);
         return;
     }
@@ -333,7 +333,7 @@ void f_7102b26950(Cpu *c) {  // JobInfomationData::CanEquipped
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_7102b26950");
     if (g_game_profile && g_game_profile->ff5_can_equipped == 0x7102b26950ull &&
-        crystal_menu_ff5_all_equip()) {
+        prism_menu_ff5_all_equip()) {
         c->x[0] = 1u;
         return;
     }
@@ -353,7 +353,7 @@ void f_7102bfd130(Cpu *c) {  // CommandSortData::IsPossibleMultiAbilityJob
         return;
     }
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         if (multi_log_count++ < 10) {
             LOG("[ff5-mod] IsPossibleMultiAbilityJob(job=%u) -> 1\n", (uint32_t)c->x[1]);
         }
@@ -506,7 +506,7 @@ void f_71029a3a30(Cpu *c) {  // JobInfomationProvider::GetLearnedAbilityAllIds
     uint64_t ch = c->x[1];
     orig(c);
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         uint64_t list_ptr = c->x[0];
         // Mark Item (876) as learned so AbilityChangeController enables it.
         ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedAbilityAllIds");
@@ -527,7 +527,7 @@ void f_71029a3910(Cpu *c) {  // JobInfomationProvider::GetLearnedJobAbilitys
     uint64_t ch = c->x[1];
     orig(c);
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         uint64_t list_ptr = c->x[0];
         // Ensure Item (876, type=7, cmd=3) is in the selectable ability list.
         ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedJobAbilitys");
@@ -547,7 +547,7 @@ void f_7102d26dc0(Cpu *c) {  // OwnedCharacterClient::SetJobAbility(this, charId
     if (!orig) orig = ff5_resolve_orig("f_7102d26dc0");
     if (!orig) return;
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         uint32_t char_id = (uint32_t)c->x[1];
         uint32_t content_id = (uint32_t)c->x[3];
         if (content_id == 876u && char_id > 0u && char_id < 64u) {
@@ -588,7 +588,7 @@ void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-b
     uint64_t temp_ab_list = 0;
     int32_t temp_content_id = 0;
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         uint64_t self = c->x[0];
         uint64_t ctrl = self ? LD64(self + 0x10) : 0;
         uint64_t ch = self ? LD64(self + 0x18) : 0;
@@ -636,7 +636,7 @@ static void ff5_change_cmd_hook(Cpu *c, const char *sym_name, int slot) {
     orig(c);
     if (g_ff5_in_remove_job_cmd) return;
     if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
-        crystal_menu_ff5_free_commands()) {
+        prism_menu_ff5_free_commands()) {
         uint32_t orig_cmd = (uint32_t)c->x[0];
         if (orig_cmd != 0u) {
             if (cmd_log_count++ < 20) {
@@ -858,7 +858,7 @@ static int32_t g_bestiary_last_area = -1;
 static int32_t g_bestiary_last_map = -1;
 static uint64_t g_bestiary_last_ms = 0;
 
-static uint64_t g_stolen_units[CRYSTAL_MAX_ENEMY_ATB];
+static uint64_t g_stolen_units[PRISM_MAX_ENEMY_ATB];
 static int g_stolen_count = 0;
 
 static void ff_stolen_clear(void) {
@@ -875,7 +875,7 @@ static int ff_stolen_contains(uint64_t unit) {
 
 static void ff_stolen_add(uint64_t unit) {
     if (unit < 0x10000ull || ff_stolen_contains(unit)) return;
-    if (g_stolen_count < CRYSTAL_MAX_ENEMY_ATB) {
+    if (g_stolen_count < PRISM_MAX_ENEMY_ATB) {
         g_stolen_units[g_stolen_count++] = unit;
     }
 }
@@ -957,7 +957,7 @@ static int ff_bestiary_collect_released(Cpu *c, int32_t *out_ids, int max_ids) {
 }
 
 static void ff_bestiary_sync_once(Cpu *c) {
-    if (g_bestiary_synced || !crystal_menu_libra_bestiary()) return;
+    if (g_bestiary_synced || !prism_menu_libra_bestiary()) return;
     g_bestiary_synced = 1;
     int32_t ids[512];
     int n = ff_bestiary_collect_released(c, ids, 512);
@@ -1241,30 +1241,30 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
 
 static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     switch (ctype) {
-    case 9:   return CRYSTAL_ST_POISON;
-    case 10:  return CRYSTAL_ST_BLIND;
-    case 6:   return CRYSTAL_ST_SILENCE;
-    case 7:   return CRYSTAL_ST_SLEEP;
-    case 8:   return CRYSTAL_ST_PARALYSIS;
-    case 517: return CRYSTAL_ST_STOP;
-    case 409: return CRYSTAL_ST_FLOAT;
-    case 11:  return CRYSTAL_ST_PETRIFY;
-    case 12:  return CRYSTAL_ST_CONFUSE;
-    case 410: return CRYSTAL_ST_BERSERK;
-    case 401: return CRYSTAL_ST_TOAD;
-    case 402: return CRYSTAL_ST_MINI;
-    case 32:  return CRYSTAL_ST_OLD;
-    case 34:  return CRYSTAL_ST_ZOMBIE;
-    case 15:  return CRYSTAL_ST_HASTE;
-    case 19:  return CRYSTAL_ST_PROTECT;
-    case 412: return CRYSTAL_ST_SHELL;
-    case 413: return CRYSTAL_ST_REFLECT;
-    case 25:  return CRYSTAL_ST_REGEN;
-    case 14:  return CRYSTAL_ST_BLINK;
+    case 9:   return PRISM_ST_POISON;
+    case 10:  return PRISM_ST_BLIND;
+    case 6:   return PRISM_ST_SILENCE;
+    case 7:   return PRISM_ST_SLEEP;
+    case 8:   return PRISM_ST_PARALYSIS;
+    case 517: return PRISM_ST_STOP;
+    case 409: return PRISM_ST_FLOAT;
+    case 11:  return PRISM_ST_PETRIFY;
+    case 12:  return PRISM_ST_CONFUSE;
+    case 410: return PRISM_ST_BERSERK;
+    case 401: return PRISM_ST_TOAD;
+    case 402: return PRISM_ST_MINI;
+    case 32:  return PRISM_ST_OLD;
+    case 34:  return PRISM_ST_ZOMBIE;
+    case 15:  return PRISM_ST_HASTE;
+    case 19:  return PRISM_ST_PROTECT;
+    case 412: return PRISM_ST_SHELL;
+    case 413: return PRISM_ST_REFLECT;
+    case 25:  return PRISM_ST_REGEN;
+    case 14:  return PRISM_ST_BLINK;
     default:
-        if (sys_type == 1) return CRYSTAL_ST_DEBUFF_OTHER;
-        if (sys_type == 2) return CRYSTAL_ST_BUFF_OTHER;
-        return CRYSTAL_ST_NONE;
+        if (sys_type == 1) return PRISM_ST_DEBUFF_OTHER;
+        if (sys_type == 2) return PRISM_ST_BUFF_OTHER;
+        return PRISM_ST_NONE;
     }
 }
 
@@ -1312,7 +1312,7 @@ static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons
             ctype = (int32_t)LD32(cond + 0x10);
         }
         uint8_t icon = ff_map_condition_icon(ctype, sys_type);
-        if (icon == CRYSTAL_ST_NONE) continue;
+        if (icon == PRISM_ST_NONE) continue;
         int dup = 0;
         for (uint8_t k = 0; k < out_n; k++) {
             if (out_icons[k] == icon) { dup = 1; break; }
@@ -1329,20 +1329,20 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
-    crystal_set_in_battle(true);
-    if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() &&
-         !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() &&
-         !crystal_menu_enemy_blue() && !crystal_menu_debug_overlay()) || !atb_this) return;
+    prism_set_in_battle(true);
+    if ((!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
+         !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
+         !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
     uint64_t entries = LD64(dict + 0x18);
     int32_t count = (int32_t)LD32(dict + 0x20);
     if (!entries || count <= 0 || count > 64) {
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
 
@@ -1390,7 +1390,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     }
     if (!battle_cam) {
         *c = saved;
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
 
@@ -1408,10 +1408,10 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         return;
     }
 
-    CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
+    PrismEnemyAtbEntry out[PRISM_MAX_ENEMY_ATB];
     int out_n = 0;
-    uint32_t learned_blue_mask = crystal_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
-    for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
+    uint32_t learned_blue_mask = prism_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
+    for (int32_t i = 0; i < count && out_n < PRISM_MAX_ENEMY_ATB; i++) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
         uint64_t unit = LD64(ent + 0x08);
@@ -1460,10 +1460,10 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
         uint8_t scanned = 1;
         int32_t enemy_mid = 0;
-        if (crystal_menu_require_libra() || crystal_menu_enemy_blue()) {
+        if (prism_menu_require_libra() || prism_menu_enemy_blue()) {
             enemy_mid = ff_get_enemy_monster_id(c, unit);
         }
-        if (crystal_menu_require_libra()) {
+        if (prism_menu_require_libra()) {
             ff_bestiary_sync_once(c);
             scanned = (uint8_t)(enemy_mid > 0 && ff_scanned_contains(enemy_mid));
         }
@@ -1473,7 +1473,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         if (ratio > 1.0f) ratio = 1.0f;
 
         uint32_t weak_mask = 0;
-        if (crystal_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
+        if (prism_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
             uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
@@ -1517,9 +1517,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].weak_mask = weak_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
-        if (crystal_menu_enemy_status() && param) {
+        if (prism_menu_enemy_status() && param) {
             out[out_n].status_count = ff_read_enemy_statuses(
-                c, param, out[out_n].status_icons, CRYSTAL_MAX_ENEMY_STATUS);
+                c, param, out[out_n].status_icons, PRISM_MAX_ENEMY_STATUS);
         }
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
@@ -1528,7 +1528,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
-        if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
+        if (prism_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
             uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
             uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
@@ -1561,7 +1561,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                     }
                 }
                 ff_ensure_drop_weights(c);
-                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
+                int base_rate = (prism_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
                 if (base_rate < 0) base_rate = 0;
                 if (base_rate > 100) base_rate = 100;
                 out[out_n].drop_rate = (uint8_t)base_rate;
@@ -1587,7 +1587,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                         d_num++;
                     }
                 }
-                int denom = (crystal_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
+                int denom = (prism_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
                 int out_d = 0;
                 for (int k = 0; k < d_num && out_d < 4; k++) {
                     char d_name[40] = {0};
@@ -1613,13 +1613,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].ready = (gauge >= 100.0f) ? 1 : 0;
         out[out_n].chanting = chanting;
         out[out_n].scanned = scanned;
-        out[out_n].has_blue_magic = (crystal_menu_enemy_blue() && enemy_mid > 0)
+        out[out_n].has_blue_magic = (prism_menu_enemy_blue() && enemy_mid > 0)
                                         ? ff_has_blue_magic(enemy_mid, learned_blue_mask) : 0;
         out_n++;
     }
 
     *c = saved;
-    crystal_enemy_atb_set_snapshot(out, out_n);
+    prism_enemy_atb_set_snapshot(out, out_n);
 }
 
 static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
@@ -1627,8 +1627,8 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && g_game_profile->atb_clear == addr) {
         ff_scanned_clear();
-        crystal_set_in_battle(false);
-        crystal_enemy_atb_clear();
+        prism_set_in_battle(false);
+        prism_enemy_atb_clear();
     }
     orig(c);
 }
@@ -1663,22 +1663,22 @@ static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && g_game_profile->turn_status_clear == addr) {
         // Keep g_turn_status_info: FF1-FF3 reuse the instance across battles without re-running .ctor().
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
     }
     orig(c);
 }
 
 static void ff_turn_update_hp_snapshot(Cpu *c) {
-    if (!g_turn_status_info || (!crystal_menu_enemy_hp() && !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() && !crystal_menu_debug_overlay())) return;
+    if (!g_turn_status_info || (!prism_menu_enemy_hp() && !prism_menu_enemy_weak() && !prism_menu_enemy_loot() && !prism_menu_debug_overlay())) return;
     uint64_t list = LD64(g_turn_status_info + 0x18);  // List<BattleEnemyData>
     if (!list) {
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
     uint64_t items = LD64(list + 0x10);
     int32_t count = (int32_t)LD32(list + 0x18);
     if (!items || count <= 0 || count > 64) {
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
 
@@ -1721,7 +1721,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
     }
     if (!battle_cam) {
         *c = saved;
-        crystal_enemy_atb_clear();
+        prism_enemy_atb_clear();
         return;
     }
 
@@ -1736,10 +1736,10 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         return;
     }
 
-    CrystalEnemyAtbEntry out[CRYSTAL_MAX_ENEMY_ATB];
+    PrismEnemyAtbEntry out[PRISM_MAX_ENEMY_ATB];
     int out_n = 0;
-    uint32_t learned_blue_mask = crystal_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
-    for (int32_t i = 0; i < count && out_n < CRYSTAL_MAX_ENEMY_ATB; i++) {
+    uint32_t learned_blue_mask = prism_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
+    for (int32_t i = 0; i < count && out_n < PRISM_MAX_ENEMY_ATB; i++) {
         uint64_t unit = LD64(items + 0x20 + (uint64_t)i * 8);
         if (!unit) continue;
         uint64_t info = LD64(unit + g_game_profile->unit_info_off);
@@ -1773,14 +1773,14 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         memcpy(&sy, &c->v[1], 4);
 
         uint8_t scanned = 1;
-        if (crystal_menu_require_libra() && g_game_profile->scan_add_hp_msg != 0) {
+        if (prism_menu_require_libra() && g_game_profile->scan_add_hp_msg != 0) {
             ff_bestiary_sync_once(c);
             int32_t mid = ff_get_enemy_monster_id(c, unit);
             scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
         }
 
         uint32_t weak_mask = 0;
-        if (crystal_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
+        if (prism_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
             uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
@@ -1824,9 +1824,9 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].weak_mask = weak_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
-        if (crystal_menu_enemy_status() && param) {
+        if (prism_menu_enemy_status() && param) {
             out[out_n].status_count = ff_read_enemy_statuses(
-                c, param, out[out_n].status_icons, CRYSTAL_MAX_ENEMY_STATUS);
+                c, param, out[out_n].status_icons, PRISM_MAX_ENEMY_STATUS);
         }
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
@@ -1835,7 +1835,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
-        if (crystal_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
+        if (prism_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
             uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
             uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
@@ -1870,7 +1870,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                     }
                 }
                 ff_ensure_drop_weights(c);
-                int base_rate = (crystal_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
+                int base_rate = (prism_menu_drop_100() && drop_rate > 0) ? 100 : drop_rate;
                 if (base_rate < 0) base_rate = 0;
                 if (base_rate > 100) base_rate = 100;
                 out[out_n].drop_rate = (uint8_t)base_rate;
@@ -1895,7 +1895,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                         d_num++;
                     }
                 }
-                int denom = (crystal_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
+                int denom = (prism_menu_drop_100() && nonempty_w_total > 0) ? nonempty_w_total : g_drop_w_total;
                 int out_d = 0;
                 for (int k = 0; k < d_num && out_d < 4; k++) {
                     char d_name[40] = {0};
@@ -1925,7 +1925,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
     }
 
     *c = saved;
-    crystal_enemy_atb_set_snapshot(out, out_n);
+    prism_enemy_atb_set_snapshot(out, out_n);
 }
 
 static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
@@ -1933,7 +1933,7 @@ static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     orig(c);
     if (g_game_profile && g_game_profile->turn_update == addr) {
-        crystal_set_in_battle(true);
+        prism_set_in_battle(true);
         ff_turn_update_hp_snapshot(c);
     }
 }
@@ -1942,8 +1942,8 @@ static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && g_game_profile->turn_clear == addr) {
-        crystal_set_in_battle(false);
-        crystal_enemy_atb_clear();
+        prism_set_in_battle(false);
+        prism_enemy_atb_clear();
     }
     orig(c);
 }
@@ -1969,7 +1969,7 @@ static void ff_drop_rate_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     orig(c);
     if (g_game_profile && g_game_profile->monster_get_drop_rate == addr &&
-        crystal_menu_drop_100() && (int32_t)c->x[0] > 0) {
+        prism_menu_drop_100() && (int32_t)c->x[0] > 0) {
         c->x[0] = 100u;
     }
 }
@@ -1982,8 +1982,8 @@ static void ff_drop_lot_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     uint64_t monster = c->x[1];
     orig(c);
-    const bool force_drop = crystal_menu_drop_100();
-    const bool rare_only = crystal_menu_rare_drop_only();
+    const bool force_drop = prism_menu_drop_100();
+    const bool rare_only = prism_menu_rare_drop_only();
     if (!g_game_profile || g_game_profile->drop_lot_item != addr || (!force_drop && !rare_only)) {
         return;
     }
@@ -2039,7 +2039,7 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && g_game_profile->steal_item_fn == addr) {
-        if (crystal_menu_steal_100()) {
+        if (prism_menu_steal_100()) {
             // Static signature: (bool isSuccess, caster, target) -> x0 is 0 or 1.
             // Instance signature: (this, bool isSuccess, caster, target) -> x0 is ptr, x1 is 0 or 1.
             if (c->x[0] <= 1u) {
@@ -2072,7 +2072,7 @@ static void ff_steal_ismiss_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_in_steal > 0 && g_game_profile &&
-        strcmp(g_game_profile->id, game_id) == 0 && crystal_menu_steal_100()) {
+        strcmp(g_game_profile->id, game_id) == 0 && prism_menu_steal_100()) {
         c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
         return;
     }
@@ -2087,7 +2087,7 @@ static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_in_steal > 0 && g_game_profile && g_game_profile->random_range_int == addr &&
-        crystal_menu_steal_100()) {
+        prism_menu_steal_100()) {
         c->x[0] = 0u;  // always pass hit/rare steal check
         return;
     }
@@ -2097,7 +2097,7 @@ static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
 static void ff_steal_hit_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && crystal_menu_steal_100()) {
+    if (g_game_profile && prism_menu_steal_100()) {
         g_in_steal++;
         orig(c);
         g_in_steal--;
@@ -2127,7 +2127,7 @@ static void ff_splash_init_play_hook(Cpu *c, uint64_t addr, const char *game_id)
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 &&
-        crystal_menu_skip_logos() && c->x[0] >= 0x10000ull) {
+        prism_menu_skip_logos() && c->x[0] >= 0x10000ull) {
         uint64_t list = LD64(c->x[0] + 0x38);  // List<SplashLogoView>
         uint64_t items = (list >= 0x10000ull) ? LD64(list + 0x10) : 0;
         int32_t count = (list >= 0x10000ull) ? (int32_t)LD32(list + 0x18) : 0;
@@ -2261,7 +2261,7 @@ static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_c
 }
 
 static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
-    if (!crystal_menu_treasure_overlay() || !g_game_profile || udm < 0x10000ull ||
+    if (!prism_menu_treasure_overlay() || !g_game_profile || udm < 0x10000ull ||
         !g_game_profile->map_ui_get_treasure_flag) {
         return;
     }
@@ -2269,7 +2269,7 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     if (area_id <= 0) {
         if (g_treasure_last_area != 0) {
             g_treasure_last_area = 0;
-            crystal_treasure_clear();
+            prism_treasure_clear();
         }
         return;
     }
@@ -2287,7 +2287,7 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     GuestFn get_flag = ff_resolve_addr(g_game_profile->map_ui_get_treasure_flag);
     if (!tbl || count <= 0 || !get_flag) return;
 
-    CrystalTreasureSnapshot snap;
+    PrismTreasureSnapshot snap;
     memset(&snap, 0, sizeof(snap));
     snap.area_id = area_id;
 
@@ -2311,7 +2311,7 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
 
     ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
     snap.valid = (snap.chests_total > 0 || snap.hidden_total > 0) ? 1u : 0u;
-    crystal_treasure_set_snapshot(&snap);
+    prism_treasure_set_snapshot(&snap);
 }
 
 static const BestiaryEntry *ff_bestiary_maps_table(int *out_count) {
@@ -2341,11 +2341,11 @@ static const BestiaryEntry *ff_bestiary_areas_table(int *out_count) {
 }
 
 static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
-    if ((!crystal_menu_bestiary_overlay() && !crystal_menu_debug_overlay()) || !g_game_profile || udm < 0x10000ull) {
+    if ((!prism_menu_bestiary_overlay() && !prism_menu_debug_overlay()) || !g_game_profile || udm < 0x10000ull) {
         if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1) {
             g_bestiary_last_area = -1;
             g_bestiary_last_map = -1;
-            crystal_bestiary_clear();
+            prism_bestiary_clear();
         }
         return;
     }
@@ -2355,7 +2355,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
         if (g_bestiary_last_area != 0 || g_bestiary_last_map != 0) {
             g_bestiary_last_area = 0;
             g_bestiary_last_map = 0;
-            crystal_bestiary_clear();
+            prism_bestiary_clear();
         }
         return;
     }
@@ -2403,7 +2403,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
         if (changed) {
             LOG("[bestiary] map=%d area=%d -> no encounters\n", map_id, area_id);
         }
-        crystal_bestiary_clear();
+        prism_bestiary_clear();
         return;
     }
 
@@ -2427,7 +2427,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
             map_id, area_id, mode, found, total, n_rel);
     }
 
-    CrystalBestiarySnapshot snap;
+    PrismBestiarySnapshot snap;
     memset(&snap, 0, sizeof(snap));
     snap.area_id = area_id;
     snap.map_id = map_id;
@@ -2435,7 +2435,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     snap.total = total;
     ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
     snap.valid = 1u;
-    crystal_bestiary_set_snapshot(&snap);
+    prism_bestiary_set_snapshot(&snap);
 }
 
 static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
@@ -2487,7 +2487,7 @@ static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) 
     orig(c);
     if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0) return;
     if (lot < 0x10000ull || !LD8(lot + en_off)) return;  // respect in-game toggle OFF
-    float mult = crystal_menu_enc_mult();
+    float mult = prism_menu_enc_mult();
     if (mult == 1.0f || mult <= 0.0f) return;
     int32_t after = (int32_t)LD32(lot + move_off);
     int32_t delta = after - before;

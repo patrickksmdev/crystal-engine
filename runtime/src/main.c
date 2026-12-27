@@ -34,8 +34,8 @@ static void call_guest(Cpu *c, uint64_t addr) {
 const char *g_game_dir = "../game";
 char **g_launch_argv = NULL;
 
-extern void crystal_meta_session_start(void);
-extern void crystal_meta_session_flush(void);
+extern void prism_meta_session_start(void);
+extern void prism_meta_session_flush(void);
 
 int main(int argc, char **argv) {
     g_launch_argv = argv;
@@ -73,11 +73,11 @@ int main(int argc, char **argv) {
      * would otherwise leave the window open until force-killed. */
     setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
 
-    /* Default CRYSTAL_DATA (falling back to NIER_DATA for legacy setups) to
-     * a writable Linux XDG data directory so libcrystal_game.so, saves, mods,
+    /* Default PRISM_DATA (falling back to NIER_DATA for legacy setups) to
+     * a writable Linux XDG data directory so libprism_game.so, saves, mods,
      * caches, and settings persist across runs.
-     * Respects an optional user-chosen path in $XDG_CONFIG_HOME/crystal-engine/data_dir.txt. */
-    const char *existing_data = getenv("CRYSTAL_DATA");
+     * Respects an optional user-chosen path in $XDG_CONFIG_HOME/prism-recomp/data_dir.txt. */
+    const char *existing_data = getenv("PRISM_DATA");
     if (!existing_data || !existing_data[0]) existing_data = getenv("NIER_DATA");
     if (!existing_data || !existing_data[0]) {
         const char *rl_data = getenv("RECOMPLAUNCHER_DATA");
@@ -95,9 +95,9 @@ int main(int argc, char **argv) {
         if (data_dir[0]) {
             cfg_path[0] = '\0';
         } else if (xdg_cfg && xdg_cfg[0]) {
-            snprintf(cfg_path, sizeof cfg_path, "%s/crystal-engine/data_dir.txt", xdg_cfg);
+            snprintf(cfg_path, sizeof cfg_path, "%s/prism-recomp/data_dir.txt", xdg_cfg);
         } else if (home && home[0]) {
-            snprintf(cfg_path, sizeof cfg_path, "%s/.config/crystal-engine/data_dir.txt", home);
+            snprintf(cfg_path, sizeof cfg_path, "%s/.config/prism-recomp/data_dir.txt", home);
         } else {
             cfg_path[0] = '\0';
         }
@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
         if (!data_dir[0]) {
             if (xdg && xdg[0]) {
                 mkdir(xdg, 0755);
-                snprintf(data_dir, sizeof data_dir, "%s/crystal-engine", xdg);
+                snprintf(data_dir, sizeof data_dir, "%s/prism-recomp", xdg);
             } else if (home && home[0]) {
                 char local_dir[1024];
                 char share_dir[1024];
@@ -126,24 +126,24 @@ int main(int argc, char **argv) {
                 mkdir(local_dir, 0755);
                 snprintf(share_dir, sizeof share_dir, "%s/.local/share", home);
                 mkdir(share_dir, 0755);
-                snprintf(data_dir, sizeof data_dir, "%s/crystal-engine", share_dir);
+                snprintf(data_dir, sizeof data_dir, "%s/prism-recomp", share_dir);
             } else {
-                snprintf(data_dir, sizeof data_dir, "./crystal_data");
+                snprintf(data_dir, sizeof data_dir, "./prism_data");
             }
         }
         mkdir(data_dir, 0755);
-        setenv("CRYSTAL_DATA", data_dir, 1);
+        setenv("PRISM_DATA", data_dir, 1);
         setenv("NIER_DATA", data_dir, 1);
-        LOG("[crystal-engine] CRYSTAL_DATA not set; defaulting to %s\n", data_dir);
+        LOG("[prism-recomp] PRISM_DATA not set; defaulting to %s\n", data_dir);
     } else {
-        setenv("CRYSTAL_DATA", existing_data, 1);
+        setenv("PRISM_DATA", existing_data, 1);
         setenv("NIER_DATA", existing_data, 1);
     }
 
-    /* Load saved game_dir from $CRYSTAL_DATA/game_dir.txt if no CLI arg was provided. */
+    /* Load saved game_dir from $PRISM_DATA/game_dir.txt if no CLI arg was provided. */
     static char saved_game_dir[1024];
     if (!arg_game_dir) {
-        const char *nd = getenv("CRYSTAL_DATA");
+        const char *nd = getenv("PRISM_DATA");
         if (nd && nd[0]) {
             char gd_path[1100];
             snprintf(gd_path, sizeof gd_path, "%s/game_dir.txt", nd);
@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
         return echo_prepare_headless(game_dir);
     }
 
-    LOG("[crystal-engine] starting with game_dir=%s\n", game_dir);
+    LOG("[prism-recomp] starting with game_dir=%s\n", game_dir);
 
     const char *sdl_vd = getenv("SDL_VIDEODRIVER");
     bool is_headless = (sdl_vd && !strcmp(sdl_vd, "dummy")) ||
@@ -187,12 +187,12 @@ int main(int argc, char **argv) {
         const char *reason = force_launcher
                                  ? "Launcher opened with --launcher."
                                  : !gamelib_present(game_dir)
-                                       ? "libcrystal_game.so not found. Build it from your extracted game files to play."
+                                       ? "libprism_game.so not found. Build it from your extracted game files to play."
                                        : !game_files_ok
                                              ? "Game folder not found. Please select your extracted game files."
                                              : update_reason;
         if (!echo_run_launcher(game_dir, reason, selected_game_dir, sizeof selected_game_dir)) {
-            LOG("[crystal-engine] launcher closed without starting game\n");
+            LOG("[prism-recomp] launcher closed without starting game\n");
             return 0;
         }
         game_dir = selected_game_dir;
@@ -216,8 +216,8 @@ int main(int argc, char **argv) {
     dispatch_init();
 
     loader_load(exefs);
-    crystal_meta_session_start();
-    atexit(crystal_meta_session_flush);
+    prism_meta_session_start();
+    atexit(prism_meta_session_flush);
 
     Cpu cpu;
     memset(&cpu, 0, sizeof cpu);

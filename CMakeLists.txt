@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(crystal_engine C CXX)
+project(prism_recomp C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -13,23 +13,23 @@ pkg_check_modules(VULKAN REQUIRED vulkan)
 pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
 
 # Determine version string dynamically from git tags unless explicitly overridden.
-set(CRYSTAL_ENGINE_VERSION "" CACHE STRING "Override Crystal Engine display version")
-if(NOT CRYSTAL_ENGINE_VERSION)
+set(PRISM_RECOMP_VERSION "" CACHE STRING "Override Prism Recomp display version")
+if(NOT PRISM_RECOMP_VERSION)
     execute_process(
         COMMAND git describe --tags --abbrev=0
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        OUTPUT_VARIABLE CRYSTAL_GIT_TAG
+        OUTPUT_VARIABLE PRISM_GIT_TAG
         OUTPUT_STRIP_TRAILING_WHITESPACE
         ERROR_QUIET
-        RESULT_VARIABLE CRYSTAL_GIT_RC
+        RESULT_VARIABLE PRISM_GIT_RC
     )
-    if(CRYSTAL_GIT_RC EQUAL 0 AND CRYSTAL_GIT_TAG)
-        set(CRYSTAL_ENGINE_VERSION "${CRYSTAL_GIT_TAG}")
+    if(PRISM_GIT_RC EQUAL 0 AND PRISM_GIT_TAG)
+        set(PRISM_RECOMP_VERSION "${PRISM_GIT_TAG}")
     else()
-        set(CRYSTAL_ENGINE_VERSION "dev")
+        set(PRISM_RECOMP_VERSION "dev")
     endif()
 endif()
-message(STATUS "Crystal Engine version: ${CRYSTAL_ENGINE_VERSION}")
+message(STATUS "Prism Recomp version: ${PRISM_RECOMP_VERSION}")
 
 add_subdirectory(runtime/recompiler)
 
@@ -37,14 +37,14 @@ set(GAME_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated" CACHE PATH "Direc
 file(GLOB GENERATED_SOURCES "${GAME_GENERATED_DIR}/*.c")
 
 if(GENERATED_SOURCES)
-    add_library(crystal_game SHARED
+    add_library(prism_game SHARED
         ${GENERATED_SOURCES}
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gamelib_entry.c"
     )
-    target_include_directories(crystal_game PRIVATE
+    target_include_directories(prism_game PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     )
-    target_compile_options(crystal_game PRIVATE
+    target_compile_options(prism_game PRIVATE
         -O2
         -fPIC
         -Wno-unused-variable
@@ -54,11 +54,11 @@ if(GENERATED_SOURCES)
         -Wno-unused-function
         -Wno-unused-but-set-variable
     )
-    set_target_properties(crystal_game PROPERTIES
-        OUTPUT_NAME "crystal_game"
+    set_target_properties(prism_game PROPERTIES
+        OUTPUT_NAME "prism_game"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
-    target_link_options(crystal_game PRIVATE -Wl,--allow-shlib-undefined)
+    target_link_options(prism_game PRIVATE -Wl,--allow-shlib-undefined)
 endif()
 
 file(GLOB NVN_SOURCES
@@ -76,7 +76,7 @@ set(IMGUI_SOURCES
     "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
 )
 
-add_executable(crystal_engine
+add_executable(prism_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
@@ -98,11 +98,11 @@ add_executable(crystal_engine
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
 )
-set_target_properties(crystal_engine PROPERTIES ENABLE_EXPORTS TRUE)
-target_compile_definitions(crystal_engine PRIVATE
-    CRYSTAL_ENGINE_VERSION="${CRYSTAL_ENGINE_VERSION}"
+set_target_properties(prism_recomp PROPERTIES ENABLE_EXPORTS TRUE)
+target_compile_definitions(prism_recomp PRIVATE
+    PRISM_RECOMP_VERSION="${PRISM_RECOMP_VERSION}"
 )
-target_include_directories(crystal_engine PRIVATE
+target_include_directories(prism_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src
     ${IMGUI_DIR}
     ${IMGUI_DIR}/backends
@@ -110,7 +110,7 @@ target_include_directories(crystal_engine PRIVATE
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
 )
-target_link_libraries(crystal_engine PRIVATE
+target_link_libraries(prism_recomp PRIVATE
     eden_shader
     Threads::Threads
     ${SDL2_LIBRARIES}

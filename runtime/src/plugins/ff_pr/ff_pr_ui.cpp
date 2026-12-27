@@ -16,8 +16,8 @@
 #include "imgui.h"
 
 // Defined in nnsdk/nvn/menu.cpp & plugins/ff_pr/ff_pr_hooks.c
-extern "C" void crystal_menu_ensure_settings_loaded(void);
-extern "C" void crystal_ff5_request_live_refresh(void);
+extern "C" void prism_menu_ensure_settings_loaded(void);
+extern "C" void prism_ff5_request_live_refresh(void);
 
 namespace {
 
@@ -44,25 +44,25 @@ std::atomic<bool> g_bestiary_overlay{false};     // FF1-FF6: show area bestiary 
 std::atomic<bool> g_debug_overlay{false};        // Modder/Debug info overlay (AreaId, MapId, Monsters, FPS)
 
 std::mutex g_treasure_mu;
-CrystalTreasureSnapshot g_treasure_snap{};
+PrismTreasureSnapshot g_treasure_snap{};
 std::mutex g_bestiary_mu;
-CrystalBestiarySnapshot g_bestiary_snap{};
+PrismBestiarySnapshot g_bestiary_snap{};
 std::mutex g_atb_mu;
-CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
+PrismEnemyAtbEntry g_atb_entries[PRISM_MAX_ENEMY_ATB];
 int g_atb_count = 0;
 
-void draw_section_label(const char* title, const crystal_ui::UiFonts& fonts, float scale, bool restart_all = false) {
-    crystal_ui::push_bold(fonts);
+void draw_section_label(const char* title, const prism_ui::UiFonts& fonts, float scale, bool restart_all = false) {
+    prism_ui::push_bold(fonts);
     ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextColored(crystal_ui::kAccent, "%s", title);
+    ImGui::TextColored(prism_ui::kAccent, "%s", title);
     ImGui::SetWindowFontScale(1.0f);
-    crystal_ui::pop_bold(fonts);
+    prism_ui::pop_bold(fonts);
     if (restart_all) {
         ImGui::SameLine(0.0f, 8.0f * scale);
-        crystal_ui::draw_badge("Restart", IM_COL32(238, 175, 62, 42), IM_COL32(246, 198, 102, 240), scale, 0.76f);
+        prism_ui::draw_badge("Restart", IM_COL32(238, 175, 62, 42), IM_COL32(246, 198, 102, 240), scale, 0.76f);
     }
     ImGui::Spacing();
-    crystal_ui::draw_row_divider(0.24f);
+    prism_ui::draw_row_divider(0.24f);
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 }
 
@@ -71,29 +71,29 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     ImU32 bg = IM_COL32(14, 16, 26, 225);
     ImU32 fg = IM_COL32(235, 235, 240, 255);
     ImU32 rim = IM_COL32(110, 120, 145, 210);
-    bool is_buff = (kind >= CRYSTAL_ST_HASTE && kind <= CRYSTAL_ST_FLOAT) || kind == CRYSTAL_ST_BUFF_OTHER;
+    bool is_buff = (kind >= PRISM_ST_HASTE && kind <= PRISM_ST_FLOAT) || kind == PRISM_ST_BUFF_OTHER;
     switch (kind) {
-    case CRYSTAL_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
-    case CRYSTAL_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
-    case CRYSTAL_ST_SILENCE:   fg = IM_COL32(124, 200, 255, 255); rim = IM_COL32(82, 145, 205, 230); break;
-    case CRYSTAL_ST_SLEEP:     fg = IM_COL32(196, 158, 255, 255); rim = IM_COL32(145, 108, 210, 230); break;
-    case CRYSTAL_ST_PARALYSIS: fg = IM_COL32(255, 224, 85, 255);  rim = IM_COL32(215, 175, 45, 230); break;
-    case CRYSTAL_ST_STOP:      fg = IM_COL32(255, 112, 72, 255);  rim = IM_COL32(215, 75, 45, 230); break;
-    case CRYSTAL_ST_SLOW:      fg = IM_COL32(255, 166, 62, 255);  rim = IM_COL32(210, 122, 35, 230); break;
-    case CRYSTAL_ST_PETRIFY:   fg = IM_COL32(182, 190, 202, 255); rim = IM_COL32(125, 132, 144, 230); break;
-    case CRYSTAL_ST_CONFUSE:   fg = IM_COL32(255, 110, 199, 255); rim = IM_COL32(205, 70, 150, 230); break;
-    case CRYSTAL_ST_BERSERK:   fg = IM_COL32(255, 78, 78, 255);   rim = IM_COL32(210, 48, 48, 230); break;
-    case CRYSTAL_ST_TOAD:      fg = IM_COL32(95, 225, 185, 255);  rim = IM_COL32(60, 170, 140, 230); break;
-    case CRYSTAL_ST_MINI:      fg = IM_COL32(255, 155, 195, 255); rim = IM_COL32(205, 108, 150, 230); break;
-    case CRYSTAL_ST_OLD:       fg = IM_COL32(210, 170, 125, 255); rim = IM_COL32(160, 120, 80, 230); break;
-    case CRYSTAL_ST_ZOMBIE:    fg = IM_COL32(160, 205, 95, 255);  rim = IM_COL32(115, 155, 62, 230); break;
-    case CRYSTAL_ST_HASTE:     fg = IM_COL32(74, 235, 255, 255);  rim = IM_COL32(55, 190, 220, 240); break;
-    case CRYSTAL_ST_PROTECT:   fg = IM_COL32(92, 184, 255, 255);  rim = IM_COL32(65, 142, 225, 240); break;
-    case CRYSTAL_ST_SHELL:     fg = IM_COL32(198, 125, 255, 255); rim = IM_COL32(150, 88, 220, 240); break;
-    case CRYSTAL_ST_REFLECT:   fg = IM_COL32(212, 248, 255, 255); rim = IM_COL32(125, 212, 240, 240); break;
-    case CRYSTAL_ST_REGEN:     fg = IM_COL32(79, 240, 139, 255);  rim = IM_COL32(52, 195, 105, 240); break;
-    case CRYSTAL_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
-    case CRYSTAL_ST_FLOAT:     fg = IM_COL32(125, 225, 255, 255); rim = IM_COL32(82, 185, 230, 240); break;
+    case PRISM_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
+    case PRISM_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
+    case PRISM_ST_SILENCE:   fg = IM_COL32(124, 200, 255, 255); rim = IM_COL32(82, 145, 205, 230); break;
+    case PRISM_ST_SLEEP:     fg = IM_COL32(196, 158, 255, 255); rim = IM_COL32(145, 108, 210, 230); break;
+    case PRISM_ST_PARALYSIS: fg = IM_COL32(255, 224, 85, 255);  rim = IM_COL32(215, 175, 45, 230); break;
+    case PRISM_ST_STOP:      fg = IM_COL32(255, 112, 72, 255);  rim = IM_COL32(215, 75, 45, 230); break;
+    case PRISM_ST_SLOW:      fg = IM_COL32(255, 166, 62, 255);  rim = IM_COL32(210, 122, 35, 230); break;
+    case PRISM_ST_PETRIFY:   fg = IM_COL32(182, 190, 202, 255); rim = IM_COL32(125, 132, 144, 230); break;
+    case PRISM_ST_CONFUSE:   fg = IM_COL32(255, 110, 199, 255); rim = IM_COL32(205, 70, 150, 230); break;
+    case PRISM_ST_BERSERK:   fg = IM_COL32(255, 78, 78, 255);   rim = IM_COL32(210, 48, 48, 230); break;
+    case PRISM_ST_TOAD:      fg = IM_COL32(95, 225, 185, 255);  rim = IM_COL32(60, 170, 140, 230); break;
+    case PRISM_ST_MINI:      fg = IM_COL32(255, 155, 195, 255); rim = IM_COL32(205, 108, 150, 230); break;
+    case PRISM_ST_OLD:       fg = IM_COL32(210, 170, 125, 255); rim = IM_COL32(160, 120, 80, 230); break;
+    case PRISM_ST_ZOMBIE:    fg = IM_COL32(160, 205, 95, 255);  rim = IM_COL32(115, 155, 62, 230); break;
+    case PRISM_ST_HASTE:     fg = IM_COL32(74, 235, 255, 255);  rim = IM_COL32(55, 190, 220, 240); break;
+    case PRISM_ST_PROTECT:   fg = IM_COL32(92, 184, 255, 255);  rim = IM_COL32(65, 142, 225, 240); break;
+    case PRISM_ST_SHELL:     fg = IM_COL32(198, 125, 255, 255); rim = IM_COL32(150, 88, 220, 240); break;
+    case PRISM_ST_REFLECT:   fg = IM_COL32(212, 248, 255, 255); rim = IM_COL32(125, 212, 240, 240); break;
+    case PRISM_ST_REGEN:     fg = IM_COL32(79, 240, 139, 255);  rim = IM_COL32(52, 195, 105, 240); break;
+    case PRISM_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
+    case PRISM_ST_FLOAT:     fg = IM_COL32(125, 225, 255, 255); rim = IM_COL32(82, 185, 230, 240); break;
     default:
         fg = is_buff ? IM_COL32(90, 235, 155, 255) : IM_COL32(255, 108, 92, 255);
         rim = fg;
@@ -105,56 +105,56 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
 
     const float s = r * 0.64f;
     switch (kind) {
-    case CRYSTAL_ST_POISON:
+    case PRISM_ST_POISON:
         dl->AddCircleFilled(ImVec2(cx - s * 0.35f, cy + s * 0.25f), s * 0.38f, fg, 10);
         dl->AddCircleFilled(ImVec2(cx + s * 0.35f, cy + s * 0.15f), s * 0.26f, fg, 10);
         dl->AddCircleFilled(ImVec2(cx + s * 0.02f, cy - s * 0.42f), s * 0.22f, fg, 10);
         break;
-    case CRYSTAL_ST_BLIND:
+    case PRISM_ST_BLIND:
         dl->AddEllipse(ImVec2(cx, cy), ImVec2(s * 0.95f, s * 0.52f), fg, 0.0f, 12, t);
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.24f, fg, 8);
         dl->AddLine(ImVec2(cx - s * 0.8f, cy + s * 0.7f), ImVec2(cx + s * 0.8f, cy - s * 0.7f), fg, t * 1.1f);
         break;
-    case CRYSTAL_ST_SILENCE:
+    case PRISM_ST_SILENCE:
         dl->AddCircle(ImVec2(cx, cy - s * 0.08f), s * 0.62f, fg, 12, t);
         dl->AddLine(ImVec2(cx - s * 0.65f, cy + s * 0.65f), ImVec2(cx + s * 0.65f, cy - s * 0.65f), fg, t * 1.1f);
         break;
-    case CRYSTAL_ST_SLEEP:
+    case PRISM_ST_SLEEP:
         dl->AddLine(ImVec2(cx - s * 0.55f, cy - s * 0.55f), ImVec2(cx + s * 0.55f, cy - s * 0.55f), fg, t);
         dl->AddLine(ImVec2(cx + s * 0.55f, cy - s * 0.55f), ImVec2(cx - s * 0.55f, cy + s * 0.55f), fg, t);
         dl->AddLine(ImVec2(cx - s * 0.55f, cy + s * 0.55f), ImVec2(cx + s * 0.55f, cy + s * 0.55f), fg, t);
         break;
-    case CRYSTAL_ST_PARALYSIS:
+    case PRISM_ST_PARALYSIS:
         dl->AddLine(ImVec2(cx + s * 0.25f, cy - s * 0.78f), ImVec2(cx - s * 0.35f, cy + s * 0.05f), fg, t);
         dl->AddLine(ImVec2(cx - s * 0.35f, cy + s * 0.05f), ImVec2(cx + s * 0.35f, cy + s * 0.05f), fg, t);
         dl->AddLine(ImVec2(cx + s * 0.35f, cy + s * 0.05f), ImVec2(cx - s * 0.25f, cy + s * 0.78f), fg, t);
         break;
-    case CRYSTAL_ST_STOP:
+    case PRISM_ST_STOP:
         dl->AddRectFilled(ImVec2(cx - s * 0.52f, cy - s * 0.62f), ImVec2(cx - s * 0.14f, cy + s * 0.62f), fg);
         dl->AddRectFilled(ImVec2(cx + s * 0.14f, cy - s * 0.62f), ImVec2(cx + s * 0.52f, cy + s * 0.62f), fg);
         break;
-    case CRYSTAL_ST_SLOW:
+    case PRISM_ST_SLOW:
         dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy - s * 0.45f), ImVec2(cx + s * 0.55f, cy - s * 0.45f), ImVec2(cx, cy + s * 0.10f), fg);
         dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy + s * 0.05f), ImVec2(cx + s * 0.55f, cy + s * 0.05f), ImVec2(cx, cy + s * 0.60f), fg);
         break;
-    case CRYSTAL_ST_HASTE:
+    case PRISM_ST_HASTE:
         dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy + s * 0.45f), ImVec2(cx + s * 0.55f, cy + s * 0.45f), ImVec2(cx, cy - s * 0.10f), fg);
         dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy - s * 0.05f), ImVec2(cx + s * 0.55f, cy - s * 0.05f), ImVec2(cx, cy - s * 0.60f), fg);
         break;
-    case CRYSTAL_ST_PETRIFY: {
+    case PRISM_ST_PETRIFY: {
         ImVec2 pts[4] = {ImVec2(cx, cy - s * 0.78f), ImVec2(cx + s * 0.72f, cy), ImVec2(cx, cy + s * 0.78f), ImVec2(cx - s * 0.72f, cy)};
         dl->AddConvexPolyFilled(pts, 4, fg);
         dl->AddLine(ImVec2(cx - s * 0.25f, cy - s * 0.35f), ImVec2(cx + s * 0.22f, cy + s * 0.35f), bg, t * 0.9f);
         break;
     }
-    case CRYSTAL_ST_CONFUSE:
+    case PRISM_ST_CONFUSE:
         dl->AddCircle(ImVec2(cx, cy), s * 0.58f, fg, 12, t);
         dl->AddCircleFilled(ImVec2(cx + s * 0.18f, cy - s * 0.18f), s * 0.22f, fg, 8);
         break;
-    case CRYSTAL_ST_BERSERK:
+    case PRISM_ST_BERSERK:
         dl->AddTriangleFilled(ImVec2(cx, cy - s * 0.78f), ImVec2(cx + s * 0.68f, cy + s * 0.62f), ImVec2(cx - s * 0.68f, cy + s * 0.62f), fg);
         break;
-    case CRYSTAL_ST_PROTECT: {
+    case PRISM_ST_PROTECT: {
         ImVec2 pts[5] = {
             ImVec2(cx - s * 0.60f, cy - s * 0.62f),
             ImVec2(cx + s * 0.60f, cy - s * 0.62f),
@@ -165,25 +165,25 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddConvexPolyFilled(pts, 5, fg);
         break;
     }
-    case CRYSTAL_ST_SHELL:
+    case PRISM_ST_SHELL:
         dl->AddCircle(ImVec2(cx, cy + s * 0.15f), s * 0.62f, fg, 14, t);
         dl->AddCircle(ImVec2(cx, cy + s * 0.15f), s * 0.32f, fg, 10, t);
         break;
-    case CRYSTAL_ST_REFLECT: {
+    case PRISM_ST_REFLECT: {
         ImVec2 pts[4] = {ImVec2(cx, cy - s * 0.75f), ImVec2(cx + s * 0.68f, cy), ImVec2(cx, cy + s * 0.75f), ImVec2(cx - s * 0.68f, cy)};
         dl->AddPolyline(pts, 4, fg, ImDrawFlags_Closed, t);
         dl->AddLine(ImVec2(cx - s * 0.32f, cy + s * 0.32f), ImVec2(cx + s * 0.32f, cy - s * 0.32f), fg, t * 0.9f);
         break;
     }
-    case CRYSTAL_ST_REGEN:
+    case PRISM_ST_REGEN:
         dl->AddRectFilled(ImVec2(cx - s * 0.20f, cy - s * 0.68f), ImVec2(cx + s * 0.20f, cy + s * 0.68f), fg);
         dl->AddRectFilled(ImVec2(cx - s * 0.68f, cy - s * 0.20f), ImVec2(cx + s * 0.68f, cy + s * 0.20f), fg);
         break;
-    case CRYSTAL_ST_BLINK:
+    case PRISM_ST_BLINK:
         dl->AddCircle(ImVec2(cx - s * 0.25f, cy), s * 0.45f, rim, 10, t * 0.9f);
         dl->AddCircleFilled(ImVec2(cx + s * 0.25f, cy), s * 0.42f, fg, 10);
         break;
-    case CRYSTAL_ST_FLOAT: {
+    case PRISM_ST_FLOAT: {
         ImVec2 wing[6] = {
             ImVec2(cx - s * 0.70f, cy + s * 0.45f),
             ImVec2(cx - s * 0.42f, cy - s * 0.08f),
@@ -197,11 +197,11 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddLine(ImVec2(cx - s * 0.16f, cy + s * 0.18f), ImVec2(cx + s * 0.28f, cy + s * 0.02f), bg, t * 0.75f);
         break;
     }
-    case CRYSTAL_ST_MINI:
+    case PRISM_ST_MINI:
         dl->AddCircle(ImVec2(cx, cy), s * 0.68f, rim, 10, t * 0.8f);
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.24f, fg, 8);
         break;
-    case CRYSTAL_ST_TOAD:
+    case PRISM_ST_TOAD:
         dl->AddCircleFilled(ImVec2(cx, cy + s * 0.14f), s * 0.56f, fg, 12);
         dl->AddCircleFilled(ImVec2(cx - s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         dl->AddCircleFilled(ImVec2(cx + s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
@@ -287,7 +287,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
 }
 
-void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
+void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
     if (!g_game_profile) return;
 
     {
@@ -321,24 +321,24 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_enemy_blue.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
-            crystal_enemy_atb_clear();
+            prism_enemy_atb_clear();
         };
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mod_presets", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("MOD PRESETS", fonts, scale, false);
-        ImGui::TextColored(crystal_ui::kTextDim, "Quickly apply QoL / overlay presets for %s (does not modify Cheats).", g_game_profile->name);
+        ImGui::TextColored(prism_ui::kTextDim, "Quickly apply QoL / overlay presets for %s (does not modify Cheats).", g_game_profile->name);
         ImGui::Dummy(ImVec2(0, 4.0f * scale));
         const float gap = 8.0f * scale;
         const float btn_w = std::max(84.0f * scale, (ImGui::GetContentRegionAvail().x - gap * 3.0f) * 0.25f);
         const float btn_h = 30.0f * scale;
-        if (crystal_ui::secondary_button("Vanilla##preset", ImVec2(btn_w, btn_h))) {
+        if (prism_ui::secondary_button("Vanilla##preset", ImVec2(btn_w, btn_h))) {
             reset_all_mods();
             if (save_fn) save_fn();
         }
         ImGui::SameLine(0.0f, gap);
-        if (crystal_ui::secondary_button("QoL Light##preset", ImVec2(btn_w, btn_h))) {
+        if (prism_ui::secondary_button("QoL Light##preset", ImVec2(btn_w, btn_h))) {
             g_enemy_atb.store(has_atb, std::memory_order_release);
             g_enemy_hp.store(true, std::memory_order_release);
             g_enemy_hp_text.store(true, std::memory_order_release);
@@ -353,7 +353,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         ImGui::SameLine(0.0f, gap);
-        if (crystal_ui::secondary_button("Completionist##preset", ImVec2(btn_w, btn_h))) {
+        if (prism_ui::secondary_button("Completionist##preset", ImVec2(btn_w, btn_h))) {
             g_enemy_atb.store(has_atb, std::memory_order_release);
             g_enemy_hp.store(true, std::memory_order_release);
             g_enemy_hp_text.store(true, std::memory_order_release);
@@ -368,7 +368,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         ImGui::SameLine(0.0f, gap);
-        if (crystal_ui::secondary_button("Reset Mods##preset", ImVec2(btn_w, btn_h))) {
+        if (prism_ui::secondary_button("Reset Mods##preset", ImVec2(btn_w, btn_h))) {
             reset_all_mods();
             if (save_fn) save_fn();
         }
@@ -384,18 +384,18 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         draw_section_label("UI OVERLAYS", fonts, scale, false);
         if (g_game_profile->atb_update_gauge != 0) {
             bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_atb",
                     "Show Enemy ATB Bars",
                     "Display an ATB gauge beneath each enemy in battle (FF IV / V / VI).",
                     &enemy_atb, false, fonts, scale, true)) {
                 g_enemy_atb.store(enemy_atb, std::memory_order_release);
-                if (!enemy_atb && !g_enemy_hp.load(std::memory_order_relaxed)) crystal_enemy_atb_clear();
+                if (!enemy_atb && !g_enemy_hp.load(std::memory_order_relaxed)) prism_enemy_atb_clear();
                 if (save_fn) save_fn();
             }
         }
         bool enemy_hp = g_enemy_hp.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##enemy_hp",
                 "Show Enemy HP Bars",
                 "Display an HP gauge beneath each enemy in battle (FF I - VI).",
@@ -403,14 +403,14 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_enemy_hp.store(enemy_hp, std::memory_order_release);
             if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed) &&
                 !g_enemy_weak.load(std::memory_order_relaxed)) {
-                crystal_enemy_atb_clear();
+                prism_enemy_atb_clear();
             }
             if (save_fn) save_fn();
         }
         if (enemy_hp) {
             ImGui::Indent(20.0f * scale);
             bool enemy_hp_text = g_enemy_hp_text.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_hp_text",
                     "Show Enemy HP Numbers",
                     "Display numeric HP / MaxHP above enemy HP bars.",
@@ -426,7 +426,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
                                strcmp(g_game_profile->id, "ff6") == 0);
         if (g_game_profile->weak_vtable_off != 0) {
             bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_weak",
                     "Show Enemy Weaknesses",
                     "Display elemental weakness tags beneath enemies in battle (FF I - VI; respects Require Libra on II-VI).",
@@ -437,7 +437,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         }
         if (g_game_profile->weak_vtable_off >= 0x20u) {
             bool enemy_status = g_enemy_status.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_status",
                     "Show Enemy Status Icons",
                     "Display active buff and debuff vector icons beneath enemies in battle (FF I - VI).",
@@ -450,7 +450,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         if (g_game_profile->master_get_data_fn != 0) {
             bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
             bool has_steal = g_game_profile->steal_item_fn != 0;
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_loot",
                     has_steal ? "Show Enemy Steal / Drop" : "Show Enemy Drop",
                     has_steal
@@ -463,7 +463,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         }
         if (has_libra) {
             bool req_libra = g_require_libra.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##require_libra",
                     "Require Libra (Scan)",
                     "Hide enemy HP, Weaknesses, and Steal/Drop until Libra/Scan is cast on that monster.",
@@ -474,7 +474,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             if (req_libra) {
                 ImGui::Indent(20.0f * scale);
                 bool libra_best = g_libra_bestiary.load(std::memory_order_relaxed);
-                if (crystal_ui::setting_toggle_row(
+                if (prism_ui::setting_toggle_row(
                         "##libra_bestiary",
                         "Also Reveal Bestiary Monsters",
                         "Automatically reveal enemies already unlocked in your Bestiary.",
@@ -488,7 +488,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         if (has_blue) {
             bool enemy_blue = g_enemy_blue.load(std::memory_order_relaxed);
             bool is_ff6 = strcmp(g_game_profile->id, "ff6") == 0;
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##enemy_blue",
                     is_ff6 ? "Show Lore (Strago) Indicator" : "Show Blue Magic Indicator",
                     is_ff6
@@ -504,7 +504,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             bool has_picbook = g_game_profile->picbook_instance != 0 &&
                                g_game_profile->picbook_get_books != 0 &&
                                g_game_profile->monster_get_id != 0;
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##treasure_overlay",
                     "Show Area Chest Counter",
                     "Display a compact mini-overlay on the map with opened/total chests for the current area.",
@@ -517,7 +517,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_game_profile->picbook_get_books != 0 &&
             g_game_profile->monster_get_id != 0) {
             bool bs_ov = g_bestiary_overlay.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##bestiary_overlay",
                     "Show Area Bestiary Counter",
                     "Display discovered/total Bestiary monsters for the current area on the map mini-overlay.",
@@ -528,7 +528,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         }
         {
             bool dbg_ov = g_debug_overlay.load(std::memory_order_relaxed);
-            if (crystal_ui::setting_toggle_row(
+            if (prism_ui::setting_toggle_row(
                     "##debug_overlay",
                     "Show Modder / Debug Overlay",
                     "Display AreaId, MapId, active monster IDs, and FPS / frame-time in the bottom-left corner.",
@@ -548,27 +548,27 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("FF V GAMEPLAY MODS", fonts, scale, false);
         bool mp = g_ff5_master_passives.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##ff5_master_passives",
                 "Mastered Job Passives on All Jobs",
                 "Keep passive abilities from mastered jobs active regardless of current job.",
                 &mp, false, fonts, scale, true)) {
             g_ff5_master_passives.store(mp, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
+            prism_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         bool ms = g_ff5_master_stats.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##ff5_master_stats",
                 "Mastered Job Stat Bonuses on All Jobs",
                 "Keep highest Strength/Agility/Vitality/Magic bonuses from mastered jobs on any job.",
                 &ms, false, fonts, scale, true)) {
             g_ff5_master_stats.store(ms, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
+            prism_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         bool all_eq = g_ff5_all_equip.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##ff5_all_equip",
                 "Allow All Equipment on All Jobs",
                 "Allow every job to equip any weapon, shield, or armor.",
@@ -577,7 +577,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         bool free_cmd = g_ff5_free_commands.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##ff5_free_commands",
                 "Free Command Slots (Experimental)",
                 "Unlock job command slots 2-4 and enable multi-ability slot mode. Switch job to refresh.",
@@ -586,13 +586,13 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         bool any_blue = g_ff5_any_job_blue.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##ff5_any_job_blue",
                 "Learn Blue Magic on Any Job",
                 "Grant the Blue Mage innate Learning passive to every job.",
                 &any_blue, false, fonts, scale, false)) {
             g_ff5_any_job_blue.store(any_blue, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
+            prism_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -601,7 +601,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
     }
 }
 
-void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
+void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
     if (!g_game_profile || g_game_profile->cheat_get_exp == 0) return;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
@@ -618,7 +618,7 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
         }
         const float avail_w = ImGui::GetContentRegionAvail().x;
         const float ctrl_w = 110.0f * scale;
-        crystal_ui::draw_setting_label_col(
+        prism_ui::draw_setting_label_col(
             "Encounter Rate",
             "Scale random encounter rate when in-game encounters are ON (FF I - VI).",
             false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
@@ -631,7 +631,7 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
         ImGui::Separator();
     }
     bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
-    if (crystal_ui::setting_toggle_row(
+    if (prism_ui::setting_toggle_row(
             "##drop_100",
             "Always Drop Items (100%)",
             "Guarantee item drops from defeated monsters that have a drop table (FF I - VI).",
@@ -640,7 +640,7 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
         if (save_fn) save_fn();
     }
     bool rare_drop = g_rare_drop_only.load(std::memory_order_relaxed);
-    if (crystal_ui::setting_toggle_row(
+    if (prism_ui::setting_toggle_row(
             "##rare_drop_only",
             "Rare Drop Only",
             "When an item drops, always pick the rarest non-empty slot from the monster's drop table (FF I - VI).",
@@ -658,7 +658,7 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
         const char* steal_desc = steal_exp
             ? "Guarantee Steal success and prioritize rare steals (experimental / untested in FF III & IV)."
             : "Guarantee Steal success and prioritize rare steals when available (FF III - VI).";
-        if (crystal_ui::setting_toggle_row(
+        if (prism_ui::setting_toggle_row(
                 "##steal_100",
                 steal_label,
                 steal_desc,
@@ -704,9 +704,9 @@ bool has_debug_overlay() {
 
 void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
     if (!g_debug_overlay.load(std::memory_order_relaxed)) return;
-    CrystalTreasureSnapshot tr{};
-    CrystalBestiarySnapshot bs{};
-    CrystalEnemyAtbEntry enemies[CRYSTAL_MAX_ENEMY_ATB];
+    PrismTreasureSnapshot tr{};
+    PrismBestiarySnapshot bs{};
+    PrismEnemyAtbEntry enemies[PRISM_MAX_ENEMY_ATB];
     int enemy_n = 0;
     {
         std::lock_guard lock(g_treasure_mu);
@@ -719,7 +719,7 @@ void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
     if (in_battle) {
         std::lock_guard lock(g_atb_mu);
         enemy_n = g_atb_count;
-        if (enemy_n > 0) memcpy(enemies, g_atb_entries, (size_t)enemy_n * sizeof(CrystalEnemyAtbEntry));
+        if (enemy_n > 0) memcpy(enemies, g_atb_entries, (size_t)enemy_n * sizeof(PrismEnemyAtbEntry));
     }
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
@@ -730,7 +730,7 @@ void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 7.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 6.0f * scale));
-    if (ImGui::Begin("##crystal_debug_overlay", nullptr,
+    if (ImGui::Begin("##prism_debug_overlay", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
@@ -760,8 +760,8 @@ void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
 }
 
 void draw_treasure_badge(VkExtent2D extent) {
-    CrystalTreasureSnapshot snap;
-    CrystalBestiarySnapshot bsnap;
+    PrismTreasureSnapshot snap;
+    PrismBestiarySnapshot bsnap;
     const bool show_tr = g_treasure_overlay.load(std::memory_order_relaxed);
     const bool show_bs = g_bestiary_overlay.load(std::memory_order_relaxed);
     {
@@ -794,7 +794,7 @@ void draw_treasure_badge(VkExtent2D extent) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(11.0f * scale, 6.0f * scale));
-    if (ImGui::Begin("##crystal_treasure_badge", nullptr,
+    if (ImGui::Begin("##prism_treasure_badge", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
@@ -805,11 +805,11 @@ void draw_treasure_badge(VkExtent2D extent) {
             ImGui::TextColored(ImVec4(0.86f, 0.89f, 0.94f, 0.95f), "%s", area_name);
             if (is_missable) {
                 ImGui::SameLine(0.0f, 6.0f * scale);
-                crystal_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
+                prism_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
                                        IM_COL32(255, 198, 92, 255), scale, 0.78f);
             }
         } else if (is_missable) {
-            crystal_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
+            prism_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
                                    IM_COL32(255, 198, 92, 255), scale, 0.78f);
         }
         if (tr_ok && snap.chests_total > 0) {
@@ -852,13 +852,13 @@ void draw_enemy_overlays(VkExtent2D extent) {
                            (strcmp(g_game_profile->id, "ff5") == 0 ||
                             strcmp(g_game_profile->id, "ff6") == 0);
     if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue) return;
-    CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
+    PrismEnemyAtbEntry local[PRISM_MAX_ENEMY_ATB];
     int count = 0;
     {
         std::lock_guard lock(g_atb_mu);
         count = g_atb_count;
         if (count > 0) {
-            memcpy(local, g_atb_entries, (size_t)count * sizeof(CrystalEnemyAtbEntry));
+            memcpy(local, g_atb_entries, (size_t)count * sizeof(PrismEnemyAtbEntry));
         }
     }
     if (count <= 0) return;
@@ -874,10 +874,10 @@ void draw_enemy_overlays(VkExtent2D extent) {
     const float font_sz = 12.0f * scale;
 
     struct Box { float x0, y0, x1, y1; };
-    Box placed_boxes[CRYSTAL_MAX_ENEMY_ATB * 8];
+    Box placed_boxes[PRISM_MAX_ENEMY_ATB * 8];
     int placed_box_count = 0;
     auto push_box = [&](float x0, float y0, float x1, float y1) {
-        if (y1 > y0 && x1 > x0 && placed_box_count < CRYSTAL_MAX_ENEMY_ATB * 8) {
+        if (y1 > y0 && x1 > x0 && placed_box_count < PRISM_MAX_ENEMY_ATB * 8) {
             placed_boxes[placed_box_count++] = Box{x0, y0, x1, y1};
         }
     };
@@ -1005,7 +1005,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
             const float total_w = (float)e.status_count * (sr * 2.0f) + (float)(e.status_count - 1) * sgap;
             float sx = cx - total_w * 0.5f + sr;
             float sy = cur_y + sr + 2.0f * scale;
-            for (int si = 0; si < e.status_count && si < CRYSTAL_MAX_ENEMY_STATUS; si++) {
+            for (int si = 0; si < e.status_count && si < PRISM_MAX_ENEMY_STATUS; si++) {
                 draw_status_icon(dl, sx, sy, sr, e.status_icons[si]);
                 sx += sr * 2.0f + sgap;
             }
@@ -1094,128 +1094,128 @@ void draw_enemy_overlays(VkExtent2D extent) {
 
 extern "C" {
 
-bool crystal_menu_ff5_master_passives(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_ff5_master_passives(void) {
+    prism_menu_ensure_settings_loaded();
     return g_ff5_master_passives.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_ff5_master_stats(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_ff5_master_stats(void) {
+    prism_menu_ensure_settings_loaded();
     return g_ff5_master_stats.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_ff5_all_equip(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_ff5_all_equip(void) {
+    prism_menu_ensure_settings_loaded();
     return g_ff5_all_equip.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_ff5_free_commands(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_ff5_free_commands(void) {
+    prism_menu_ensure_settings_loaded();
     return g_ff5_free_commands.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_ff5_any_job_blue(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_ff5_any_job_blue(void) {
+    prism_menu_ensure_settings_loaded();
     return g_ff5_any_job_blue.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_atb(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_atb(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_atb.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_hp(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_hp(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_hp.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_hp_text(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_hp_text(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_hp_text.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_require_libra(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_require_libra(void) {
+    prism_menu_ensure_settings_loaded();
     return g_require_libra.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_libra_bestiary(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_libra_bestiary(void) {
+    prism_menu_ensure_settings_loaded();
     return g_libra_bestiary.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_weak(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_weak(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_weak.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_status(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_status(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_status.load(std::memory_order_relaxed);
 }
 
-float crystal_menu_enc_mult(void) {
-    crystal_menu_ensure_settings_loaded();
+float prism_menu_enc_mult(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enc_mult.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_loot(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_loot(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_loot.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_enemy_blue(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_enemy_blue(void) {
+    prism_menu_ensure_settings_loaded();
     return g_enemy_blue.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_treasure_overlay(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_treasure_overlay(void) {
+    prism_menu_ensure_settings_loaded();
     return g_treasure_overlay.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_bestiary_overlay(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_bestiary_overlay(void) {
+    prism_menu_ensure_settings_loaded();
     return g_bestiary_overlay.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_debug_overlay(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_debug_overlay(void) {
+    prism_menu_ensure_settings_loaded();
     return g_debug_overlay.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_drop_100(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_drop_100(void) {
+    prism_menu_ensure_settings_loaded();
     return g_drop_100.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_rare_drop_only(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_rare_drop_only(void) {
+    prism_menu_ensure_settings_loaded();
     return g_rare_drop_only.load(std::memory_order_relaxed);
 }
 
-bool crystal_menu_steal_100(void) {
-    crystal_menu_ensure_settings_loaded();
+bool prism_menu_steal_100(void) {
+    prism_menu_ensure_settings_loaded();
     return g_steal_100.load(std::memory_order_relaxed);
 }
 
-void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry* entries, int count) {
+void prism_enemy_atb_set_snapshot(const PrismEnemyAtbEntry* entries, int count) {
     std::lock_guard lock(g_atb_mu);
     if (!entries || count <= 0) {
         g_atb_count = 0;
         return;
     }
-    if (count > CRYSTAL_MAX_ENEMY_ATB) count = CRYSTAL_MAX_ENEMY_ATB;
-    memcpy(g_atb_entries, entries, (size_t)count * sizeof(CrystalEnemyAtbEntry));
+    if (count > PRISM_MAX_ENEMY_ATB) count = PRISM_MAX_ENEMY_ATB;
+    memcpy(g_atb_entries, entries, (size_t)count * sizeof(PrismEnemyAtbEntry));
     g_atb_count = count;
 }
 
-void crystal_enemy_atb_clear(void) {
+void prism_enemy_atb_clear(void) {
     std::lock_guard lock(g_atb_mu);
     g_atb_count = 0;
 }
 
-void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot* snap) {
+void prism_treasure_set_snapshot(const PrismTreasureSnapshot* snap) {
     std::lock_guard lock(g_treasure_mu);
     if (!snap) {
         g_treasure_snap = {};
@@ -1224,12 +1224,12 @@ void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot* snap) {
     g_treasure_snap = *snap;
 }
 
-void crystal_treasure_clear(void) {
+void prism_treasure_clear(void) {
     std::lock_guard lock(g_treasure_mu);
     g_treasure_snap = {};
 }
 
-void crystal_bestiary_set_snapshot(const CrystalBestiarySnapshot* snap) {
+void prism_bestiary_set_snapshot(const PrismBestiarySnapshot* snap) {
     std::lock_guard lock(g_bestiary_mu);
     if (!snap) {
         g_bestiary_snap = {};
@@ -1238,7 +1238,7 @@ void crystal_bestiary_set_snapshot(const CrystalBestiarySnapshot* snap) {
     g_bestiary_snap = *snap;
 }
 
-void crystal_bestiary_clear(void) {
+void prism_bestiary_clear(void) {
     std::lock_guard lock(g_bestiary_mu);
     g_bestiary_snap = {};
 }

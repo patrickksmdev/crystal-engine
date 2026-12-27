@@ -96,10 +96,10 @@ HLE_FUNC("_ZN2nn2os11UnlockMutexEPNS0_9MutexTypeE", hle_nn_os_unlock_mutex) {
     pthread_mutex_unlock(get_or_create_mutex(c->x[0], true));
 }
 
-extern uint64_t crystal_game_ticks(uint64_t real_ticks);
+extern uint64_t prism_game_ticks(uint64_t real_ticks);
 
 HLE_FUNC("_ZN2nn2os13GetSystemTickEv", hle_nn_os_get_tick) {
-    c->x[0] = crystal_game_ticks(rt_ticks());
+    c->x[0] = prism_game_ticks(rt_ticks());
 }
 HLE_FUNC("_ZN2nn2os22GetSystemTickFrequencyEv", hle_nn_os_get_tick_freq) {
     c->x[0] = 19200000ull;
@@ -303,7 +303,7 @@ HLE_FUNC("_ZN2nn2os11SetTlsValueENS0_7TlsSlotEm", hle_nn_os_set_tls) {
 HLE_FUNC("_ZN2nn2os11GetHostArgcEv", hle_nn_os_get_argc) { c->x[0] = 1; }
 HLE_FUNC("_ZN2nn2os11GetHostArgvEv", hle_nn_os_get_argv) {
     static uint64_t argv_buf[2] = {0, 0};
-    static const char arg0[] = "crystal_engine";
+    static const char arg0[] = "prism_recomp";
     argv_buf[0] = (uint64_t)(uintptr_t)arg0;
     c->x[0] = (uint64_t)(uintptr_t)argv_buf;
 }
@@ -1085,11 +1085,11 @@ HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { (void)c; }
 HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
 extern char **g_launch_argv;
-extern float crystal_menu_master_volume(void);
-extern int crystal_menu_operation_mode(void);
+extern float prism_menu_master_volume(void);
+extern int prism_menu_operation_mode(void);
 
-HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)crystal_menu_operation_mode(); }
-HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)crystal_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe16GetOperationModeEv", hle_oe_op_mode) { c->x[0] = (uint64_t)prism_menu_operation_mode(); }
+HLE_FUNC("_ZN2nn2oe18GetPerformanceModeEv", hle_oe_perf_mode) { c->x[0] = (uint64_t)prism_menu_operation_mode(); }
 HLE_FUNC("_ZN2nn2oe31EnterExitRequestHandlingSectionEv", hle_oe_enter_exit_sec) { (void)c; }
 HLE_FUNC("_ZN2nn2oe31LeaveExitRequestHandlingSectionEv", hle_oe_leave_exit_sec) { (void)c; }
 HLE_FUNC("_ZN2nn2oe14ExecuteProgramEiPKvm", hle_oe_exec_program) {
@@ -1392,7 +1392,7 @@ HLE_FUNC("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBuffe
             return;
         }
         uint32_t host_bytes = size;
-        float eff_vol = ao->vol * crystal_menu_master_volume();
+        float eff_vol = ao->vol * prism_menu_master_volume();
         if (ao->ch == 6) {
             // Downmix 5.1 (FL, FR, C, LFE, RL, RR) -> stereo S16
             uint32_t nframes = size / 12u;

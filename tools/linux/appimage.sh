@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds build/dist/CrystalEngine-<version>-x86_64.AppImage (or stops with a ready AppDir
+# Builds build/dist/PrismRecomp-<version>-x86_64.AppImage (or stops with a ready AppDir
 # if appimagetool is not installed).
-# Contains NO game code, assets, saves, or libcrystal_game.so.
+# Contains NO game code, assets, saves, or libprism_game.so.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -9,62 +9,62 @@ VERSION="${1:-$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v0
 ARCH="$(uname -m)"
 BUILD_DIR="$ROOT/build"
 DIST_DIR="$BUILD_DIR/dist"
-APPDIR="$DIST_DIR/CrystalEngine.AppDir"
-OUT_APPIMAGE="$DIST_DIR/CrystalEngine-${VERSION}-${ARCH}.AppImage"
+APPDIR="$DIST_DIR/PrismRecomp.AppDir"
+OUT_APPIMAGE="$DIST_DIR/PrismRecomp-${VERSION}-${ARCH}.AppImage"
 
-EXE="$BUILD_DIR/crystal_engine"
+EXE="$BUILD_DIR/prism_recomp"
 if [ ! -x "$EXE" ]; then
-    echo "ERROR: $EXE not found. Build crystal_engine first:"
-    echo "  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target crystal_engine -j\$(nproc)"
+    echo "ERROR: $EXE not found. Build prism_recomp first:"
+    echo "  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target prism_recomp -j\$(nproc)"
     exit 1
 fi
 
 echo "==> Preparing AppDir at $APPDIR"
 rm -rf "$APPDIR"
-mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/crystal-engine"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/prism-recomp"
 
-install -m 755 "$EXE" "$APPDIR/usr/bin/crystal_engine"
+install -m 755 "$EXE" "$APPDIR/usr/bin/prism_recomp"
 install -m 755 "$ROOT/tools/linux/AppRun" "$APPDIR/AppRun"
-install -m 644 "$ROOT/tools/linux/crystal-engine.desktop" "$APPDIR/io.github.patrickksmdev.CrystalEngine.desktop"
+install -m 644 "$ROOT/tools/linux/prism-recomp.desktop" "$APPDIR/io.github.patrickksmdev.PrismRecomp.desktop"
 mkdir -p "$APPDIR/usr/share/applications"
-install -m 644 "$ROOT/tools/linux/crystal-engine.desktop" "$APPDIR/usr/share/applications/io.github.patrickksmdev.CrystalEngine.desktop"
-if [ -f "$ROOT/tools/linux/crystal-engine.svg" ]; then
-    install -m 644 "$ROOT/tools/linux/crystal-engine.svg" "$APPDIR/crystal-engine.svg"
+install -m 644 "$ROOT/tools/linux/prism-recomp.desktop" "$APPDIR/usr/share/applications/io.github.patrickksmdev.PrismRecomp.desktop"
+if [ -f "$ROOT/tools/linux/prism-recomp.svg" ]; then
+    install -m 644 "$ROOT/tools/linux/prism-recomp.svg" "$APPDIR/prism-recomp.svg"
 fi
-if [ -f "$ROOT/tools/linux/crystal-engine.png" ]; then
-    install -m 644 "$ROOT/tools/linux/crystal-engine.png" "$APPDIR/crystal-engine.png"
+if [ -f "$ROOT/tools/linux/prism-recomp.png" ]; then
+    install -m 644 "$ROOT/tools/linux/prism-recomp.png" "$APPDIR/prism-recomp.png"
     mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-    install -m 644 "$ROOT/tools/linux/crystal-engine.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/crystal-engine.png"
-    ln -sf crystal-engine.png "$APPDIR/.DirIcon"
+    install -m 644 "$ROOT/tools/linux/prism-recomp.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/prism-recomp.png"
+    ln -sf prism-recomp.png "$APPDIR/.DirIcon"
 fi
 if [ -f "$ROOT/recomplauncher.json" ]; then
     install -m 644 "$ROOT/recomplauncher.json" "$APPDIR/recomplauncher.json"
 fi
 
 # Ship the generator scripts and minimal headers (no game files or generated C sources)
-cp -a "$ROOT/tools" "$APPDIR/usr/share/crystal-engine/tools"
-rm -rf "$APPDIR/usr/share/crystal-engine/tools/__pycache__" \
-       "$APPDIR/usr/share/crystal-engine/tools/linux"
-mkdir -p "$APPDIR/usr/share/crystal-engine/runtime/src"
-cp -a "$ROOT"/runtime/src/*.h "$APPDIR/usr/share/crystal-engine/runtime/src/"
-cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/crystal-engine/CMakeLists.txt"
+cp -a "$ROOT/tools" "$APPDIR/usr/share/prism-recomp/tools"
+rm -rf "$APPDIR/usr/share/prism-recomp/tools/__pycache__" \
+       "$APPDIR/usr/share/prism-recomp/tools/linux"
+mkdir -p "$APPDIR/usr/share/prism-recomp/runtime/src"
+cp -a "$ROOT"/runtime/src/*.h "$APPDIR/usr/share/prism-recomp/runtime/src/"
+cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/prism-recomp/CMakeLists.txt"
 
 # Bundle pure-Python packages with ctypes native libs (unicorn, capstone) from .venv
 SITE_PKGS="$(ls -d "$ROOT"/.venv/lib/python*/site-packages "$ROOT"/../.venv/lib/python*/site-packages 2>/dev/null | head -n 1 || true)"
 if [ -n "$SITE_PKGS" ]; then
     echo "==> Bundling Python packages (unicorn, capstone)"
-    mkdir -p "$APPDIR/usr/share/crystal-engine/pylibs"
+    mkdir -p "$APPDIR/usr/share/prism-recomp/pylibs"
     for pkg in unicorn capstone capstone.libs; do
         if [ -d "$SITE_PKGS/$pkg" ]; then
-            cp -a "$SITE_PKGS/$pkg" "$APPDIR/usr/share/crystal-engine/pylibs/"
+            cp -a "$SITE_PKGS/$pkg" "$APPDIR/usr/share/prism-recomp/pylibs/"
         fi
     done
-    find "$APPDIR/usr/share/crystal-engine/pylibs" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+    find "$APPDIR/usr/share/prism-recomp/pylibs" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 else
     echo "WARNING: .venv site-packages not found; AppImage users will need unicorn/capstone installed."
 fi
 
-# Copy non-system shared libraries needed by crystal_engine (SDL2, FFmpeg, etc.).
+# Copy non-system shared libraries needed by prism_recomp (SDL2, FFmpeg, etc.).
 # Core system/graphics libs stay on the host for driver compatibility.
 skip_lib() {
     case "$1" in

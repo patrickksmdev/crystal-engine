@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Prism Recomp
+Comment=Unified static recompilation tool for Unity IL2CPP Switch games
+Exec=prism_recomp --launcher
+Icon=prism-recomp
+StartupWMClass=prism_recomp
+Categories=Game;
+Terminal=false

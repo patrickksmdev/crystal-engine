@@ -9,79 +9,79 @@ extern "C" {
 #endif
 
 // Thread-safe C API for hle_nn_hid.c and hle_nn_os.c
-bool crystal_menu_is_open(void);
-void crystal_menu_toggle(void);
-void crystal_menu_close(void);
-void crystal_menu_push_event(const void* sdl_event);
-float crystal_menu_master_volume(void);
-int crystal_menu_operation_mode(void);
-bool crystal_menu_fullscreen(void);
-void crystal_menu_set_fullscreen(bool fullscreen);
-int crystal_menu_window_width(void);
-int crystal_menu_window_height(void);
-void crystal_menu_set_window_size(int width, int height);
-int crystal_menu_render_scale(void);
-float crystal_menu_fsr_sharpness(void);
-int crystal_menu_turbo_factor(void);
-int crystal_menu_turbo_pad_bind(void);
-int crystal_menu_auto_turbo_pad_bind(void);
-int crystal_menu_pad_bind(void);
-int crystal_menu_screenshot_pad_bind(void);
-void crystal_menu_set_turbo_held(bool held);
-void crystal_menu_toggle_turbo(void);
-void crystal_menu_toggle_auto_turbo(void);
-bool crystal_menu_ff5_master_passives(void);
-bool crystal_menu_ff5_master_stats(void);
-bool crystal_menu_ff5_all_equip(void);
-bool crystal_menu_ff5_free_commands(void);
-bool crystal_menu_ff5_any_job_blue(void);
-bool crystal_menu_enemy_atb(void);
-bool crystal_menu_enemy_hp(void);
-bool crystal_menu_enemy_hp_text(void);
-bool crystal_menu_require_libra(void);
-bool crystal_menu_libra_bestiary(void);
-bool crystal_menu_enemy_weak(void);
-bool crystal_menu_enemy_loot(void);
-bool crystal_menu_enemy_blue(void);
-bool crystal_menu_enemy_status(void);
-bool crystal_menu_skip_logos(void);
-bool crystal_menu_treasure_overlay(void);
-bool crystal_menu_bestiary_overlay(void);
-bool crystal_menu_debug_overlay(void);
-float crystal_menu_enc_mult(void);
-bool crystal_menu_drop_100(void);
-bool crystal_menu_rare_drop_only(void);
-bool crystal_menu_steal_100(void);
+bool prism_menu_is_open(void);
+void prism_menu_toggle(void);
+void prism_menu_close(void);
+void prism_menu_push_event(const void* sdl_event);
+float prism_menu_master_volume(void);
+int prism_menu_operation_mode(void);
+bool prism_menu_fullscreen(void);
+void prism_menu_set_fullscreen(bool fullscreen);
+int prism_menu_window_width(void);
+int prism_menu_window_height(void);
+void prism_menu_set_window_size(int width, int height);
+int prism_menu_render_scale(void);
+float prism_menu_fsr_sharpness(void);
+int prism_menu_turbo_factor(void);
+int prism_menu_turbo_pad_bind(void);
+int prism_menu_auto_turbo_pad_bind(void);
+int prism_menu_pad_bind(void);
+int prism_menu_screenshot_pad_bind(void);
+void prism_menu_set_turbo_held(bool held);
+void prism_menu_toggle_turbo(void);
+void prism_menu_toggle_auto_turbo(void);
+bool prism_menu_ff5_master_passives(void);
+bool prism_menu_ff5_master_stats(void);
+bool prism_menu_ff5_all_equip(void);
+bool prism_menu_ff5_free_commands(void);
+bool prism_menu_ff5_any_job_blue(void);
+bool prism_menu_enemy_atb(void);
+bool prism_menu_enemy_hp(void);
+bool prism_menu_enemy_hp_text(void);
+bool prism_menu_require_libra(void);
+bool prism_menu_libra_bestiary(void);
+bool prism_menu_enemy_weak(void);
+bool prism_menu_enemy_loot(void);
+bool prism_menu_enemy_blue(void);
+bool prism_menu_enemy_status(void);
+bool prism_menu_skip_logos(void);
+bool prism_menu_treasure_overlay(void);
+bool prism_menu_bestiary_overlay(void);
+bool prism_menu_debug_overlay(void);
+float prism_menu_enc_mult(void);
+bool prism_menu_drop_100(void);
+bool prism_menu_rare_drop_only(void);
+bool prism_menu_steal_100(void);
 
-#define CRYSTAL_MAX_ENEMY_ATB 16
-#define CRYSTAL_MAX_ENEMY_STATUS 8
+#define PRISM_MAX_ENEMY_ATB 16
+#define PRISM_MAX_ENEMY_STATUS 8
 
 // Compact enemy status icon kinds (drawn as vector icons via ImDrawList).
 enum {
-    CRYSTAL_ST_NONE      = 0,
-    CRYSTAL_ST_POISON    = 1,
-    CRYSTAL_ST_BLIND     = 2,
-    CRYSTAL_ST_SILENCE   = 3,
-    CRYSTAL_ST_SLEEP     = 4,
-    CRYSTAL_ST_PARALYSIS = 5,
-    CRYSTAL_ST_STOP      = 6,
-    CRYSTAL_ST_SLOW      = 7,
-    CRYSTAL_ST_PETRIFY   = 8,
-    CRYSTAL_ST_CONFUSE   = 9,
-    CRYSTAL_ST_BERSERK   = 10,
-    CRYSTAL_ST_TOAD      = 11,
-    CRYSTAL_ST_MINI      = 12,
-    CRYSTAL_ST_OLD       = 13,
-    CRYSTAL_ST_ZOMBIE    = 14,
-    CRYSTAL_ST_HASTE     = 15,
-    CRYSTAL_ST_PROTECT   = 16,
-    CRYSTAL_ST_SHELL     = 17,
-    CRYSTAL_ST_REFLECT   = 18,
-    CRYSTAL_ST_REGEN     = 19,
-    CRYSTAL_ST_BLINK     = 20,
-    CRYSTAL_ST_FLOAT     = 21,
-    CRYSTAL_ST_DEBUFF_OTHER = 22,
-    CRYSTAL_ST_BUFF_OTHER   = 23,
+    PRISM_ST_NONE      = 0,
+    PRISM_ST_POISON    = 1,
+    PRISM_ST_BLIND     = 2,
+    PRISM_ST_SILENCE   = 3,
+    PRISM_ST_SLEEP     = 4,
+    PRISM_ST_PARALYSIS = 5,
+    PRISM_ST_STOP      = 6,
+    PRISM_ST_SLOW      = 7,
+    PRISM_ST_PETRIFY   = 8,
+    PRISM_ST_CONFUSE   = 9,
+    PRISM_ST_BERSERK   = 10,
+    PRISM_ST_TOAD      = 11,
+    PRISM_ST_MINI      = 12,
+    PRISM_ST_OLD       = 13,
+    PRISM_ST_ZOMBIE    = 14,
+    PRISM_ST_HASTE     = 15,
+    PRISM_ST_PROTECT   = 16,
+    PRISM_ST_SHELL     = 17,
+    PRISM_ST_REFLECT   = 18,
+    PRISM_ST_REGEN     = 19,
+    PRISM_ST_BLINK     = 20,
+    PRISM_ST_FLOAT     = 21,
+    PRISM_ST_DEBUFF_OTHER = 22,
+    PRISM_ST_BUFF_OTHER   = 23,
 };
 typedef struct {
     float ratio;      // 0.0f .. 1.0f
@@ -103,8 +103,8 @@ typedef struct {
     uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
     uint8_t stolen;   // 1 if Steal already succeeded on this enemy in the current battle
     uint8_t status_count;
-    uint8_t status_icons[CRYSTAL_MAX_ENEMY_STATUS];
-} CrystalEnemyAtbEntry;
+    uint8_t status_icons[PRISM_MAX_ENEMY_STATUS];
+} PrismEnemyAtbEntry;
 
 typedef struct {
     int32_t area_id;
@@ -114,7 +114,7 @@ typedef struct {
     int32_t hidden_total;
     char area_name[64];
     uint8_t valid;
-} CrystalTreasureSnapshot;
+} PrismTreasureSnapshot;
 
 typedef struct {
     int32_t area_id;
@@ -123,18 +123,18 @@ typedef struct {
     int32_t total;
     char area_name[64];
     uint8_t valid;
-} CrystalBestiarySnapshot;
+} PrismBestiarySnapshot;
 
-void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot *snap);
-void crystal_treasure_clear(void);
-void crystal_bestiary_set_snapshot(const CrystalBestiarySnapshot *snap);
-void crystal_bestiary_clear(void);
+void prism_treasure_set_snapshot(const PrismTreasureSnapshot *snap);
+void prism_treasure_clear(void);
+void prism_bestiary_set_snapshot(const PrismBestiarySnapshot *snap);
+void prism_bestiary_clear(void);
 
-void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);
-void crystal_enemy_atb_clear(void);
-void crystal_set_in_battle(bool in_battle);
-uint64_t crystal_game_ticks(uint64_t real_ticks);
-int crystal_swkbd_prompt(const char* initial, char* out, size_t out_cap);
+void prism_enemy_atb_set_snapshot(const PrismEnemyAtbEntry *entries, int count);
+void prism_enemy_atb_clear(void);
+void prism_set_in_battle(bool in_battle);
+uint64_t prism_game_ticks(uint64_t real_ticks);
+int prism_swkbd_prompt(const char* initial, char* out, size_t out_cap);
 
 #ifdef __cplusplus
 }  // extern "C"

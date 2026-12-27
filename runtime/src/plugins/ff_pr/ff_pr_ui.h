@@ -13,8 +13,8 @@ void load_setting(const std::string& key, const char* val);
 void save_settings(FILE* f);
 
 // Renders FF I-VI specific cards inside the F1 Mods and Cheats tabs.
-void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)());
-void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)());
+void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());
+void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());
 
 // Returns true when in-game overlays have active data to draw this frame.
 bool has_treasure_overlay(bool in_battle);

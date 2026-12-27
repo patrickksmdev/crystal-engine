@@ -103,7 +103,7 @@ bool write_bmp_file(const std::string& path, const uint8_t* pixels, uint32_t w, 
 }
 }  // namespace
 
-extern "C" void crystal_request_screenshot(void) {
+extern "C" void prism_request_screenshot(void) {
     g_screenshot_pending.store(true, std::memory_order_release);
 }
 #include "nnsdk/runtime.h"
@@ -299,7 +299,7 @@ bool create_swapchain(nvn::Window& w) {
     info.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & info.compositeAlpha)) info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     VkPresentModeKHR chosen_mode = VK_PRESENT_MODE_FIFO_KHR;
-    const char* pm_env = getenv("CRYSTAL_PRESENT_MODE");
+    const char* pm_env = getenv("PRISM_PRESENT_MODE");
     const bool force_fifo = pm_env && strcmp(pm_env, "fifo") == 0;
     if (!force_fifo) {
         uint32_t pm_count = 0;
@@ -916,7 +916,7 @@ void nvn::present(Window& w, int index) {
             NVN_LOG("ritmo de presentación: intervalo %d%s\n", interval, fps60 ? " (forzado por <datos>/60fps)" : "");
             logged_interval = interval;
         }
-        const int turbo = std::clamp(crystal_menu_turbo_factor(), 1, 4);
+        const int turbo = std::clamp(prism_menu_turbo_factor(), 1, 4);
         // Match hle_nn_vi.c's exact 16,666,667 ns period to eliminate beat-frequency drift.
         const auto period = (std::chrono::nanoseconds(16666667) * interval) / turbo;
         // A intervalo 2 se despierta 2 ms antes (FIFO pone el resto). A 1, en `next`: un frame de menos de 16,7 ms
@@ -1177,7 +1177,7 @@ void nvn::present(Window& w, int index) {
         vkWaitForFences(c->device, 1, &slot.done, VK_TRUE, UINT64_MAX);
         void* mapped = nullptr;
         if (vkMapMemory(c->device, shot_mem, 0, (VkDeviceSize)shot_w * shot_h * 4, 0, &mapped) == VK_SUCCESS && mapped) {
-            const char* data_env = getenv("CRYSTAL_DATA");
+            const char* data_env = getenv("PRISM_DATA");
             std::string base = (data_env && data_env[0]) ? std::string(data_env) : ".";
             const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "game";
             std::string dir = base + "/screenshots/" + gid;
@@ -1267,7 +1267,7 @@ void nvn::present(Window& w, int index) {
     }
 }
 
-extern "C" bool crystal_present_overlay_frame(void) {
+extern "C" bool prism_present_overlay_frame(void) {
     using namespace nvn;
     VkContext* c = vk();
     Window* w = g_last_window.load(std::memory_order_acquire);

@@ -1,30 +1,30 @@
-# crystal-engine — STATUS
+# Prism Recomp — STATUS
 
 Updated: 2026-12-27 (`v0.6.0` released, `v0.7.0` in progress)
 
 ## Overview
-Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI Pixel Remaster* collection (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
+Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI Pixel Remaster* collection (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
 - Workspace root: `/games/crystal-recomp`
-- Engine repository: `/games/crystal-recomp/crystal-recomp` (derived from `EchoRecomp`)
+- Repository: `/games/crystal-recomp/crystal-recomp` (derived from `EchoRecomp`, rebranded from `crystal-engine` to **Prism Recomp** / `prism-recomp`)
 - Reference bases: `EchoRecomp`, `nxnative` (FF V / FF VI profiles), `nxrecomp`, `Switch2RECOMP`
-- Current host binary: `crystal-recomp/build/crystal_engine` (zero game code)
+- Current host binary: `crystal-recomp/build/prism_recomp` (zero game code)
 - Per-game recompiled libraries:
-  - FF VI: `crystal-recomp/build/libcrystal_game.so` (symlink to `libecho_game.so`)
-  - FF V: `crystal-recomp/games/ff5/libcrystal_game.so`
+  - FF VI: `crystal-recomp/build/libprism_game.so` (symlink to `libecho_game.so`)
+  - FF V: `crystal-recomp/games/ff5/libprism_game.so`
 - **Rules:**
   - Never copy or commit extracted game files (`.xci`, `.nsp`, `exefs/`, `romfs/`, `prod.keys`) into the repository.
   - Keep this `STATUS.md` up to date on every completed milestone.
   - **Never hand-edit `generated/*.c` for permanent fixes** — any jump table, hook, or code-gen fix belongs in `tools/` (`gen.py`, `lifter.py`, `fix_jumptables.py`, etc.) or `runtime/`.
 
 ## Current State
-- **Engine (`crystal-engine`):**
-  - Renamed from `echo_recomp` / `crystal-recomp` to **`crystal_engine`** (`CRYSTAL_DATA`, `CRYSTAL_GAME_LIB`, `libcrystal_game.so`).
+- **Host (`prism-recomp`):**
+  - Rebranded from `crystal-engine` / `crystal_engine` to **`Prism Recomp`** / **`prism_recomp`** (`PRISM_DATA`, `PRISM_GAME_LIB`, `libprism_game.so`, `prism_settings.ini`, `PrismRecomp-x86_64.AppImage`).
   - **Per-`build_id` profiles (`runtime/src/game_profile.{h,c}`):** all 6 games registered with real `build_id`s and Boehm GC addresses (`gc_push_current_stack`, `gc_heap_lo_ptr`, `gc_heap_hi_ptr`, `gc_mark_fn`) extracted automatically via the same 24-byte signature.
   - **Multi-game Launcher (`--launcher`, `runtime/src/launcher.cpp`):** lists all 6 games with status (`READY`, `LIFTED`, `DUMPED`, `MISSING`), `build_id` validation, **PLAY** button, full background build pipeline (including 2-pass `fix_jumptables.py`), save backups/export/import, diagnostics export, and optional async update check.
-  - **Overlay menu `F1` (`runtime/src/nnsdk/nvn/menu.{h,cpp}`):** `CRYSTAL-ENGINE` with 5 tabs (`Video | Audio | Input | Mods | Cheats`) and full controller navigation.
+  - **Overlay menu `F1` (`runtime/src/nnsdk/nvn/menu.{h,cpp}`):** `PRISM RECOMP` with 5 tabs (`Video | Audio | Input | Mods | Cheats`) and full controller navigation.
 - **FF I–VI:** all 6 games boot and run in-game (`6/6 PASS` in headless smoke test).
   - **FF VI (`0100AA001415E000`, `v393216`, `1.2.1`):** `subsdk0` (`19,984` funcs, `95` chunks), `main` (`260,938` funcs, `753` chunks), jump tables `6,203 / 6,273 (98.9%)`.
-  - **FF V (`0100AA201415C000`):** `subsdk0` (`19,984` funcs, `95` chunks), `main` (`250,810` funcs, `721` chunks), jump tables `2,451 / 2,521` (2-pass), `eh_instrument.py`: `31,997` trampolines / `44,089` call sites, `libcrystal_game.so` (`284 MB`, `3m13s` with `clang`).
+  - **FF V (`0100AA201415C000`):** `subsdk0` (`19,984` funcs, `95` chunks), `main` (`250,810` funcs, `721` chunks), jump tables `2,451 / 2,521` (2-pass), `eh_instrument.py`: `31,997` trampolines / `44,089` call sites, `libprism_game.so` (`284 MB`, `3m13s` with `clang`).
 
 ## Game Inventory
 | Game | Title ID | Folder | `main` Build ID | GC Hook | Status |
@@ -38,9 +38,9 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 
 ## Key Technical Fixes
 
-### Engine Base & Environment
-- **Derived from `EchoRecomp`:** copied and renamed to `crystal-engine`; UE5 / *Final Fantasy Resonance* hardcoded hooks removed.
-- **Multi-game support (`game_profile.{h,c}` + `gamelib.c` + `launcher.cpp`):** central registry by `build_id` and dynamic loading via `CRYSTAL_GAME_LIB`.
+### Runtime Base & Environment
+- **Derived from `EchoRecomp`:** copied and rebranded to `prism-recomp`; UE5 / *Final Fantasy Resonance* hardcoded hooks removed.
+- **Multi-game support (`game_profile.{h,c}` + `gamelib.c` + `launcher.cpp`):** central registry by `build_id` and dynamic loading via `PRISM_GAME_LIB`.
 - **Dependencies:** `.venv` (`capstone 5.0.9`, `unicorn 2.1.4`); `third_party/` (Eden shader recompiler, `fmt`, `sirit`, `SPIRV-Headers`, `opus`, `boost`) and Dear ImGui `v1.91.9`.
 
 ### Unity 2020.3.37f1 / SDK 14.3.0 Fixes
@@ -51,7 +51,7 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 - **Multi-threaded Boehm GC (`runtime/src/hle_nn_os.c`, `runtime/src/dispatch.c`, `runtime/src/game_profile.c`):** `hle_nn_os_stack_top()` + `hle_nn_os_gc_mark_other_threads()` enabled via `g_game_profile` for all 6 games.
 - **Unity / SDK HLE (`runtime/src/hle_unity.c`, `runtime/src/hle_nn_hid.c`):** `pthread_key_*`, `Semaphore`, recursive mutex, `nn::pl` shared font, `std::__1::basic_string<char>`, `bsearch`, `strlcpy`, `log10f`, `nn::swkbd` (character naming), `BindNpadStyleSetUpdateEvent`, `GetNpadJoyHoldType`.
 - **64/128-bit exclusive pairs (`tools/lifter.py`, `runtime/src/cpu.h`):** `ldxp`/`ldaxp`/`stxp`/`stlxp` via `lock cmpxchg16b`.
-- **Per-game isolated saves (`runtime/src/hle_nn_fs.c`):** `$CRYSTAL_DATA/saves/<game_id>/` (commit `62a8601`).
+- **Per-game isolated saves (`runtime/src/hle_nn_fs.c`):** `$PRISM_DATA/saves/<game_id>/` (commit `62a8601`).
 - **Door z-fighting (`runtime/src/nnsdk/nvn/{commands.h,cmdbuf.cpp,executor.cpp}`):** `nvnCommandBufferSetPolygonOffsetClamp` via `VK_DYNAMIC_STATE_DEPTH_BIAS` / `vkCmdSetDepthBias` when `PolygonState::offset_enables != 0` (commit `7c7259d`).
 - **Tilemap buffer cache flicker (`runtime/src/nnsdk/nvn/executor.cpp`):** replaced `range_hash()` sampling with `overlay_hash()` (full hash up to 256 KB) in `BufferCache::get()`.
 
@@ -65,14 +65,14 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 ### M1 — Game Extraction & Inventory
 - [x] Extract and validate `exefs/` + `romfs/` + `build_id` for all 6 games (`games/ff1/`–`games/ff6/`).
 
-### M2 — Decoupled Base Engine (`crystal-engine`)
-- [x] Derive `EchoRecomp` and rename to `crystal-engine` (`CRYSTAL_DATA`, `CRYSTAL_GAME_LIB`, `libcrystal_game.so`).
+### M2 — Decoupled Base Runtime (`prism-recomp`)
+- [x] Derive `EchoRecomp` and rebrand to `prism-recomp` (`PRISM_DATA`, `PRISM_GAME_LIB`, `libprism_game.so`).
 - [x] Per-`build_id` profile registry (`game_profile.{h,c}`) with Boehm GC addresses for all 6 games.
 - [x] Clean `F1` overlay menu (`Video | Audio | Input | Mods | Cheats`).
 - [x] Upgrade `HLE_HEAP` from bump allocator to size-segregated O(1) free-list.
 
 ### M3 — First Booting & Playable Game (FF VI `v393216`)
-- [x] C generation, jump tables (`98.9%`), EH trampolines + `musttail`, `libcrystal_game.so`.
+- [x] C generation, jump tables (`98.9%`), EH trampolines + `musttail`, `libprism_game.so`.
 - [x] Title screen, audio, UI, Pro Controller, opening skip, Narshe, and `nn::swkbd` character naming.
 - [ ] Validate extended play session (first battle → quick save → long-term stability).
 
@@ -109,14 +109,14 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 - [x] **`Always Steal (100%)` (FF III–VI, `933a7a1`, `51a8f72`, `599f9c1`):** validated in FF V–VI; `[Experimental]` tag still shown in FF III–IV.
 - [x] **Enemy Steal / Drop Overlay (FF I–VI, `5011e6b`):** shows `S:` items (strikethrough after stealing, `efe167c`) and `D:` items with real weighted drop probabilities.
 - [x] **Blue Magic / Lore Indicator (FF V / VI, `ed2c0c1`):** compact diamond next to HP/ATB bar (`blue_magic_data.h`).
-- [x] **Per-game mod settings (`crystal_settings_<game_id>.ini`)** separated from global Video/Audio/Input (`crystal_settings.ini`).
+- [x] **Per-game mod settings (`prism_settings_<game_id>.ini`)** separated from global Video/Audio/Input (`prism_settings.ini`).
 - [x] **Area Chest Counter Mini-Overlay (FF I–VI, `3f66e47`):** `treasure_data.h` + `MapUIManager::GetTreasureFlag`.
 - [x] **Area Bestiary Counter Mini-Overlay (FF I–VI):** `bestiary_data.h` (keyed by `CurrentMapId` on world maps and `CurrentAreaId` in dungeons).
 - [x] **Missable Area Badges (FF II–VI):** amber `! MISSABLE` badge via `missable_data.h`.
 - [x] **LayeredFS Manager:** per-game `mods/<game_id>/`, `disabled_mods.txt`, `mods_order.txt`, load order `Up`/`Down`, `CONFLICT` badge (`e128aca`), case-insensitive `romfs/` detection, file hit counts, `Open Folder`, path traversal protection.
 - [x] **Encounter Rate Control (`0.5x / 1x / 2x / 4x`, FF I–VI):** hook in `EncounterLot::CheckEncount`.
 - [x] **Vulkan Post-Process Shaders (`F1 → Video`):** `Off`, `Sharp Bilinear`, `CRT Scanlines`, `Warm LCD` + intensity + `Saturation / Contrast / Gamma` + `Reset Color`.
-- [x] **Native Screenshots (`F12` + configurable gamepad hotkey):** clean post-shader 24-bit `.bmp` in `$CRYSTAL_DATA/screenshots/<game_id>/` (8-bit and 10-bit swapchain support).
+- [x] **Native Screenshots (`F12` + configurable gamepad hotkey):** clean post-shader 24-bit `.bmp` in `$PRISM_DATA/screenshots/<game_id>/` (8-bit and 10-bit swapchain support).
 - [x] **FF I–VI Plugin Modularization (`runtime/src/plugins/ff_pr/`, `bd1008f`):** extracted 95 hooks (`dispatch.c` `2,225 → 170` lines) and UI (`menu.cpp` `2,363 → 1,428` lines).
 - [x] **Headless Smoke Test (`tools/smoke_test.py`):** **6/6 PASS** (`FF1`–`FF6`).
 - [x] **Automatic Rotating Save Backups & Launcher Restore Modal:** `backups/YYYYMMDD_HHMMSS/` (debounce `5s`, last `5` snapshots, safety `_pre_restore` snapshot).
@@ -124,7 +124,7 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 - [x] **`v0.6.0` Release Cycle (`db62be6` .. `a45dddd`):**
   - QoL Mod Presets (`Vanilla`, `QoL Light`, `Completionist`, `Reset Mods`) and separate `Cheats` tab (removed redundant EXP/Gil/AP multipliers; added `Rare Drop Only` in `cb65761`).
   - Modder / Debug panel (`416ea20`), polished FPS pill (`99 → 999`), centered `TURBO` indicator, transparent `F1` menu while tuning video sliders.
-  - Launcher cards (`Playtime`, `Last played`, `Last backup`), `Export Saves (.tar.gz)`, `Diagnostics`, async update check (`CRYSTAL_NO_UPDATE_CHECK=1`), gamelib staleness check (`libcrystal_game.so.meta`), and direct `Restart` fix (`--game <g_game_dir>`).
+  - Launcher cards (`Playtime`, `Last played`, `Last backup`), `Export Saves (.tar.gz)`, `Diagnostics`, async update check (`PRISM_NO_UPDATE_CHECK=1`), gamelib staleness check (`libprism_game.so.meta`), and direct `Restart` fix (`--game <g_game_dir>`).
   - `HLE_HEAP` larger-bin fallback and milestone logging (`hle_libc.c`).
 
 ### `v0.7.0` — In Progress
@@ -135,7 +135,8 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 - [x] **FF V `Free Command Slots` Lv.0 primary command:** expose and allow equipping current job's intrinsic `change_command_2` without permanently unlocking it on other jobs (`7640d58`).
 - [x] **Dynamic enemy overlay bounds & overlap avoidance (FF I–VI):** HP/ATB bars anchored above sprites via `UnityEngine.Renderer::get_bounds_Injected` (`MeshRenderer`/`SpriteRenderer`), status/weaknesses/loot below with dynamic vertical stacking (`cc5d6cd`).
 - [x] **Independent Map / Battle Turbo + Auto-Turbo Hotkey & Toast:** configurable `Auto-Turbo Hotkey`, cycling `Off → 2x → 3x → 4x → Off` per context, independent map/battle states, and `AUTO-TURBO: ON/OFF` fade toast (`7134fff`).
-- [x] **Per-game post-process shader & color tuning:** `post_shader`, intensity, saturation, contrast, and gamma moved to `crystal_settings_<game_id>.ini` with global fallback on first read (`81943ee`).
+- [x] **Per-game post-process shader & color tuning:** `post_shader`, intensity, saturation, contrast, and gamma moved to `prism_settings_<game_id>.ini` with global fallback on first read (`81943ee`).
+- [x] **Rebranding to Prism Recomp (`prism-recomp` / `prism_recomp`):** updated CMake targets, `libprism_game.so`, `PRISM_*` env vars, `prism_settings*.ini`, AppImage/desktop/CI packaging, `recomplauncher.json`, `README.md`, and `STATUS.md`.
 - [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [ ] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`).
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.
@@ -143,18 +144,18 @@ Unified static recompilation engine (x86-64 Linux) for the *Final Fantasy I–VI
 
 ## Useful Commands
 ```bash
-# Build host crystal_engine
-cmake --build /games/crystal-recomp/crystal-recomp/build --target crystal_engine -j$(nproc)
+# Build host prism_recomp
+cmake --build /games/crystal-recomp/crystal-recomp/build --target prism_recomp -j$(nproc)
 
 # Headless smoke test for all 6 games
 python3 /games/crystal-recomp/crystal-recomp/tools/smoke_test.py --duration 10
 
 # Open multi-game launcher
-cd /games/crystal-recomp/crystal-recomp && ./build/crystal_engine --launcher
+cd /games/crystal-recomp/crystal-recomp && ./build/prism_recomp --launcher
 
 # Run FF VI directly
-cd /games/crystal-recomp/crystal-recomp && ./build/crystal_engine --game /games/crystal-recomp/games/ff6
+cd /games/crystal-recomp/crystal-recomp && ./build/prism_recomp --game /games/crystal-recomp/games/ff6
 
 # Run FF V directly
-cd /games/crystal-recomp/crystal-recomp && CRYSTAL_GAME_LIB=/games/crystal-recomp/crystal-recomp/games/ff5/libcrystal_game.so ./build/crystal_engine --game /games/crystal-recomp/games/ff5
+cd /games/crystal-recomp/crystal-recomp && PRISM_GAME_LIB=/games/crystal-recomp/crystal-recomp/games/ff5/libprism_game.so ./build/prism_recomp --game /games/crystal-recomp/games/ff5
 ```

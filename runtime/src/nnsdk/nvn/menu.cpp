@@ -75,6 +75,7 @@ std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal su
 std::atomic<float> g_exp_mult{1.0f};             // FF1-FF6: EXP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0x .. 8.0x)
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
+std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
 std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
@@ -252,6 +253,8 @@ void load_settings_once() {
                     g_gil_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
                 } else if (key == "abp_mult") {
                     g_abp_mult.store(std::clamp((float)atof(val), 0.0f, 8.0f), std::memory_order_relaxed);
+                } else if (key == "enc_mult") {
+                    g_enc_mult.store(std::clamp((float)atof(val), 0.5f, 4.0f), std::memory_order_relaxed);
                 } else if (key == "auto_turbo_battle") {
                     g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
                 }
@@ -312,6 +315,7 @@ void save_settings() {
         fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
         fprintf(f, "gil_mult=%.2f\n", g_gil_mult.load(std::memory_order_relaxed));
         fprintf(f, "abp_mult=%.2f\n", g_abp_mult.load(std::memory_order_relaxed));
+        fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
         fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
         fclose(f);
     }
@@ -933,6 +937,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                      "Multiply post-battle Gil rewards.", g_gil_mult, true);
             mult_row("##abp_mult", "ABP / AP Multiplier",
                      "Multiply post-battle ABP / AP / Magic AP rewards (FF V / VI).", g_abp_mult, true);
+            {
+                static const float kEncSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
+                static const char* kEncLabels[] = {"0.5x", "1x", "2x", "4x"};
+                float cur_enc = g_enc_mult.load(std::memory_order_relaxed);
+                int eidx = 1;
+                for (int i = 0; i < 4; i++) {
+                    if (std::fabs(cur_enc - kEncSteps[i]) < 0.05f) { eidx = i; break; }
+                }
+                const float avail_w = ImGui::GetContentRegionAvail().x;
+                const float ctrl_w = 110.0f * scale;
+                crystal_ui::draw_setting_label_col(
+                    "Encounter Rate",
+                    "Scale random encounter rate when in-game encounters are ON (FF I - VI).",
+                    false, g_fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+                ImGui::SameLine(avail_w - ctrl_w);
+                ImGui::SetNextItemWidth(ctrl_w);
+                if (ImGui::Combo("##enc_mult", &eidx, kEncLabels, 4)) {
+                    g_enc_mult.store(kEncSteps[std::clamp(eidx, 0, 3)], std::memory_order_release);
+                    save_settings();
+                }
+                ImGui::Separator();
+            }
             bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
             if (crystal_ui::setting_toggle_row(
                     "##drop_100",
@@ -1351,6 +1377,11 @@ bool crystal_menu_enemy_weak(void) {
 bool crystal_menu_enemy_status(void) {
     load_settings_once();
     return g_enemy_status.load(std::memory_order_relaxed);
+}
+
+float crystal_menu_enc_mult(void) {
+    load_settings_once();
+    return g_enc_mult.load(std::memory_order_relaxed);
 }
 
 bool crystal_menu_enemy_loot(void) {

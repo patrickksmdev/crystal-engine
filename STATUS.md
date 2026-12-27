@@ -146,8 +146,11 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **Ícones vetoriais de status ativos / buffs e debuffs nos inimigos (FF I–VI, `F1 → Mods` → `UI OVERLAYS` → `Show Enemy Status Icons`, desligado por padrão):**
   - Lê `ConfirmedConditionList()` via vtable (`weak_vtable_off - 0x20` em todos os 6 jogos) nos snapshots **ATB (FF IV–VI)** e **Turn (FF I–III)**, extraindo `condition_type` / `system_type` de `MasterData<Condition>`.
   - Desenha ícones vetoriais descritivos em `ImDrawList` (`draw_status_icon()` em `menu.cpp`) com fundo circular translúcido logo abaixo da barra de HP/ATB (Poison, Blind, Silence, Sleep, Paralysis, Stop, Slow, Petrify, Confuse, Berserk, Toad, Mini, Old, Zombie, Haste, Protect, Shell, Reflect, Regen, Blink). Validado in-game.
-- [x] **Controle de taxa de encontros (`0.5x / 1x / 2x / 4x`, FF I–VI, `F1 → Mods` → `REWARD MULTIPLIERS` → `Encounter Rate`):**
-  - Hook em `EncounterLot::CheckEncount` nos 6 jogos (endereços extraídos via `global-metadata.dat` + `.rela.dyn`), escalando a variação de `move_count` (`lot + 0x28`) com acumulador fracionário e respeitando o toggle nativo `EncounterLot::enable` (`lot + 0x18`).
+- [x] **Controle de taxa de encontros (`0.5x / 1x / 2x / 4x`, FF I–VI, `F1 → Mods` → `CHEATS` → `Encounter Rate`):**
+  - Hook em `EncounterLot::CheckEncount` nos 6 jogos (endereços extraídos via `global-metadata.dat` + `.rela.dyn`), escalando a variação de `move_count` em ponto fixo ×100 (`lot + 0x28` em FF1–FF5, `lot + 0x38` em FF6) com acumulador fracionário e respeitando o toggle nativo `EncounterLot::enable` (`+0x18` / `+0x28`). Validado in-game nos 6 jogos.
+- [x] **Shaders de pós-processamento Vulkan (`F1 → Video` → `Post-Process Shader` + `Shader Intensity`):**
+  - Pass full-screen em `runtime/src/nnsdk/nvn/postprocess.{h,cpp}` com SPIR-V embutido (`postprocess_spv.h`, compilado de `postprocess.{vert,frag}`), aplicado logo após `blit_to_swapchain` e antes de `touch`/`hud`/`menu::record()` (overlays e menu `F1` permanecem 100% nítidos).
+  - Presets: `Off`, `Sharp Bilinear`, `CRT Scanlines` e `Warm LCD`, persistidos em `crystal_settings.ini`. Validado in-game.
 
 ## Comandos úteis
 ```bash

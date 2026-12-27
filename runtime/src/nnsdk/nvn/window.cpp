@@ -24,6 +24,7 @@
 #include "nnsdk/nvn/hud.h"
 #include "nnsdk/nvn/lsfg/framegen.h"
 #include "nnsdk/nvn/menu.h"
+#include "nnsdk/nvn/postprocess.h"
 #include "nnsdk/nvn/touch.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/nvn/objects.h"
@@ -983,6 +984,8 @@ void nvn::present(Window& w, int index) {
         vkCmdClearColorImage(slot.cmd, w.images[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &range);
     }
     if (t && NVN_FLAG("captura_destello")) record_probe(probe, slot.cmd, *t, w.crop);
+    // Apply optional fullscreen post-process shader on the game frame only (before HUD/overlays/menu).
+    if (blitted) nvn::postprocess::record(slot.cmd, w.images[image], w.extent, w.format);
     // Controles táctiles primero, con transparencia de verdad (el HUD copia buffers RGBA y no puede mezclar).
     nvn::touch::record(slot.cmd, w.images[image], w.extent, w.format);
     hud::record(slot.cmd, w.images[image], w.extent, w.format);  // FPS y gráfica, encima del frame

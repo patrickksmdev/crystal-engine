@@ -1,4 +1,5 @@
 #include "nnsdk/nvn/menu.h"
+#include "nnsdk/nvn/postprocess.h"
 
 #include <SDL2/SDL.h>
 #include <sys/stat.h>
@@ -77,6 +78,8 @@ std::atomic<float> g_gil_mult{1.0f};             // FF1-FF6: Gil multiplier (0.0
 std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (0.0x .. 8.0x)
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
+std::atomic<int> g_post_shader{0};              // 0=Off, 1=Sharp Bilinear, 2=CRT Scanlines, 3=Warm LCD
+std::atomic<float> g_post_shader_intensity{0.65f};
 std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
 std::atomic<bool> g_bestiary_overlay{false};     // FF1-FF6: show area bestiary counter mini-overlay
@@ -202,6 +205,14 @@ void load_settings_once() {
                 } else if (key == "fsr_sharpness") {
                     float sh = strtof(val, nullptr);
                     g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
+                } else if (key == "post_shader") {
+                    int m = std::clamp(atoi(val), 0, 3);
+                    g_post_shader.store(m, std::memory_order_relaxed);
+                    nvn::postprocess::set_mode(m);
+                } else if (key == "post_shader_intensity") {
+                    float it = std::clamp((float)strtof(val, nullptr), 0.0f, 1.0f);
+                    g_post_shader_intensity.store(it, std::memory_order_relaxed);
+                    nvn::postprocess::set_intensity(it);
                 } else if (key == "turbo_speed") {
                     int ts = atoi(val);
                     g_turbo_speed.store(std::clamp(ts, 2, 4), std::memory_order_relaxed);
@@ -289,6 +300,8 @@ void save_settings() {
         fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
         fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
         fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
+        fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
+        fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
@@ -805,6 +818,29 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             float stops = std::clamp(1.0f - (sharp_pct / 100.0f), 0.0f, 1.0f);
             g_fsr_sharpness.store(stops, std::memory_order_release);
             save_settings();
+        }
+
+        int post_mode = g_post_shader.load(std::memory_order_relaxed);
+        const char* post_modes[] = {"Off", "Sharp Bilinear", "CRT Scanlines", "Warm LCD"};
+        if (draw_combo_row("##m_postshader", "Post-Process Shader",
+                           "Applies to the game frame only (keeps F1 menu and overlays sharp). Disable in-game CRT for CRT/LCD presets.",
+                           &post_mode, post_modes, 4, false, scale, true)) {
+            g_post_shader.store(post_mode, std::memory_order_release);
+            nvn::postprocess::set_mode(post_mode);
+            save_settings();
+        }
+        if (post_mode != 0) {
+            float post_pct = g_post_shader_intensity.load(std::memory_order_relaxed) * 100.0f;
+            bool post_changed = false;
+            draw_slider_float_row("##m_postint", "Shader Intensity",
+                                  "Controls strength of the active post-process filter.",
+                                  &post_pct, 0.0f, 100.0f, "%.0f%%", false, scale, &post_changed);
+            if (post_changed) {
+                float it = std::clamp(post_pct / 100.0f, 0.0f, 1.0f);
+                g_post_shader_intensity.store(it, std::memory_order_release);
+                nvn::postprocess::set_intensity(it);
+                save_settings();
+            }
         }
 
         int op_mode = g_op_mode.load(std::memory_order_relaxed);

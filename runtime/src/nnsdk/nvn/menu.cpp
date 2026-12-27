@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
 #include "game_profile.h"
@@ -46,6 +47,13 @@ bool crystal_present_overlay_frame(void);
 namespace {
 
 std::atomic<bool> g_open{false};
+std::atomic<bool> g_focus_content_pending{false};
+bool g_focus_footer_pending = false;
+bool g_restore_content_nav_pending = false;
+ImGuiID g_prev_content_nav_id = 0;
+ImGuiID g_last_content_nav_id = 0;
+ImGuiWindow* g_last_content_nav_win = nullptr;
+int g_down_wait = 0;
 std::atomic<bool> g_settings_loaded{false};
 std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
@@ -57,6 +65,7 @@ std::atomic<int> g_render_scale{0};  // reserved
 std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = sharpest, 1.0 = softest)
 std::atomic<int> g_turbo_speed{2};          // configured turbo multiplier (2..4)
 std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
+std::atomic<int> g_menu_pad_bind{1};        // 0=Off, 1=Back+Start, 2=Guide, 3=L3+R3
 std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
@@ -192,6 +201,9 @@ void load_settings_once() {
                 } else if (key == "turbo_pad_bind") {
                     int tb = atoi(val);
                     g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
+                } else if (key == "menu_pad_bind") {
+                    int mb = atoi(val);
+                    g_menu_pad_bind.store(std::clamp(mb, 0, 3), std::memory_order_relaxed);
                 } else if (key == "skip_logos") {
                     g_skip_logos.store(atoi(val) != 0, std::memory_order_relaxed);
                 }
@@ -237,6 +249,7 @@ void save_settings() {
         fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
+        fprintf(f, "menu_pad_bind=%d\n", g_menu_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
         fclose(f);
     }
@@ -247,7 +260,7 @@ void save_settings() {
     }
 }
 
-int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Mods
+int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Input, 3=Mods
 crystal_ui::UiFonts g_fonts{};
 
 void apply_style(float scale) {
@@ -296,6 +309,7 @@ void apply_style(float scale) {
     c[ImGuiCol_ScrollbarGrab] = ImVec4(0.34f, 0.39f, 0.49f, 0.72f);
     c[ImGuiCol_ScrollbarGrabHovered] = crystal_ui::kAccentDim;
     c[ImGuiCol_ScrollbarGrabActive] = crystal_ui::kAccent;
+    c[ImGuiCol_NavCursor] = ImVec4(0.41f, 0.75f, 1.00f, 0.95f);
 
     s.ScaleAllSizes(scale);
     ImGui::GetIO().FontGlobalScale = g_fonts.font_scale(scale);
@@ -341,6 +355,19 @@ void draw_slider_float_row(const char* id, const char* title, const char* desc, 
     ImGui::SetNextItemWidth(ctrl_w);
     if (ImGui::SliderFloat(id, val, min_v, max_v, fmt)) {
         *changed_out = true;
+    }
+    // Allow direct D-Pad Left/Right adjustment when focused so gamepad users don't get stuck in slider edit mode.
+    if (ImGui::IsItemFocused() && !ImGui::IsItemActive()) {
+        const float step = (max_v - min_v) * 0.05f;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, true)) {
+            *val = std::clamp(*val - step, min_v, max_v);
+            *changed_out = true;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true) ||
+                   ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, true)) {
+            *val = std::clamp(*val + step, min_v, max_v);
+            *changed_out = true;
+        }
     }
 
     ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
@@ -584,12 +611,14 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     const float footer_h = 52.0f * scale;
     const float body_h = h - footer_h;
 
-    const char* tabs[] = {"Video", "Audio", "Mods"};
+    const char* tabs[] = {"Video", "Audio", "Input", "Mods"};
+    constexpr int kNumTabs = 4;
 
     // Left navigation rail
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.048f, 0.058f, 0.088f, 0.99f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
-    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoNav);
     crystal_ui::push_bold(g_fonts);
     ImGui::SetWindowFontScale(1.04f);
     ImGui::TextColored(crystal_ui::kAccent, "CRYSTAL-ENGINE");
@@ -605,9 +634,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 
     int next_tab = g_active_tab;
+    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) {
+            next_tab = (g_active_tab + kNumTabs - 1) % kNumTabs;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) {
+            next_tab = (g_active_tab + 1) % kNumTabs;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsAnyItemActive()) {
+            open = false;
+        }
+    }
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < kNumTabs; ++i) {
         if (g_active_tab == i) crystal_ui::push_bold(g_fonts);
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
             next_tab = i;
@@ -632,9 +670,25 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.065f, 0.078f, 0.112f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * scale, 20.0f * scale));
     ImGui::BeginChild("##content", ImVec2(w - sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+    const bool force_focus = g_focus_content_pending.exchange(false, std::memory_order_acq_rel);
+    bool focus_first_item = false;
     if (next_tab != g_active_tab) {
         g_active_tab = next_tab;
         ImGui::SetScrollY(0.0f);
+        ImGui::SetWindowFocus();
+        g_prev_content_nav_id = 0;
+        g_last_content_nav_id = 0;
+        g_last_content_nav_win = nullptr;
+        g_down_wait = 0;
+        focus_first_item = true;
+    } else if (force_focus) {
+        ImGui::SetScrollY(0.0f);
+        ImGui::SetWindowFocus();
+        g_prev_content_nav_id = 0;
+        g_last_content_nav_id = 0;
+        g_last_content_nav_win = nullptr;
+        g_down_wait = 0;
+        focus_first_item = true;
     }
 
     // Active tab header
@@ -649,8 +703,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // DISPLAY CARD
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_display", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("DISPLAY", scale);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         Uint32 flags = win ? SDL_GetWindowFlags(win) : 0;
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
@@ -712,7 +771,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // PERFORMANCE & QUALITY CARD
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_quality", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("PERFORMANCE & IMAGE QUALITY", scale);
 
         bool show_fps = !flag_exists("sin_fps");
@@ -769,8 +828,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     } else if (g_active_tab == 1) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_audio", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("AUDIO OUTPUT", scale);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         float vol_pct = g_volume.load(std::memory_order_relaxed) * 100.0f;
         bool vol_changed = false;
@@ -792,11 +856,49 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 2) {
+        // CONTROLLER HOTKEYS CARD
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_controller", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("CONTROLLER HOTKEYS", scale, false);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
+
+        int menu_bind = std::clamp(g_menu_pad_bind.load(std::memory_order_relaxed), 0, 3);
+        const char* menu_labels[] = {"Disabled", "Back + Start (Minus + Plus)",
+                                     "Guide / Home", "L3 + R3"};
+        if (draw_combo_row("##m_menu_pad", "Menu Hotkey",
+                           "Button/combo to toggle this menu (global setting).",
+                           &menu_bind, menu_labels, 4, false, scale, true)) {
+            g_menu_pad_bind.store(menu_bind, std::memory_order_release);
+            save_settings();
+        }
+
+        int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)",
+                                    "L3 (Left Stick)", "R3 (Right Stick)"};
+        if (draw_combo_row("##m_turbo_pad", "Turbo Hotkey",
+                           "Selected button/combo is masked from the game while active.",
+                           &pad_bind, pad_labels, 5, false, scale, false)) {
+            g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
+            save_settings();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+    } else if (g_active_tab == 3) {
         // TURBO MODE CARD (moved from Video tab, grouped with Auto-Turbo in Battle)
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_turbo", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("TURBO MODE", scale, false);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         bool turbo_on = g_turbo_toggle.load(std::memory_order_relaxed);
         if (crystal_ui::setting_toggle_row("##m_turbo", "Enable Turbo",
@@ -834,18 +936,8 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         const char* turbo_labels[] = {"2x", "3x", "4x"};
         if (draw_combo_row("##m_turbo_spd", "Turbo Speed",
                            "Target speed multiplier when Turbo is active.",
-                           &turbo_idx, turbo_labels, 3, false, scale)) {
+                           &turbo_idx, turbo_labels, 3, false, scale, false)) {
             g_turbo_speed.store(turbo_idx + 2, std::memory_order_release);
-            save_settings();
-        }
-
-        int pad_bind = std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
-        const char* pad_labels[] = {"Disabled", "Back + R (Minus + RB)", "Back + L (Minus + LB)",
-                                    "L3 (Left Stick)", "R3 (Right Stick)"};
-        if (draw_combo_row("##m_turbo_pad", "Controller Turbo Hotkey",
-                           "Selected button/combo is masked from the game while active.",
-                           &pad_bind, pad_labels, 5, false, scale, false)) {
-            g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
             save_settings();
         }
         ImGui::EndChild();
@@ -855,7 +947,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ff_pr::ui::draw_mods_tab_cards(g_fonts, scale, save_settings);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("LAYEREDFS MODS", scale, true);
 
         ImGui::SetWindowFontScale(0.86f);
@@ -906,6 +998,42 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::PopStyleVar();
     }
 
+    const bool content_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+    const bool no_modal = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && !ImGui::IsAnyItemActive();
+    if (g_restore_content_nav_pending) {
+        g_restore_content_nav_pending = false;
+        if (g_last_content_nav_id != 0 && g_last_content_nav_win != nullptr) {
+            ImGui::FocusWindow(g_last_content_nav_win);
+            ImGui::SetFocusID(g_last_content_nav_id, g_last_content_nav_win);
+            if (GImGui) {
+                GImGui->NavCursorVisible = true;
+                GImGui->NavHighlightItemUnderNav = true;
+            }
+        } else {
+            ImGui::SetWindowFocus();
+        }
+        g_down_wait = 0;
+    } else if (content_focused && no_modal) {
+        const ImGuiID cur_nav = GImGui ? GImGui->NavId : 0;
+        if (cur_nav != 0 && GImGui && GImGui->NavWindow) {
+            g_last_content_nav_id = cur_nav;
+            g_last_content_nav_win = GImGui->NavWindow;
+        }
+        if (g_down_wait > 0) {
+            g_down_wait--;
+            if (g_down_wait == 0 && cur_nav != 0 && cur_nav == g_prev_content_nav_id) {
+                g_focus_footer_pending = true;
+            }
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown, false)) {
+            g_prev_content_nav_id = cur_nav;
+            g_down_wait = 2;
+        }
+    } else {
+        g_down_wait = 0;
+    }
+
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
@@ -918,19 +1046,35 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     crystal_ui::draw_keycap_hint("Esc", "Close", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
     crystal_ui::draw_keycap_hint("F11", "Fullscreen", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    crystal_ui::draw_keycap_hint("L/R", "Tabs", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    crystal_ui::draw_keycap_hint("B", "Close", scale);
 
     ImGui::SameLine(w - 236.0f * scale);
     ImGui::SetCursorPosY(body_h + 10.0f * scale);
+    if (g_focus_footer_pending) {
+        ImGui::SetWindowFocus();
+        ImGui::SetKeyboardFocusHere();
+        g_focus_footer_pending = false;
+    }
     if (crystal_ui::secondary_button("Restart", ImVec2(110.0f * scale, 32.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
             fflush(NULL);
             execv("/proc/self/exe", g_launch_argv);
         }
     }
+    const bool restart_focused = ImGui::IsItemFocused();
     ImGui::SameLine(w - 116.0f * scale);
     ImGui::SetCursorPosY(body_h + 10.0f * scale);
     if (crystal_ui::primary_button("Close", ImVec2(96.0f * scale, 32.0f * scale))) {
         open = false;
+    }
+    const bool close_focused = ImGui::IsItemFocused();
+    if ((restart_focused || close_focused) &&
+        (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp, false) ||
+         ImGui::IsKeyPressed(ImGuiKey_GamepadLStickUp, false))) {
+        g_restore_content_nav_pending = true;
     }
 
     ImGui::End();
@@ -950,6 +1094,10 @@ void crystal_menu_toggle(void) {
     bool prev = g_open.load(std::memory_order_relaxed);
     bool next = !prev;
     g_open.store(next, std::memory_order_release);
+    if (next) {
+        g_active_tab = 0;
+        g_focus_content_pending.store(true, std::memory_order_release);
+    }
     if (SDL_Window* win = hle_vi_get_window()) {
         Uint32 flags = SDL_GetWindowFlags(win);
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
@@ -990,6 +1138,11 @@ void crystal_menu_ensure_settings_loaded(void) {
 int crystal_menu_turbo_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+}
+
+int crystal_menu_pad_bind(void) {
+    load_settings_once();
+    return std::clamp(g_menu_pad_bind.load(std::memory_order_relaxed), 0, 3);
 }
 
 bool crystal_menu_skip_logos(void) {

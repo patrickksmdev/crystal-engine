@@ -195,7 +195,7 @@ inline bool toggle_switch(const char* id, bool* v, float scale) {
     const float width = 40.0f * scale;
     const float radius = height * 0.5f;
 
-    bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
     if (clicked && v) *v = !(*v);
 
     bool hovered = ImGui::IsItemHovered();
@@ -218,7 +218,7 @@ inline bool toggle_switch(const char* id, bool* v, float scale) {
 
     if (ImGui::IsItemFocused()) {
         dl->AddRect(ImVec2(p.x - 2.0f, p.y - 2.0f), ImVec2(p.x + width + 2.0f, p.y + height + 2.0f),
-                    IM_COL32(242, 194, 87, 190), radius + 2.0f, 0, 1.5f);
+                    IM_COL32(105, 190, 255, 235), radius + 2.0f, 0, 1.8f);
     }
 
     return clicked;
@@ -296,17 +296,52 @@ inline bool setting_toggle_row(const char* id, const char* title, const char* de
     float row_y = ImGui::GetCursorPosY();
     draw_setting_label_col(title, desc, needs_restart, fonts, left_w, scale);
     float end_y = ImGui::GetCursorPosY();
+    const float row_h = std::max(end_y - row_y, 28.0f * scale);
 
-    ImGui::SetCursorPos(ImVec2(start_x + avail - 40.0f * scale,
-                               row_y + std::max(0.0f, ((end_y - row_y) - 22.0f * scale) * 0.5f - 2.0f * scale)));
-    bool changed = toggle_switch(id, v, scale);
+    // Full-row InvisibleButton so gamepad Up/Down always overlaps adjacent sliders/combos.
+    ImGui::SetCursorPos(ImVec2(start_x, row_y));
+    const ImVec2 row_screen = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(avail, row_h), ImGuiButtonFlags_EnableNav);
+    if (clicked && v) *v = !(*v);
+    bool hovered = ImGui::IsItemHovered();
+    bool focused = ImGui::IsItemFocused();
+    bool on = v ? *v : false;
 
-    ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 28.0f * scale) + 6.0f * scale));
+    const float height = 22.0f * scale;
+    const float width = 40.0f * scale;
+    const float radius = height * 0.5f;
+    const ImVec2 p(row_screen.x + avail - width,
+                   row_screen.y + std::max(0.0f, (row_h - height) * 0.5f - 1.0f * scale));
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (focused) {
+        dl->AddRectFilled(ImVec2(row_screen.x - 4.0f * scale, row_screen.y - 2.0f * scale),
+                          ImVec2(row_screen.x + avail + 4.0f * scale, row_screen.y + row_h + 2.0f * scale),
+                          IM_COL32(105, 190, 255, 36), 6.0f * scale);
+    }
+    ImU32 bg = on ? (hovered ? IM_COL32(248, 206, 102, 255) : IM_COL32(238, 190, 82, 255))
+                  : (hovered ? IM_COL32(62, 74, 98, 255) : IM_COL32(44, 52, 70, 255));
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), bg, radius);
+    if (!on) {
+        dl->AddRect(p, ImVec2(p.x + width, p.y + height), IM_COL32(105, 118, 145, 95), radius, 0, 1.0f);
+    }
+    const float knob_pad = 3.0f * scale;
+    const float knob_r = radius - knob_pad;
+    const float knob_x = on ? (p.x + width - radius) : (p.x + radius);
+    const float knob_y = p.y + radius;
+    ImU32 knob_col = on ? IM_COL32(22, 20, 16, 255) : IM_COL32(220, 226, 238, 255);
+    dl->AddCircleFilled(ImVec2(knob_x, knob_y), knob_r, knob_col, 24);
+    if (focused) {
+        dl->AddRect(ImVec2(p.x - 2.0f, p.y - 2.0f), ImVec2(p.x + width + 2.0f, p.y + height + 2.0f),
+                    IM_COL32(105, 190, 255, 235), radius + 2.0f, 0, 1.8f);
+    }
+
+    ImGui::SetCursorPos(ImVec2(start_x, row_y + row_h + 6.0f * scale));
     if (divider_after) {
         draw_row_divider();
         ImGui::Dummy(ImVec2(0, 6.0f * scale));
     }
-    return changed;
+    return clicked;
 }
 
 }  // namespace crystal_ui

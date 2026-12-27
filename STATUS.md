@@ -157,6 +157,12 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
 - [x] **Smoke test headless para FF I–VI (`tools/smoke_test.py`):**
   - Booteia cada jogo com `CRYSTAL_DATA` temporário isolado e drivers SDL `dummy` (vídeo/áudio), verifica ausência de `FATAL:`/crashes, inicialização Vulkan/NVN, `AudioOut`, bundles carregados e NVN draws.
   - Última execução (`10s`/jogo): **6/6 PASS** (FF1: `219`, FF2: `263`, FF3: `358`, FF4: `379`, FF5: `949`, FF6: `374` bundles; `12` draws logados em todos).
+- [x] **Backup automático rotativo de saves (`runtime/src/hle_nn_fs.c`):**
+  - Em `nn::fs::Commit`, copia os arquivos regulares de `$CRYSTAL_DATA/saves/<game_id>/` para `backups/YYYYMMDD_HHMMSS/` (debounce `5s`, mantém os últimos `5` snapshots, sempre retorna `RES_OK`). Validado in-game no FF VI.
+- [x] **Aba `Input`, hotkey configurável do menu `F1` e navegação completa por controle (`menu.{h,cpp}`, `hle_nn_hid.c`, `ui_theme.h`, `ff_pr_ui.cpp`):**
+  - Abas agora: `Video | Audio | Input | Mods` (`L/R` cicla entre abas; `B` fecha quando não há popup/edição ativa).
+  - Nova opção `Menu Hotkey` (`Disabled`, `Back + Start`, `Guide / Home`, `L3 + R3`, persistida em `crystal_settings.ini`) agrupada com `Turbo Hotkey` na aba `Input`.
+  - Corrigida navegação 2D no ImGui `1.91.9`: `ImGuiButtonFlags_EnableNav` nos toggles (`InvisibleButton`), `ImGuiChildFlags_NavFlattened` nos cards, ajuste direto de sliders com `◀/▶` (5%), ponte bidirecional entre `##content` e `Restart`/`Close`, foco automático no primeiro item ao abrir/trocar de aba e highlight unificado em azul claro (`ImGuiCol_NavCursor`). Validado in-game.
 
 ## Comandos úteis
 ```bash

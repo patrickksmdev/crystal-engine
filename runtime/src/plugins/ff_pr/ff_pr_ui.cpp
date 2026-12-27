@@ -291,7 +291,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
     if (g_game_profile->cheat_get_exp != 0) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("CHEATS", fonts, scale, false);
         static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
         static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
@@ -385,7 +385,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
     if (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_battle_ui", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("UI OVERLAYS", fonts, scale, false);
         if (g_game_profile->atb_update_gauge != 0) {
             bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
@@ -539,7 +539,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
     if (g_game_profile->id && strcmp(g_game_profile->id, "ff5") == 0) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_ff5_mods", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("FF V GAMEPLAY MODS", fonts, scale, true);
         bool mp = g_ff5_master_passives.load(std::memory_order_relaxed);
         if (crystal_ui::setting_toggle_row(

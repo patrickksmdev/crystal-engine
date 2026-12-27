@@ -75,6 +75,7 @@ extern void hle_vi_toggle_fullscreen(void);
 extern bool crystal_menu_is_open(void);
 extern void crystal_menu_toggle(void);
 extern int crystal_menu_turbo_pad_bind(void);
+extern int crystal_menu_pad_bind(void);
 extern void crystal_menu_set_turbo_held(bool held);
 extern void crystal_menu_toggle_turbo(void);
 extern void crystal_menu_close(void);
@@ -136,15 +137,22 @@ static void hid_poll_locked(void) {
         crystal_menu_set_turbo_held(f3_held && !crystal_menu_is_open());
     }
 
-    /* Controller Back+Start (Minus+Plus) toggles the settings menu; Turbo hotkey is configurable in F1 */
+    /* Controller menu hotkey and Turbo hotkey are configurable in F1 */
     static int prev_pad_menu = 0;
     static int prev_pad_turbo = 0;
     int pad_menu = 0;
     int pad_turbo = 0;
+    int menu_bind = crystal_menu_pad_bind();
     int turbo_bind = crystal_menu_turbo_pad_bind();
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         int back = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK);
-        pad_menu = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START);
+        switch (menu_bind) {
+            case 1: pad_menu = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START); break;
+            case 2: pad_menu = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_GUIDE); break;
+            case 3: pad_menu = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSTICK) &&
+                               SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK); break;
+            default: pad_menu = 0; break;
+        }
         switch (turbo_bind) {
             case 1: pad_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER); break;
             case 2: pad_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER); break;

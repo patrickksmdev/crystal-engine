@@ -292,7 +292,7 @@ void save_settings() {
     }
 }
 
-int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Input, 3=Mods
+int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Input, 3=Mods, 4=Cheats
 crystal_ui::UiFonts g_fonts{};
 
 void apply_style(float scale) {
@@ -643,8 +643,8 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     const float footer_h = 52.0f * scale;
     const float body_h = h - footer_h;
 
-    const char* tabs[] = {"Video", "Audio", "Input", "Mods"};
-    constexpr int kNumTabs = 4;
+    const char* tabs[] = {"Video", "Audio", "Input", "Mods", "Cheats"};
+    constexpr int kNumTabs = 5;
 
     // Left navigation rail
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.048f, 0.058f, 0.088f, 0.99f));
@@ -1115,6 +1115,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
+    } else if (g_active_tab == 4) {
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
+        ff_pr::ui::draw_cheats_tab_cards(g_fonts, scale, save_settings);
     }
 
     const bool content_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);

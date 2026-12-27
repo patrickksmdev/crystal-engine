@@ -298,7 +298,6 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         const bool has_weak = g_game_profile->weak_vtable_off != 0;
         const bool has_status = g_game_profile->weak_vtable_off >= 0x20u;
         const bool has_loot = g_game_profile->master_get_data_fn != 0;
-        const bool has_steal = g_game_profile->steal_item_fn != 0;
         const bool has_blue = g_game_profile->id &&
                               (strcmp(g_game_profile->id, "ff5") == 0 ||
                                strcmp(g_game_profile->id, "ff6") == 0);
@@ -323,12 +322,6 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_enemy_blue.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
-            g_drop_100.store(false, std::memory_order_release);
-            g_steal_100.store(false, std::memory_order_release);
-            g_exp_mult.store(1.0f, std::memory_order_release);
-            g_gil_mult.store(1.0f, std::memory_order_release);
-            g_abp_mult.store(1.0f, std::memory_order_release);
-            g_enc_mult.store(1.0f, std::memory_order_release);
             crystal_enemy_atb_clear();
         };
 
@@ -336,7 +329,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         ImGui::BeginChild("##card_mod_presets", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("MOD PRESETS", fonts, scale, false);
-        ImGui::TextColored(crystal_ui::kTextDim, "Quickly apply a preset for %s.", g_game_profile->name);
+        ImGui::TextColored(crystal_ui::kTextDim, "Quickly apply QoL / overlay presets for %s (does not modify Cheats).", g_game_profile->name);
         ImGui::Dummy(ImVec2(0, 4.0f * scale));
         const float gap = 8.0f * scale;
         const float btn_w = std::max(84.0f * scale, (ImGui::GetContentRegionAvail().x - gap * 3.0f) * 0.25f);
@@ -347,12 +340,6 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         }
         ImGui::SameLine(0.0f, gap);
         if (crystal_ui::secondary_button("QoL Light##preset", ImVec2(btn_w, btn_h))) {
-            g_exp_mult.store(1.0f, std::memory_order_release);
-            g_gil_mult.store(1.0f, std::memory_order_release);
-            g_abp_mult.store(1.0f, std::memory_order_release);
-            g_enc_mult.store(1.0f, std::memory_order_release);
-            g_drop_100.store(false, std::memory_order_release);
-            g_steal_100.store(false, std::memory_order_release);
             g_enemy_atb.store(has_atb, std::memory_order_release);
             g_enemy_hp.store(true, std::memory_order_release);
             g_enemy_hp_text.store(true, std::memory_order_release);
@@ -379,108 +366,12 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_enemy_blue.store(has_blue, std::memory_order_release);
             g_treasure_overlay.store(has_treasure, std::memory_order_release);
             g_bestiary_overlay.store(has_bestiary, std::memory_order_release);
-            g_drop_100.store(true, std::memory_order_release);
-            g_steal_100.store(has_steal, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::SameLine(0.0f, gap);
         if (crystal_ui::secondary_button("Reset Mods##preset", ImVec2(btn_w, btn_h))) {
             reset_all_mods();
             if (save_fn) save_fn();
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::Spacing();
-    }
-
-    if (g_game_profile->cheat_get_exp != 0) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
-        ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
-        draw_section_label("CHEATS", fonts, scale, false);
-        static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
-        static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
-        auto mult_row = [&](const char* id, const char* title, const char* desc,
-                            std::atomic<float>& target, bool divider) {
-            float cur = target.load(std::memory_order_relaxed);
-            int idx = 2;  // default 1x
-            for (int i = 0; i < 6; i++) {
-                if (std::fabs(cur - kMultSteps[i]) < 0.05f) {
-                    idx = i;
-                    break;
-                }
-            }
-            const float avail_w = ImGui::GetContentRegionAvail().x;
-            const float ctrl_w = 110.0f * scale;
-            crystal_ui::draw_setting_label_col(title, desc, false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
-            ImGui::SameLine(avail_w - ctrl_w);
-            ImGui::SetNextItemWidth(ctrl_w);
-            if (ImGui::Combo(id, &idx, kMultLabels, 6)) {
-                target.store(kMultSteps[std::clamp(idx, 0, 5)], std::memory_order_release);
-                if (save_fn) save_fn();
-            }
-            if (divider) ImGui::Separator();
-        };
-        mult_row("##exp_mult", "EXP Multiplier",
-                 "Multiply post-battle EXP (use 0x for low-level challenge).", g_exp_mult, true);
-        mult_row("##gil_mult", "Gil Multiplier",
-                 "Multiply post-battle Gil rewards.", g_gil_mult, true);
-        if (strcmp(g_game_profile->id, "ff5") == 0) {
-            mult_row("##abp_mult", "ABP Multiplier",
-                     "Multiply post-battle ABP rewards.", g_abp_mult, true);
-        } else if (strcmp(g_game_profile->id, "ff6") == 0) {
-            mult_row("##abp_mult", "Magic AP Multiplier",
-                     "Multiply post-battle Magic AP rewards.", g_abp_mult, true);
-        }
-        {
-            static const float kEncSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
-            static const char* kEncLabels[] = {"0.5x", "1x", "2x", "4x"};
-            float cur_enc = g_enc_mult.load(std::memory_order_relaxed);
-            int eidx = 1;
-            for (int i = 0; i < 4; i++) {
-                if (std::fabs(cur_enc - kEncSteps[i]) < 0.05f) { eidx = i; break; }
-            }
-            const float avail_w = ImGui::GetContentRegionAvail().x;
-            const float ctrl_w = 110.0f * scale;
-            crystal_ui::draw_setting_label_col(
-                "Encounter Rate",
-                "Scale random encounter rate when in-game encounters are ON (FF I - VI).",
-                false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
-            ImGui::SameLine(avail_w - ctrl_w);
-            ImGui::SetNextItemWidth(ctrl_w);
-            if (ImGui::Combo("##enc_mult", &eidx, kEncLabels, 4)) {
-                g_enc_mult.store(kEncSteps[std::clamp(eidx, 0, 3)], std::memory_order_release);
-                if (save_fn) save_fn();
-            }
-            ImGui::Separator();
-        }
-        bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
-        if (crystal_ui::setting_toggle_row(
-                "##drop_100",
-                "Always Drop Items (100%)",
-                "Guarantee item drops from defeated monsters that have a drop table (FF I - VI).",
-                &drop_100, false, fonts, scale, g_game_profile->steal_item_fn != 0)) {
-            g_drop_100.store(drop_100, std::memory_order_release);
-            if (save_fn) save_fn();
-        }
-        if (g_game_profile->steal_item_fn != 0) {
-            bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
-            bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0 ||
-                             strcmp(g_game_profile->id, "ff4") == 0;
-            const char* steal_label = steal_exp
-                ? "Always Steal (100%) [Experimental]"
-                : "Always Steal (100%)";
-            const char* steal_desc = steal_exp
-                ? "Guarantee Steal success and prioritize rare steals (experimental / untested in FF III & IV)."
-                : "Guarantee Steal success and prioritize rare steals when available (FF III - VI).";
-            if (crystal_ui::setting_toggle_row(
-                    "##steal_100",
-                    steal_label,
-                    steal_desc,
-                    &steal_100, false, fonts, scale, false)) {
-                g_steal_100.store(steal_100, std::memory_order_release);
-                if (save_fn) save_fn();
-            }
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
@@ -697,6 +588,102 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         ImGui::PopStyleVar();
         ImGui::Spacing();
     }
+}
+
+void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
+    if (!g_game_profile || g_game_profile->cheat_get_exp == 0) return;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+    ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
+                      ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+    draw_section_label("CHEATS", fonts, scale, false);
+    static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
+    static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
+    auto mult_row = [&](const char* id, const char* title, const char* desc,
+                        std::atomic<float>& target, bool divider) {
+        float cur = target.load(std::memory_order_relaxed);
+        int idx = 2;  // default 1x
+        for (int i = 0; i < 6; i++) {
+            if (std::fabs(cur - kMultSteps[i]) < 0.05f) {
+                idx = i;
+                break;
+            }
+        }
+        const float avail_w = ImGui::GetContentRegionAvail().x;
+        const float ctrl_w = 110.0f * scale;
+        crystal_ui::draw_setting_label_col(title, desc, false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+        ImGui::SameLine(avail_w - ctrl_w);
+        ImGui::SetNextItemWidth(ctrl_w);
+        if (ImGui::Combo(id, &idx, kMultLabels, 6)) {
+            target.store(kMultSteps[std::clamp(idx, 0, 5)], std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        if (divider) ImGui::Separator();
+    };
+    mult_row("##exp_mult", "EXP Multiplier",
+             "Multiply post-battle EXP (use 0x for low-level challenge).", g_exp_mult, true);
+    mult_row("##gil_mult", "Gil Multiplier",
+             "Multiply post-battle Gil rewards.", g_gil_mult, true);
+    if (strcmp(g_game_profile->id, "ff5") == 0) {
+        mult_row("##abp_mult", "ABP Multiplier",
+                 "Multiply post-battle ABP rewards.", g_abp_mult, true);
+    } else if (strcmp(g_game_profile->id, "ff6") == 0) {
+        mult_row("##abp_mult", "Magic AP Multiplier",
+                 "Multiply post-battle Magic AP rewards.", g_abp_mult, true);
+    }
+    {
+        static const float kEncSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
+        static const char* kEncLabels[] = {"0.5x", "1x", "2x", "4x"};
+        float cur_enc = g_enc_mult.load(std::memory_order_relaxed);
+        int eidx = 1;
+        for (int i = 0; i < 4; i++) {
+            if (std::fabs(cur_enc - kEncSteps[i]) < 0.05f) { eidx = i; break; }
+        }
+        const float avail_w = ImGui::GetContentRegionAvail().x;
+        const float ctrl_w = 110.0f * scale;
+        crystal_ui::draw_setting_label_col(
+            "Encounter Rate",
+            "Scale random encounter rate when in-game encounters are ON (FF I - VI).",
+            false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+        ImGui::SameLine(avail_w - ctrl_w);
+        ImGui::SetNextItemWidth(ctrl_w);
+        if (ImGui::Combo("##enc_mult", &eidx, kEncLabels, 4)) {
+            g_enc_mult.store(kEncSteps[std::clamp(eidx, 0, 3)], std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        ImGui::Separator();
+    }
+    bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
+    if (crystal_ui::setting_toggle_row(
+            "##drop_100",
+            "Always Drop Items (100%)",
+            "Guarantee item drops from defeated monsters that have a drop table (FF I - VI).",
+            &drop_100, false, fonts, scale, g_game_profile->steal_item_fn != 0)) {
+        g_drop_100.store(drop_100, std::memory_order_release);
+        if (save_fn) save_fn();
+    }
+    if (g_game_profile->steal_item_fn != 0) {
+        bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
+        bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0 ||
+                         strcmp(g_game_profile->id, "ff4") == 0;
+        const char* steal_label = steal_exp
+            ? "Always Steal (100%) [Experimental]"
+            : "Always Steal (100%)";
+        const char* steal_desc = steal_exp
+            ? "Guarantee Steal success and prioritize rare steals (experimental / untested in FF III & IV)."
+            : "Guarantee Steal success and prioritize rare steals when available (FF III - VI).";
+        if (crystal_ui::setting_toggle_row(
+                "##steal_100",
+                steal_label,
+                steal_desc,
+                &steal_100, false, fonts, scale, false)) {
+            g_steal_100.store(steal_100, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::Spacing();
 }
 
 bool has_treasure_overlay(bool in_battle) {

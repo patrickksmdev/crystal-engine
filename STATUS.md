@@ -138,6 +138,7 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - `disabled_mods.txt` isolado por jogo (`<g_mods_dir>/disabled_mods.txt`, com fallback de leitura do legado `$NIER_DATA/disabled_mods.txt`).
   - Criação recursiva de diretórios (`mkdir_p`) para `saves/<game_id>` e `mods/<game_id>`, e proteção contra path traversal (`..`) em `resolve_rom_path`.
   - Contador de arquivos carregados por mod (`hit_count`) e botão `Open Folder` (`xdg-open`) no card `LAYEREDFS MODS` do menu `F1`.
+  - Detecção *case-insensitive* de `romfs/` (`RomFS/`, `ROMFS/`, etc.) em `scan_mods_locked()` — **validado in-game com mod real (`SNES Sprites` no FF VI).**
 - [x] **Mini-overlay de Bestiário por área / mapa-múndi (FF I–VI, `F1 → Mods` → `UI OVERLAYS` → `Show Area Bestiary Counter`, desligado por padrão):**
   - Dados estáticos em `runtime/src/bestiary_data.h` gerados por `tools/gen_bestiary_data.py` a partir das tabelas reais de encontro do `master_assets_all.bundle` (`map.csv`, `encount_area_grid.csv`, `monster_set.csv`, `monster_party.csv` ∩ `picture_book.csv`).
   - Separa `k_<g>_bestiary_maps` (chave `CurrentMapId` em `udm + 0x80` — separa os mapas-múndi individuais em FF4/FF5/FF6!) e `k_<g>_bestiary_areas` (chave `CurrentAreaId` em `udm + 0x7c` — união dos encontros aleatórios da dungeon, cobrindo áreas divididas como `area=81` no FF5).

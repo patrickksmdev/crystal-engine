@@ -163,12 +163,27 @@ static void scan_mods_locked(void) {
         ModEntry *m = &g_mods[g_mod_count++];
         snprintf(m->name, sizeof m->name, "%s", de->d_name);
 
-        char romfs_sub[1200];
-        snprintf(romfs_sub, sizeof romfs_sub, "%s/romfs", mod_path);
-        struct stat rst;
-        if (stat(romfs_sub, &rst) == 0 && S_ISDIR(rst.st_mode)) {
-            snprintf(m->root, sizeof m->root, "%s", romfs_sub);
-        } else {
+        /* Match "romfs" case-insensitively (many Switch mods use "RomFS/"). */
+        bool found_romfs = false;
+        DIR *md = opendir(mod_path);
+        if (md) {
+            struct dirent *mde;
+            while ((mde = readdir(md)) != NULL) {
+                if (mde->d_name[0] == '.') continue;
+                if (strcasecmp(mde->d_name, "romfs") == 0) {
+                    char romfs_sub[1200];
+                    snprintf(romfs_sub, sizeof romfs_sub, "%s/%s", mod_path, mde->d_name);
+                    struct stat rst;
+                    if (stat(romfs_sub, &rst) == 0 && S_ISDIR(rst.st_mode)) {
+                        snprintf(m->root, sizeof m->root, "%s", romfs_sub);
+                        found_romfs = true;
+                        break;
+                    }
+                }
+            }
+            closedir(md);
+        }
+        if (!found_romfs) {
             snprintf(m->root, sizeof m->root, "%s", mod_path);
         }
         m->enabled = !is_name_in_disabled_file_locked(m->name);

@@ -2179,7 +2179,8 @@ static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) 
     if (mult == 1.0f || mult <= 0.0f) return;
     int32_t after = (int32_t)LD32(lot + move_off);
     int32_t delta = after - before;
-    if (delta == 0 || delta > 16 || delta < -16) return;  // ignore reset/init jumps
+    // Pixel Remaster stores move_count in fixed-point hundredths (~100 per step).
+    if (delta <= 0 || delta > 1000) return;
     static float s_accum = 0.0f;
     s_accum += (float)delta * mult;
     int32_t scaled = (int32_t)s_accum;

@@ -413,6 +413,13 @@ struct SaveBackupInfo {
     uint64_t total_bytes = 0;
 };
 
+struct SaveExportInfo {
+    std::string name;
+    std::string path;
+    uint64_t size_bytes = 0;
+    bool matches_game = false;
+};
+
 std::string format_backup_stamp(const std::string& name) {
     if (name.size() >= 15 && name[8] == '_') {
         std::string s = name.substr(0, 4) + "-" + name.substr(4, 2) + "-" + name.substr(6, 2) +
@@ -523,6 +530,165 @@ static std::string now_compact_stamp() {
     char buf[32];
     strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &lt);
     return std::string(buf);
+}
+
+static bool ends_with_ci(const std::string& s, const std::string& suffix) {
+    if (s.size() < suffix.size()) return false;
+    size_t off = s.size() - suffix.size();
+    for (size_t i = 0; i < suffix.size(); ++i) {
+        if (tolower((unsigned char)s[off + i]) != tolower((unsigned char)suffix[i])) return false;
+    }
+    return true;
+}
+
+static bool is_safe_tar_entry(const std::string& raw) {
+    if (raw.empty()) return false;
+    if (raw[0] == '/') return false;
+    std::string s = raw;
+    if (s.size() >= 2 && s[0] == '.' && s[1] == '/') s = s.substr(2);
+    if (s.empty() || s == ".") return true;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+        size_t slash = s.find('/', pos);
+        std::string part = (slash == std::string::npos) ? s.substr(pos) : s.substr(pos, slash - pos);
+        if (part == "..") return false;
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+    return true;
+}
+
+static std::vector<SaveExportInfo> list_save_exports(const std::string& game_id) {
+    namespace fs = std::filesystem;
+    std::vector<SaveExportInfo> out;
+    std::error_code ec;
+    fs::path exports_dir = fs::path(crystal_data_dir()) / "exports";
+    if (!fs::is_directory(exports_dir, ec)) return out;
+    std::string prefix = game_id + "_";
+    for (const auto& entry : fs::directory_iterator(exports_dir, ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        std::string name = entry.path().filename().string();
+        if (!ends_with_ci(name, ".tar.gz") && !ends_with_ci(name, ".tgz")) continue;
+        SaveExportInfo info;
+        info.name = name;
+        info.path = entry.path().string();
+        info.size_bytes = entry.file_size(ec);
+        info.matches_game = (name.rfind(prefix, 0) == 0);
+        out.push_back(std::move(info));
+    }
+    std::sort(out.begin(), out.end(), [](const SaveExportInfo& a, const SaveExportInfo& b) {
+        if (a.matches_game != b.matches_game) return a.matches_game > b.matches_game;
+        return a.name > b.name;  // newest first
+    });
+    return out;
+}
+
+static bool import_saves_archive(const std::string& game_id, const std::string& archive_path,
+                                 std::string& err_out) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::is_regular_file(archive_path, ec)) {
+        err_out = "Archive file not found.";
+        return false;
+    }
+
+    // Validate archive entries before extracting (no absolute paths or "..").
+    int pfd[2];
+    if (pipe(pfd) != 0) {
+        err_out = "Failed to create pipe for archive validation.";
+        return false;
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(pfd[0]);
+        dup2(pfd[1], STDOUT_FILENO);
+        close(pfd[1]);
+        char* const argv[] = {
+            (char*)"tar", (char*)"-tzf", (char*)archive_path.c_str(), nullptr
+        };
+        execvp("tar", argv);
+        _exit(127);
+    }
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        err_out = "Failed to launch tar for validation.";
+        return false;
+    }
+    close(pfd[1]);
+    std::string listing;
+    char buf[1024];
+    ssize_t nread;
+    while ((nread = read(pfd[0], buf, sizeof buf)) > 0) {
+        listing.append(buf, (size_t)nread);
+    }
+    close(pfd[0]);
+    int status = 0;
+    waitpid(pid, &status, 0);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        err_out = "Archive is invalid or unreadable.";
+        return false;
+    }
+
+    int entry_count = 0;
+    size_t start = 0;
+    while (start < listing.size()) {
+        size_t nl = listing.find('\n', start);
+        std::string line = (nl == std::string::npos) ? listing.substr(start) : listing.substr(start, nl - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty()) {
+            if (!is_safe_tar_entry(line)) {
+                err_out = "Archive contains unsafe path: " + line;
+                return false;
+            }
+            if (line != "." && line != "./") entry_count++;
+        }
+        if (nl == std::string::npos) break;
+        start = nl + 1;
+    }
+    if (entry_count == 0) {
+        err_out = "Archive does not contain any save files.";
+        return false;
+    }
+
+    fs::path saves_dir = fs::path(crystal_data_dir()) / "saves" / game_id;
+    fs::create_directories(saves_dir, ec);
+
+    // Safety snapshot of current saves before overwriting.
+    fs::path safety_dir = saves_dir / "backups" / (now_compact_stamp() + "_pre_import");
+    bool made_safety = false;
+    for (const auto& f : fs::directory_iterator(saves_dir, ec)) {
+        if (!f.is_regular_file(ec)) continue;
+        if (!made_safety) {
+            fs::create_directories(safety_dir, ec);
+            made_safety = true;
+        }
+        fs::copy_file(f.path(), safety_dir / f.path().filename(),
+                      fs::copy_options::overwrite_existing, ec);
+    }
+
+    pid_t epid = fork();
+    if (epid == 0) {
+        char* const argv[] = {
+            (char*)"tar", (char*)"-xzf", (char*)archive_path.c_str(),
+            (char*)"--no-same-owner",
+            (char*)"-C", (char*)saves_dir.c_str(),
+            nullptr
+        };
+        execvp("tar", argv);
+        _exit(127);
+    }
+    if (epid < 0) {
+        err_out = "Failed to launch tar for extraction.";
+        return false;
+    }
+    int estatus = 0;
+    waitpid(epid, &estatus, 0);
+    if (!WIFEXITED(estatus) || WEXITSTATUS(estatus) != 0) {
+        err_out = "Failed to extract save archive.";
+        return false;
+    }
+    return true;
 }
 
 static bool export_saves_archive(const std::string& game_id, std::string& out_path) {
@@ -1938,18 +2104,12 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open save files folder for %s", g.profile->id);
                 ImGui::SameLine(0.0f, gap);
-                ImGui::BeginDisabled(g.backup_count == 0 && !g.has_saves);
                 if (crystal_ui::secondary_button("Backups", ImVec2(sec_w, sec_h))) {
                     ImGui::OpenPopup("Restore Save Backup");
                 }
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    if (g.backup_count > 0 || g.has_saves) {
-                        ImGui::SetTooltip("Restore or export saves for %s (%d backup%s available)",
-                                          g.profile->id, g.backup_count, g.backup_count == 1 ? "" : "s");
-                    } else {
-                        ImGui::SetTooltip("No saves or backups yet for %s", g.profile->id);
-                    }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("Restore, export, or import saves for %s (%d backup%s available)",
+                                      g.profile->id, g.backup_count, g.backup_count == 1 ? "" : "s");
                 }
                 ImGui::SameLine(0.0f, gap);
                 if (crystal_ui::secondary_button("Open Mods", ImVec2(sec_w, sec_h))) {
@@ -1972,74 +2132,146 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                 static std::string s_restore_msg;
                 static bool s_restore_err = false;
                 static std::string s_restore_game;
+                static bool s_import_mode = false;
                 if (s_restore_game != g.profile->id) {
                     s_restore_game = g.profile->id;
                     s_restore_msg.clear();
                     s_restore_err = false;
+                    s_import_mode = false;
                 }
-                ImGui::SetNextWindowSize(ImVec2(540.0f, 360.0f), ImGuiCond_Appearing);
+                ImGui::SetNextWindowSize(ImVec2(580.0f, 380.0f), ImGuiCond_Appearing);
                 if (ImGui::BeginPopupModal("Restore Save Backup", nullptr, ImGuiWindowFlags_NoResize)) {
-                    auto backups = list_save_backups(g.profile->id);
-                    ImGui::TextColored(crystal_ui::kAccent, "%s — Save Backups", g.profile->name);
-                    ImGui::TextDisabled("Restoring creates a safety backup of your current save first.");
-                    ImGui::Separator();
-                    ImGui::Spacing();
-                    if (!s_restore_msg.empty()) {
-                        ImGui::TextColored(s_restore_err ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
-                                                         : ImVec4(0.32f, 0.88f, 0.56f, 1.0f),
-                                           "%s", s_restore_msg.c_str());
+                    if (!s_import_mode) {
+                        auto backups = list_save_backups(g.profile->id);
+                        ImGui::TextColored(crystal_ui::kAccent, "%s — Save Backups", g.profile->name);
+                        ImGui::TextDisabled("Restoring creates a safety backup of your current save first.");
+                        ImGui::Separator();
                         ImGui::Spacing();
-                    }
-                    ImGui::BeginChild("##backup_list", ImVec2(0, -48.0f), ImGuiChildFlags_Border);
-                    if (backups.empty()) {
-                        ImGui::TextDisabled("No backups found.");
-                    } else {
-                        for (size_t bi = 0; bi < backups.size(); ++bi) {
-                            const auto& b = backups[bi];
-                            ImGui::PushID((int)bi);
-                            ImGui::AlignTextToFramePadding();
-                            ImGui::Text("%s", b.display.c_str());
-                            ImGui::SameLine(250.0f);
-                            ImGui::TextDisabled("%d files  •  %.0f KB", b.file_count,
-                                                (double)b.total_bytes / 1024.0);
-                            ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
-                            if (crystal_ui::primary_button("Restore", ImVec2(82.0f, 26.0f))) {
-                                std::string err;
-                                int n = restore_save_backup(g.profile->id, b.path, err);
-                                if (n >= 0) {
-                                    s_restore_err = false;
-                                    s_restore_msg = "Restored " + std::to_string(n) +
-                                                    " file(s) from " + b.display + " (current save backed up).";
-                                    games = scan_games(paths);
-                                } else {
-                                    s_restore_err = true;
-                                    s_restore_msg = "Restore failed: " + err;
-                                }
-                            }
-                            ImGui::PopID();
+                        if (!s_restore_msg.empty()) {
+                            ImGui::TextColored(s_restore_err ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+                                                             : ImVec4(0.32f, 0.88f, 0.56f, 1.0f),
+                                               "%s", s_restore_msg.c_str());
+                            ImGui::Spacing();
                         }
-                    }
-                    ImGui::EndChild();
-                    ImGui::Spacing();
-                    if (crystal_ui::secondary_button("Open Folder", ImVec2(120.0f, 30.0f))) {
-                        open_folder(crystal_data_dir() + "/saves/" + g.profile->id + "/backups");
-                    }
-                    ImGui::SameLine(0.0f, 8.0f);
-                    if (crystal_ui::secondary_button("Export Saves", ImVec2(124.0f, 30.0f))) {
-                        std::string out_path;
-                        if (export_saves_archive(g.profile->id, out_path)) {
-                            s_restore_msg = "Exported: " + out_path;
-                            s_restore_err = false;
-                            open_folder(crystal_data_dir() + "/exports");
+                        ImGui::BeginChild("##backup_list", ImVec2(0, -48.0f), ImGuiChildFlags_Border);
+                        if (backups.empty()) {
+                            ImGui::TextDisabled("No backups found.");
                         } else {
-                            s_restore_msg = "Failed to export saves archive.";
-                            s_restore_err = true;
+                            for (size_t bi = 0; bi < backups.size(); ++bi) {
+                                const auto& b = backups[bi];
+                                ImGui::PushID((int)bi);
+                                ImGui::AlignTextToFramePadding();
+                                ImGui::Text("%s", b.display.c_str());
+                                ImGui::SameLine(270.0f);
+                                ImGui::TextDisabled("%d files  •  %.0f KB", b.file_count,
+                                                    (double)b.total_bytes / 1024.0);
+                                ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
+                                if (crystal_ui::primary_button("Restore", ImVec2(82.0f, 26.0f))) {
+                                    std::string err;
+                                    int n = restore_save_backup(g.profile->id, b.path, err);
+                                    if (n >= 0) {
+                                        s_restore_err = false;
+                                        s_restore_msg = "Restored " + std::to_string(n) +
+                                                        " file(s) from " + b.display + " (current save backed up).";
+                                        games = scan_games(paths);
+                                    } else {
+                                        s_restore_err = true;
+                                        s_restore_msg = "Restore failed: " + err;
+                                    }
+                                }
+                                ImGui::PopID();
+                            }
                         }
-                    }
-                    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
-                    if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
-                        s_restore_msg.clear();
-                        ImGui::CloseCurrentPopup();
+                        ImGui::EndChild();
+                        ImGui::Spacing();
+                        if (crystal_ui::secondary_button("Open Folder", ImVec2(114.0f, 30.0f))) {
+                            open_folder(crystal_data_dir() + "/saves/" + g.profile->id + "/backups");
+                        }
+                        ImGui::SameLine(0.0f, 8.0f);
+                        if (crystal_ui::secondary_button("Export Saves", ImVec2(118.0f, 30.0f))) {
+                            std::string out_path;
+                            if (export_saves_archive(g.profile->id, out_path)) {
+                                s_restore_msg = "Exported: " + out_path;
+                                s_restore_err = false;
+                                open_folder(crystal_data_dir() + "/exports");
+                            } else {
+                                s_restore_msg = "Failed to export saves archive.";
+                                s_restore_err = true;
+                            }
+                        }
+                        ImGui::SameLine(0.0f, 8.0f);
+                        if (crystal_ui::secondary_button("Import Saves", ImVec2(118.0f, 30.0f))) {
+                            s_import_mode = true;
+                            s_restore_msg.clear();
+                            s_restore_err = false;
+                        }
+                        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
+                        if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
+                            s_restore_msg.clear();
+                            s_import_mode = false;
+                            ImGui::CloseCurrentPopup();
+                        }
+                    } else {
+                        auto exports = list_save_exports(g.profile->id);
+                        ImGui::TextColored(crystal_ui::kAccent, "%s — Import Save Archive", g.profile->name);
+                        ImGui::TextDisabled("Place .tar.gz save archives in exports/. Current saves are backed up first.");
+                        ImGui::Separator();
+                        ImGui::Spacing();
+                        if (!s_restore_msg.empty()) {
+                            ImGui::TextColored(s_restore_err ? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+                                                             : ImVec4(0.32f, 0.88f, 0.56f, 1.0f),
+                                               "%s", s_restore_msg.c_str());
+                            ImGui::Spacing();
+                        }
+                        ImGui::BeginChild("##export_list", ImVec2(0, -48.0f), ImGuiChildFlags_Border);
+                        if (exports.empty()) {
+                            ImGui::TextDisabled("No .tar.gz archives found in exports/.");
+                        } else {
+                            for (size_t ei = 0; ei < exports.size(); ++ei) {
+                                const auto& ex = exports[ei];
+                                ImGui::PushID((int)ei);
+                                ImGui::AlignTextToFramePadding();
+                                if (ex.matches_game) {
+                                    ImGui::Text("%s", ex.name.c_str());
+                                } else {
+                                    ImGui::TextDisabled("%s", ex.name.c_str());
+                                }
+                                ImGui::SameLine(372.0f);
+                                ImGui::TextDisabled("%.0f KB", (double)ex.size_bytes / 1024.0);
+                                ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 90.0f);
+                                if (crystal_ui::primary_button("Import", ImVec2(82.0f, 26.0f))) {
+                                    std::string err;
+                                    if (import_saves_archive(g.profile->id, ex.path, err)) {
+                                        s_restore_err = false;
+                                        s_restore_msg = "Imported " + ex.name + " (current save backed up).";
+                                        games = scan_games(paths);
+                                    } else {
+                                        s_restore_err = true;
+                                        s_restore_msg = "Import failed: " + err;
+                                    }
+                                }
+                                ImGui::PopID();
+                            }
+                        }
+                        ImGui::EndChild();
+                        ImGui::Spacing();
+                        if (crystal_ui::secondary_button("Back to Backups", ImVec2(138.0f, 30.0f))) {
+                            s_import_mode = false;
+                            s_restore_msg.clear();
+                            s_restore_err = false;
+                        }
+                        ImGui::SameLine(0.0f, 8.0f);
+                        if (crystal_ui::secondary_button("Open Exports", ImVec2(124.0f, 30.0f))) {
+                            std::string exp_dir = crystal_data_dir() + "/exports";
+                            mkdir(exp_dir.c_str(), 0755);
+                            open_folder(exp_dir);
+                        }
+                        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 96.0f);
+                        if (crystal_ui::secondary_button("Close", ImVec2(96.0f, 30.0f))) {
+                            s_restore_msg.clear();
+                            s_import_mode = false;
+                            ImGui::CloseCurrentPopup();
+                        }
                     }
                     ImGui::EndPopup();
                 }

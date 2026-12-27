@@ -294,6 +294,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
 
     {
         const bool has_atb = g_game_profile->atb_update_gauge != 0;
+        const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
         const bool has_weak = g_game_profile->weak_vtable_off != 0;
         const bool has_status = g_game_profile->weak_vtable_off >= 0x20u;
         const bool has_loot = g_game_profile->master_get_data_fn != 0;
@@ -355,7 +356,7 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
             g_enemy_atb.store(has_atb, std::memory_order_release);
             g_enemy_hp.store(true, std::memory_order_release);
             g_enemy_hp_text.store(true, std::memory_order_release);
-            g_require_libra.store(false, std::memory_order_release);
+            g_require_libra.store(has_libra, std::memory_order_release);
             g_libra_bestiary.store(false, std::memory_order_release);
             g_enemy_weak.store(has_weak, std::memory_order_release);
             g_enemy_status.store(has_status, std::memory_order_release);

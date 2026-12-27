@@ -83,6 +83,7 @@ std::atomic<int> g_turbo_speed{2};          // configured map/general turbo mult
 std::atomic<int> g_turbo_battle_speed{2};   // configured battle turbo multiplier (2..4)
 std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
 std::atomic<int> g_menu_pad_bind{1};        // 0=Off, 1=Back+Start, 2=Guide, 3=L3+R3
+std::atomic<int> g_button_glyphs{0};        // 0=Auto, 1=Nintendo, 2=Xbox, 3=PlayStation
 std::atomic<bool> g_turbo_toggle{false};    // toggled with F2 / menu checkbox
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
@@ -229,6 +230,9 @@ void load_settings_once() {
                 } else if (key == "menu_pad_bind") {
                     int mb = atoi(val);
                     g_menu_pad_bind.store(std::clamp(mb, 0, 3), std::memory_order_relaxed);
+                } else if (key == "button_glyphs") {
+                    int bg = atoi(val);
+                    g_button_glyphs.store(std::clamp(bg, 0, 3), std::memory_order_relaxed);
                 } else if (key == "skip_logos") {
                     g_skip_logos.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key.rfind("key_bind_", 0) == 0) {
@@ -282,6 +286,7 @@ void save_settings() {
         fprintf(f, "turbo_battle_speed=%d\n", g_turbo_battle_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "menu_pad_bind=%d\n", g_menu_pad_bind.load(std::memory_order_relaxed));
+        fprintf(f, "button_glyphs=%d\n", g_button_glyphs.load(std::memory_order_relaxed));
         fprintf(f, "skip_logos=%d\n", g_skip_logos.load(std::memory_order_relaxed) ? 1 : 0);
         for (int i = 0; i < 16; ++i) {
             fprintf(f, "key_bind_%d=%d\n", i, crystal_input_get_key(i));
@@ -936,8 +941,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                     "L3 (Left Stick)", "R3 (Right Stick)"};
         if (draw_combo_row("##m_turbo_pad", "Turbo Hotkey",
                            "Selected button/combo is masked from the game while active.",
-                           &pad_bind, pad_labels, 5, false, scale, false)) {
+                           &pad_bind, pad_labels, 5, false, scale, true)) {
             g_turbo_pad_bind.store(pad_bind, std::memory_order_release);
+            save_settings();
+        }
+
+        int glyph_style = std::clamp(g_button_glyphs.load(std::memory_order_relaxed), 0, 3);
+        const char* glyph_labels[] = {"Auto (Nintendo)", "Nintendo (A/B, L/R)",
+                                      "Xbox (A/B, LB/RB)", "PlayStation (X/O, L1/R1)"};
+        if (draw_combo_row("##m_btn_glyphs", "Button Prompt Style",
+                           "Controller button labels shown in the overlay menu and hints.",
+                           &glyph_style, glyph_labels, 4, false, scale, false)) {
+            g_button_glyphs.store(glyph_style, std::memory_order_release);
             save_settings();
         }
         ImGui::EndChild();
@@ -950,9 +965,10 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("BUTTON REMAPPING", scale, false);
 
+        const char* accept_lbl = (glyph_style == 2) ? "A" : (glyph_style == 3) ? "Cross" : "A";
         ImGui::SetWindowFontScale(0.86f);
         ImGui::TextColored(crystal_ui::kTextDim,
-                           "Click or press A on a slot, then press the new key/button (Esc cancels).");
+                           "Click or press %s on a slot, then press the new key/button (Esc cancels).", accept_lbl);
         ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine(ImGui::GetContentRegionAvail().x - 124.0f * scale);
         if (crystal_ui::secondary_button("Reset Defaults", ImVec2(124.0f * scale, 28.0f * scale))) {
@@ -1211,10 +1227,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     crystal_ui::draw_keycap_hint("Esc", "Close", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
     crystal_ui::draw_keycap_hint("F11", "Fullscreen", scale);
+    const int gstyle = std::clamp(g_button_glyphs.load(std::memory_order_relaxed), 0, 3);
+    const char* lr_hint = (gstyle == 2) ? "LB/RB" : (gstyle == 3) ? "L1/R1" : "L/R";
+    const char* back_hint = (gstyle == 2) ? "B" : (gstyle == 3) ? "Circle" : "B";
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint("L/R", "Tabs", scale);
+    crystal_ui::draw_keycap_hint(lr_hint, "Tabs", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
-    crystal_ui::draw_keycap_hint("B", "Close", scale);
+    crystal_ui::draw_keycap_hint(back_hint, "Close", scale);
 
     ImGui::SameLine(w - 236.0f * scale);
     ImGui::SetCursorPosY(body_h + 10.0f * scale);

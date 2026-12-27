@@ -1,6 +1,6 @@
 # Prism Recomp — STATUS
 
-Updated: 2026-12-27 (`v0.6.0` released, `v0.7.0` in progress)
+Updated: 2026-12-27 (`v0.7.0` released, `v0.8.0` in progress)
 
 ## Overview
 Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI Pixel Remaster* collection (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
@@ -127,7 +127,7 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
   - Launcher cards (`Playtime`, `Last played`, `Last backup`), `Export Saves (.tar.gz)`, `Diagnostics`, async update check (`PRISM_NO_UPDATE_CHECK=1`), gamelib staleness check (`libprism_game.so.meta`), and direct `Restart` fix (`--game <g_game_dir>`).
   - `HLE_HEAP` larger-bin fallback and milestone logging (`hle_libc.c`).
 
-### `v0.7.0` — In Progress
+### `v0.7.0` — Released
 - [x] **Launcher `Import Saves` (`.tar.gz`):** safe archive validation (rejects absolute paths and `..`), automatic `_pre_import` safety backup, integrated into the `Backups` modal (`94258c3`).
 - [x] **FF V `List<int>::Add` crash fix (`ff5_list_add_unique_int`):** fixed double-dereference and metadata initialization in slow path (`d3092e0`).
 - [x] **`nn::os::ConvertToTimeSpan` overflow fix:** replaced `uint64_t` multiplication with exact `__int128` `(ticks * 625) / 12` to prevent wrap-around past ~16 min system uptime (`cba6420`).
@@ -136,7 +136,12 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - [x] **Dynamic enemy overlay bounds & overlap avoidance (FF I–VI):** HP/ATB bars anchored above sprites via `UnityEngine.Renderer::get_bounds_Injected` (`MeshRenderer`/`SpriteRenderer`), status/weaknesses/loot below with dynamic vertical stacking (`cc5d6cd`).
 - [x] **Independent Map / Battle Turbo + Auto-Turbo Hotkey & Toast:** configurable `Auto-Turbo Hotkey`, cycling `Off → 2x → 3x → 4x → Off` per context, independent map/battle states, and `AUTO-TURBO: ON/OFF` fade toast (`7134fff`).
 - [x] **Per-game post-process shader & color tuning:** `post_shader`, intensity, saturation, contrast, and gamma moved to `prism_settings_<game_id>.ini` with global fallback on first read (`81943ee`).
-- [x] **Rebranding to Prism Recomp (`prism-recomp` / `prism_recomp`):** updated CMake targets, `libprism_game.so`, `PRISM_*` env vars, `prism_settings*.ini`, AppImage/desktop/CI packaging, `recomplauncher.json`, `README.md`, and `STATUS.md`.
+- [x] **Rebranding to Prism Recomp (`prism-recomp` / `prism_recomp`):** updated CMake targets, `libprism_game.so`, `PRISM_*` env vars, `prism_settings*.ini`, AppImage/desktop/CI packaging, `recomplauncher.json`, `README.md`, and `STATUS.md` (`3362136`).
+
+### `v0.8.0` — In Progress
+- [x] **Automatic Crash Reporter (`$PRISM_DATA/logs/crash_<game_id>_<epoch>.log`):** async-signal-safe report capturing signal, `fault_addr`, `game_id`, `build_id`, current `area_id`/`map_id`/`area_name` (`prism_crash_set_location`), lock-free `HLE_HEAP` stats (`hle_heap_stats`), guest registers, and backtrace (`main.c`, `hle_libc.c`, `ff_pr_hooks.c`).
+- [x] **Further `ff_pr` Plugin Decoupling:** moved `bestiary_data.h`, `blue_magic_data.h`, `treasure_data.h`, and `missable_data.h` into `runtime/src/plugins/ff_pr/` (updated `tools/gen_*_data.py` output paths); split all FF I–VI hook addresses and IL2CPP field offsets out of generic `GameProfile` into `FfPrProfile` (`runtime/src/plugins/ff_pr/ff_pr_profile.{h,c}`); added `ff_pr::ui::has_battle_hooks()` so `menu.cpp` no longer reads FF-specific profile fields.
+  - *Note:* `GameProfile` now holds only generic host metadata (`id`, `name`, `title_id`, `required_version`, `build_id`) and Boehm GC hook addresses. Remaining optional future step: define a generic `PrismPlugin` callback struct so `menu.cpp` doesn't call `ff_pr::ui::*` directly.
 - [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [ ] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`).
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.

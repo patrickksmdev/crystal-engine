@@ -31,6 +31,15 @@ static uint64_t heap_cur = HLE_HEAP;
 static uint64_t heap_freed_bytes = 0;
 static FreeNode *heap_bins[HEAP_NUM_BINS];
 
+// Lock-free snapshot of HLE_HEAP counters (safe to call from signal handlers).
+void hle_heap_stats(uint64_t *out_bump_used, uint64_t *out_freed_pool, uint64_t *out_cap) {
+    uint64_t cur = __atomic_load_n(&heap_cur, __ATOMIC_RELAXED);
+    uint64_t freed = __atomic_load_n(&heap_freed_bytes, __ATOMIC_RELAXED);
+    if (out_bump_used) *out_bump_used = (cur >= HLE_HEAP) ? (cur - HLE_HEAP) : 0;
+    if (out_freed_pool) *out_freed_pool = freed;
+    if (out_cap) *out_cap = HLE_HEAP_SIZE;
+}
+
 static uint64_t heap_bin_for(size_t sz, size_t *out_cap) {
     size_t cap = 32;
     for (uint64_t b = 0; b < HEAP_NUM_BINS; b++) {

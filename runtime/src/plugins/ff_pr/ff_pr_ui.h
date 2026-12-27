@@ -16,6 +16,9 @@ void save_settings(FILE* f);
 void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());
 void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());
 
+// Returns true when the active profile has battle hooks (ATB or turn-based).
+bool has_battle_hooks();
+
 // Returns true when in-game overlays have active data to draw this frame.
 bool has_treasure_overlay(bool in_battle);
 bool has_enemy_overlay();

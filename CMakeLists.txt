@@ -82,6 +82,7 @@ add_executable(prism_recomp
     runtime/src/dispatch.c
     runtime/src/game_profile.c
     runtime/src/gamelib.c
+    runtime/src/plugins/ff_pr/ff_pr_profile.c
     runtime/src/plugins/ff_pr/ff_pr_hooks.c
     runtime/src/plugins/ff_pr/ff_pr_ui.cpp
     runtime/src/launcher.cpp

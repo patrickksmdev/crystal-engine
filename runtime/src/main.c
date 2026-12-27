@@ -1,28 +1,185 @@
 #include <execinfo.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "rt.h"
 #include "gamelib.h"
+#include "game_profile.h"
 #include "launcher.h"
 
 extern _Thread_local Cpu *g_tls_cpu;
+extern void hle_heap_stats(uint64_t *out_bump_used, uint64_t *out_freed_pool, uint64_t *out_cap);
+
+static char g_crash_logs_dir[1088];
+static volatile int32_t g_crash_area_id = -1;
+static volatile int32_t g_crash_map_id = -1;
+static char g_crash_area_name[64];
+
+void prism_crash_set_location(int32_t area_id, int32_t map_id, const char *area_name) {
+    __atomic_store_n(&g_crash_area_id, area_id, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_crash_map_id, map_id, __ATOMIC_RELAXED);
+    if (area_name && area_name[0]) {
+        size_t i = 0;
+        for (; i + 1 < sizeof(g_crash_area_name) && area_name[i]; i++) {
+            g_crash_area_name[i] = area_name[i];
+        }
+        g_crash_area_name[i] = '\0';
+    } else {
+        g_crash_area_name[0] = '\0';
+    }
+}
+
+static void crash_write_str(int fd, const char *s) {
+    if (fd < 0 || !s) return;
+    size_t len = strlen(s);
+    if (len > 0) (void)write(fd, s, len);
+}
+
+static void crash_write_u64_hex(int fd, uint64_t v) {
+    static const char hex[] = "0123456789abcdef";
+    char buf[19];
+    buf[0] = '0';
+    buf[1] = 'x';
+    int started = 0;
+    int pos = 2;
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        int d = (int)((v >> shift) & 0xfull);
+        if (d || started || shift == 0) {
+            started = 1;
+            buf[pos++] = hex[d];
+        }
+    }
+    (void)write(fd, buf, (size_t)pos);
+}
+
+static void crash_write_u64_dec(int fd, uint64_t v) {
+    char buf[24];
+    int pos = 24;
+    if (v == 0) {
+        buf[--pos] = '0';
+    } else {
+        while (v > 0) {
+            buf[--pos] = (char)('0' + (v % 10));
+            v /= 10;
+        }
+    }
+    (void)write(fd, buf + pos, (size_t)(24 - pos));
+}
+
+static void crash_write_i32_dec(int fd, int32_t v) {
+    if (v < 0) {
+        (void)write(fd, "-", 1);
+        crash_write_u64_dec(fd, (uint64_t)(-(int64_t)v));
+    } else {
+        crash_write_u64_dec(fd, (uint64_t)v);
+    }
+}
+
+static void crash_append_str(char *dst, size_t cap, size_t *io_pos, const char *src) {
+    if (!src) return;
+    size_t p = *io_pos;
+    while (p + 1 < cap && *src) dst[p++] = *src++;
+    dst[p] = '\0';
+    *io_pos = p;
+}
+
+static void crash_append_u64_dec(char *dst, size_t cap, size_t *io_pos, uint64_t v) {
+    char tmp[24];
+    int n = 0;
+    if (v == 0) tmp[n++] = '0';
+    else while (v > 0) { tmp[n++] = (char)('0' + (v % 10)); v /= 10; }
+    size_t p = *io_pos;
+    while (n > 0 && p + 1 < cap) dst[p++] = tmp[--n];
+    dst[p] = '\0';
+    *io_pos = p;
+}
+
+static void crash_emit_report(int fd, int sig, siginfo_t *si, Cpu *c, uint64_t epoch, void **bt, int nbt) {
+    const GameProfile *prof = g_game_profile;
+    crash_write_str(fd, "\n=== PRISM RECOMP CRASH REPORT ===\n");
+    crash_write_str(fd, "timestamp: "); crash_write_u64_dec(fd, epoch); crash_write_str(fd, "\n");
+    crash_write_str(fd, "signal: "); crash_write_i32_dec(fd, sig);
+    crash_write_str(fd, "  fault_addr: ");
+    crash_write_u64_hex(fd, si ? (uint64_t)(uintptr_t)si->si_addr : 0);
+    crash_write_str(fd, "\n");
+    if (prof) {
+        crash_write_str(fd, "game: ");
+        crash_write_str(fd, prof->id ? prof->id : "?");
+        crash_write_str(fd, " (");
+        crash_write_str(fd, prof->name ? prof->name : "?");
+        crash_write_str(fd, ")\nbuild_id: ");
+        crash_write_str(fd, prof->build_id ? prof->build_id : "?");
+        crash_write_str(fd, "\n");
+    } else {
+        crash_write_str(fd, "game: unknown (no profile loaded)\n");
+    }
+    int32_t area_id = __atomic_load_n(&g_crash_area_id, __ATOMIC_RELAXED);
+    int32_t map_id = __atomic_load_n(&g_crash_map_id, __ATOMIC_RELAXED);
+    crash_write_str(fd, "location: area_id="); crash_write_i32_dec(fd, area_id);
+    crash_write_str(fd, " map_id="); crash_write_i32_dec(fd, map_id);
+    if (g_crash_area_name[0]) {
+        crash_write_str(fd, " name=");
+        crash_write_str(fd, g_crash_area_name);
+    }
+    crash_write_str(fd, "\n");
+
+    uint64_t bump_used = 0, freed_pool = 0, heap_cap = 0;
+    hle_heap_stats(&bump_used, &freed_pool, &heap_cap);
+    crash_write_str(fd, "hle_heap: bump_used=");
+    crash_write_u64_dec(fd, bump_used >> 20);
+    crash_write_str(fd, " MB  freed_pool=");
+    crash_write_u64_dec(fd, freed_pool >> 20);
+    crash_write_str(fd, " MB  cap=");
+    crash_write_u64_dec(fd, heap_cap >> 20);
+    crash_write_str(fd, " MB\n");
+
+    if (c) {
+        crash_write_str(fd, "guest: pc="); crash_write_u64_hex(fd, c->pc);
+        crash_write_str(fd, " lr="); crash_write_u64_hex(fd, c->x[30]);
+        crash_write_str(fd, " sp="); crash_write_u64_hex(fd, c->sp);
+        crash_write_str(fd, " x0="); crash_write_u64_hex(fd, c->x[0]);
+        crash_write_str(fd, " x1="); crash_write_u64_hex(fd, c->x[1]);
+        crash_write_str(fd, " x2="); crash_write_u64_hex(fd, c->x[2]);
+        crash_write_str(fd, "\n");
+    }
+    crash_write_str(fd, "backtrace:\n");
+    if (nbt > 0) backtrace_symbols_fd(bt, nbt, fd);
+    crash_write_str(fd, "=== END CRASH REPORT ===\n");
+}
 
 static void crash_handler(int sig, siginfo_t *si, void *uc) {
     (void)uc;
     Cpu *c = g_tls_cpu;
-    fprintf(stderr, "\nFATAL: signal %d at addr=%p", sig, si ? si->si_addr : NULL);
-    if (c) {
-        fprintf(stderr, " (guest pc=0x%llx lr=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx)",
-                (unsigned long long)c->pc, (unsigned long long)c->x[30],
-                (unsigned long long)c->x[0], (unsigned long long)c->x[1],
-                (unsigned long long)c->x[2]);
+    uint64_t epoch = (uint64_t)time(NULL);
+    void *bt[48];
+    int nbt = backtrace(bt, 48);
+
+    crash_emit_report(STDERR_FILENO, sig, si, c, epoch, bt, nbt);
+
+    if (g_crash_logs_dir[0]) {
+        char path[1200];
+        size_t p = 0;
+        path[0] = '\0';
+        const char *gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "host";
+        crash_append_str(path, sizeof(path), &p, g_crash_logs_dir);
+        crash_append_str(path, sizeof(path), &p, "/crash_");
+        crash_append_str(path, sizeof(path), &p, gid);
+        crash_append_str(path, sizeof(path), &p, "_");
+        crash_append_u64_dec(path, sizeof(path), &p, epoch);
+        crash_append_str(path, sizeof(path), &p, ".log");
+
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            crash_emit_report(fd, sig, si, c, epoch, bt, nbt);
+            close(fd);
+            crash_write_str(STDERR_FILENO, "[prism-recomp] crash log written to: ");
+            crash_write_str(STDERR_FILENO, path);
+            crash_write_str(STDERR_FILENO, "\n");
+        }
     }
-    fprintf(stderr, "\n");
-    void *bt[32];
-    int n = backtrace(bt, 32);
-    backtrace_symbols_fd(bt, n, STDERR_FILENO);
     _exit(128 + sig);
 }
 
@@ -68,6 +225,7 @@ int main(int argc, char **argv) {
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGABRT, &sa, NULL);
+    sigaction(SIGFPE, &sa, NULL);
 
     /* Prevent SDL2 from hijacking SIGINT/SIGTERM into SDL_QUIT events that
      * would otherwise leave the window open until force-killed. */
@@ -138,6 +296,14 @@ int main(int argc, char **argv) {
     } else {
         setenv("PRISM_DATA", existing_data, 1);
         setenv("NIER_DATA", existing_data, 1);
+    }
+
+    {
+        const char *pd = getenv("PRISM_DATA");
+        if (pd && pd[0]) {
+            snprintf(g_crash_logs_dir, sizeof g_crash_logs_dir, "%s/logs", pd);
+            mkdir(g_crash_logs_dir, 0755);
+        }
     }
 
     /* Load saved game_dir from $PRISM_DATA/game_dir.txt if no CLI arg was provided. */

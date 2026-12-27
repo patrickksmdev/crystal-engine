@@ -1164,7 +1164,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
 
-        if (g_game_profile && (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0)) {
+        if (ff_pr::ui::has_battle_hooks()) {
             bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##auto_turbo_battle",

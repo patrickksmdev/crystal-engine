@@ -1,7 +1,8 @@
 #include "plugins/ff_pr/ff_pr_ui.h"
+#include "plugins/ff_pr/ff_pr_profile.h"
 
 #include "game_profile.h"
-#include "missable_data.h"
+#include "plugins/ff_pr/missable_data.h"
 #include "nnsdk/nvn/menu.h"
 
 #include <algorithm>
@@ -216,6 +217,11 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
 
 namespace ff_pr::ui {
 
+bool has_battle_hooks() {
+    const FfPrProfile* fp = ff_pr_active_profile();
+    return fp && (fp->atb_update_gauge != 0 || fp->turn_update != 0);
+}
+
 void load_setting(const std::string& key, const char* val) {
     if (key == "ff5_master_passives") {
         g_ff5_master_passives.store(atoi(val) != 0, std::memory_order_relaxed);
@@ -291,18 +297,18 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
     if (!g_game_profile) return;
 
     {
-        const bool has_atb = g_game_profile->atb_update_gauge != 0;
-        const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
-        const bool has_weak = g_game_profile->weak_vtable_off != 0;
-        const bool has_status = g_game_profile->weak_vtable_off >= 0x20u;
-        const bool has_loot = g_game_profile->master_get_data_fn != 0;
+        const bool has_atb = ff_pr_active_profile()->atb_update_gauge != 0;
+        const bool has_libra = ff_pr_active_profile()->scan_add_hp_msg != 0;
+        const bool has_weak = ff_pr_active_profile()->weak_vtable_off != 0;
+        const bool has_status = ff_pr_active_profile()->weak_vtable_off >= 0x20u;
+        const bool has_loot = ff_pr_active_profile()->master_get_data_fn != 0;
         const bool has_blue = g_game_profile->id &&
                               (strcmp(g_game_profile->id, "ff5") == 0 ||
                                strcmp(g_game_profile->id, "ff6") == 0);
-        const bool has_treasure = g_game_profile->map_ui_get_treasure_flag != 0;
-        const bool has_bestiary = g_game_profile->picbook_instance != 0 &&
-                                  g_game_profile->picbook_get_books != 0 &&
-                                  g_game_profile->monster_get_id != 0;
+        const bool has_treasure = ff_pr_active_profile()->map_ui_get_treasure_flag != 0;
+        const bool has_bestiary = ff_pr_active_profile()->picbook_instance != 0 &&
+                                  ff_pr_active_profile()->picbook_get_books != 0 &&
+                                  ff_pr_active_profile()->monster_get_id != 0;
 
         auto reset_all_mods = [&]() {
             g_ff5_master_passives.store(false, std::memory_order_release);
@@ -377,12 +383,12 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
         ImGui::Spacing();
     }
 
-    if (g_game_profile->atb_update_gauge != 0 || g_game_profile->turn_update != 0) {
+    if (ff_pr_active_profile()->atb_update_gauge != 0 || ff_pr_active_profile()->turn_update != 0) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_battle_ui", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("UI OVERLAYS", fonts, scale, false);
-        if (g_game_profile->atb_update_gauge != 0) {
+        if (ff_pr_active_profile()->atb_update_gauge != 0) {
             bool enemy_atb = g_enemy_atb.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##enemy_atb",
@@ -399,7 +405,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "##enemy_hp",
                 "Show Enemy HP Bars",
                 "Display an HP gauge beneath each enemy in battle (FF I - VI).",
-                &enemy_hp, false, fonts, scale, enemy_hp || (g_game_profile->weak_vtable_off != 0))) {
+                &enemy_hp, false, fonts, scale, enemy_hp || (ff_pr_active_profile()->weak_vtable_off != 0))) {
             g_enemy_hp.store(enemy_hp, std::memory_order_release);
             if (!enemy_hp && !g_enemy_atb.load(std::memory_order_relaxed) &&
                 !g_enemy_weak.load(std::memory_order_relaxed)) {
@@ -420,11 +426,11 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             }
             ImGui::Unindent(20.0f * scale);
         }
-        const bool has_libra = g_game_profile->scan_add_hp_msg != 0;
+        const bool has_libra = ff_pr_active_profile()->scan_add_hp_msg != 0;
         const bool has_blue = g_game_profile->id &&
                               (strcmp(g_game_profile->id, "ff5") == 0 ||
                                strcmp(g_game_profile->id, "ff6") == 0);
-        if (g_game_profile->weak_vtable_off != 0) {
+        if (ff_pr_active_profile()->weak_vtable_off != 0) {
             bool enemy_weak = g_enemy_weak.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##enemy_weak",
@@ -435,21 +441,21 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 if (save_fn) save_fn();
             }
         }
-        if (g_game_profile->weak_vtable_off >= 0x20u) {
+        if (ff_pr_active_profile()->weak_vtable_off >= 0x20u) {
             bool enemy_status = g_enemy_status.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##enemy_status",
                     "Show Enemy Status Icons",
                     "Display active buff and debuff vector icons beneath enemies in battle (FF I - VI).",
                     &enemy_status, false, fonts, scale,
-                    (g_game_profile->master_get_data_fn != 0) || has_libra || has_blue)) {
+                    (ff_pr_active_profile()->master_get_data_fn != 0) || has_libra || has_blue)) {
                 g_enemy_status.store(enemy_status, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
-        if (g_game_profile->master_get_data_fn != 0) {
+        if (ff_pr_active_profile()->master_get_data_fn != 0) {
             bool enemy_loot = g_enemy_loot.load(std::memory_order_relaxed);
-            bool has_steal = g_game_profile->steal_item_fn != 0;
+            bool has_steal = ff_pr_active_profile()->steal_item_fn != 0;
             if (prism_ui::setting_toggle_row(
                     "##enemy_loot",
                     has_steal ? "Show Enemy Steal / Drop" : "Show Enemy Drop",
@@ -494,16 +500,16 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     is_ff6
                         ? "Display a blue/gray diamond icon on enemies that can teach a Strago Lore."
                         : "Display a blue/gray diamond icon on enemies that can teach a Blue Magic spell.",
-                    &enemy_blue, false, fonts, scale, g_game_profile->map_ui_get_treasure_flag != 0)) {
+                    &enemy_blue, false, fonts, scale, ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
                 g_enemy_blue.store(enemy_blue, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
-        if (g_game_profile->map_ui_get_treasure_flag != 0) {
+        if (ff_pr_active_profile()->map_ui_get_treasure_flag != 0) {
             bool tr_ov = g_treasure_overlay.load(std::memory_order_relaxed);
-            bool has_picbook = g_game_profile->picbook_instance != 0 &&
-                               g_game_profile->picbook_get_books != 0 &&
-                               g_game_profile->monster_get_id != 0;
+            bool has_picbook = ff_pr_active_profile()->picbook_instance != 0 &&
+                               ff_pr_active_profile()->picbook_get_books != 0 &&
+                               ff_pr_active_profile()->monster_get_id != 0;
             if (prism_ui::setting_toggle_row(
                     "##treasure_overlay",
                     "Show Area Chest Counter",
@@ -513,9 +519,9 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 if (save_fn) save_fn();
             }
         }
-        if (g_game_profile->picbook_instance != 0 &&
-            g_game_profile->picbook_get_books != 0 &&
-            g_game_profile->monster_get_id != 0) {
+        if (ff_pr_active_profile()->picbook_instance != 0 &&
+            ff_pr_active_profile()->picbook_get_books != 0 &&
+            ff_pr_active_profile()->monster_get_id != 0) {
             bool bs_ov = g_bestiary_overlay.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##bestiary_overlay",
@@ -602,7 +608,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
 }
 
 void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
-    if (!g_game_profile || g_game_profile->cheat_get_exp == 0) return;
+    if (!g_game_profile || ff_pr_active_profile()->cheat_get_exp == 0) return;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
     ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
@@ -644,11 +650,11 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
             "##rare_drop_only",
             "Rare Drop Only",
             "When an item drops, always pick the rarest non-empty slot from the monster's drop table (FF I - VI).",
-            &rare_drop, false, fonts, scale, g_game_profile->steal_item_fn != 0)) {
+            &rare_drop, false, fonts, scale, ff_pr_active_profile()->steal_item_fn != 0)) {
         g_rare_drop_only.store(rare_drop, std::memory_order_release);
         if (save_fn) save_fn();
     }
-    if (g_game_profile->steal_item_fn != 0) {
+    if (ff_pr_active_profile()->steal_item_fn != 0) {
         bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
         bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0 ||
                          strcmp(g_game_profile->id, "ff4") == 0;
@@ -838,15 +844,15 @@ void draw_treasure_badge(VkExtent2D extent) {
 
 void draw_enemy_overlays(VkExtent2D extent) {
     const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed) &&
-                          g_game_profile && g_game_profile->atb_update_gauge != 0;
+                          g_game_profile && ff_pr_active_profile()->atb_update_gauge != 0;
     const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
     const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
-                           g_game_profile && g_game_profile->weak_vtable_off != 0;
+                           g_game_profile && ff_pr_active_profile()->weak_vtable_off != 0;
     const bool show_status = g_enemy_status.load(std::memory_order_relaxed) &&
-                             g_game_profile && g_game_profile->weak_vtable_off >= 0x20u;
+                             g_game_profile && ff_pr_active_profile()->weak_vtable_off >= 0x20u;
     const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
-                           g_game_profile && g_game_profile->master_get_data_fn != 0;
+                           g_game_profile && ff_pr_active_profile()->master_get_data_fn != 0;
     const bool show_blue = g_enemy_blue.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->id &&
                            (strcmp(g_game_profile->id, "ff5") == 0 ||

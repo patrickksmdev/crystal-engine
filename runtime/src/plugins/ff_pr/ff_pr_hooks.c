@@ -1,8 +1,9 @@
 #include "hle.h"
 #include "game_profile.h"
-#include "blue_magic_data.h"
-#include "treasure_data.h"
-#include "bestiary_data.h"
+#include "plugins/ff_pr/ff_pr_profile.h"
+#include "plugins/ff_pr/blue_magic_data.h"
+#include "plugins/ff_pr/treasure_data.h"
+#include "plugins/ff_pr/bestiary_data.h"
 #include "gamelib.h"
 #include <dlfcn.h>
 #include <string.h>
@@ -22,6 +23,7 @@ extern bool prism_menu_ff5_master_stats(void);
 extern bool prism_menu_ff5_all_equip(void);
 extern bool prism_menu_ff5_free_commands(void);
 extern bool prism_menu_ff5_any_job_blue(void);
+extern void prism_crash_set_location(int32_t area_id, int32_t map_id, const char *area_name);
 
 static GuestFn ff5_resolve_orig(const char *sym_name) {
     void *h = gamelib_handle();
@@ -89,7 +91,7 @@ static void ff5_run_live_refresh(Cpu *c) {
     const bool want_master = prism_menu_ff5_master_passives();
     const bool want_blue = prism_menu_ff5_any_job_blue();
     const bool want_stats = prism_menu_ff5_master_stats();
-    GuestFn get_param = g_game_profile->ff5_get_param_helper
+    GuestFn get_param = ff_pr_active_profile()->ff5_get_param_helper
                             ? ff5_resolve_orig("f_7102c94cc0")
                             : NULL;
     static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
@@ -138,7 +140,7 @@ static void ff5_run_live_refresh(Cpu *c) {
                 uint64_t param_container = LD64(owner + 0x80);
                 if (param_container >= 0x10000ull) {
                     *c = saved; c->sp = ref_sp; c->x[0] = param_container; c->x[1] = 0;
-                    c->pc = g_game_profile->ff5_get_param_helper; get_param(c);
+                    c->pc = ff_pr_active_profile()->ff5_get_param_helper; get_param(c);
                     uint64_t param_obj = c->x[0];
                     if (param_obj >= 0x10000ull) {
                         int32_t job_stats[4];
@@ -167,7 +169,7 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     GuestFn orig = ff5_resolve_orig(sym_name);
     if (!orig) return;
 
-    if (!g_game_profile || g_game_profile->ff5_add_passive == 0 || g_ff5_in_passive_hook) {
+    if (!g_game_profile || ff_pr_active_profile()->ff5_add_passive == 0 || g_ff5_in_passive_hook) {
         orig(c);
         return;
     }
@@ -225,7 +227,7 @@ __attribute__((visibility("default")))
 void f_7102b229b0(Cpu *c) {  // JobInfomationData::AddPassive
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_7102b229b0");
-    if (!g_game_profile || g_game_profile->ff5_add_passive != 0x7102b229b0ull) {
+    if (!g_game_profile || ff_pr_active_profile()->ff5_add_passive != 0x7102b229b0ull) {
         if (orig) orig(c);
         return;
     }
@@ -236,7 +238,7 @@ __attribute__((visibility("default")))
 void f_7102b21d90(Cpu *c) {  // JobInfomationData::RemovePassive
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_7102b21d90");
-    if (!g_game_profile || g_game_profile->ff5_remove_passive != 0x7102b21d90ull) {
+    if (!g_game_profile || ff_pr_active_profile()->ff5_remove_passive != 0x7102b21d90ull) {
         if (orig) orig(c);
         return;
     }
@@ -252,7 +254,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     if (!orig) orig = ff5_resolve_orig("f_7102b23600");
     if (!orig) return;
 
-    if (!g_game_profile || g_game_profile->ff5_change_parameter != 0x7102b23600ull || g_ff5_in_stat_hook) {
+    if (!g_game_profile || ff_pr_active_profile()->ff5_change_parameter != 0x7102b23600ull || g_ff5_in_stat_hook) {
         orig(c);
         return;
     }
@@ -275,7 +277,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     int32_t saved_stats[4] = {0, 0, 0, 0};
     int have_param = 0;
     uint64_t param_obj = 0;
-    if (!get_param && g_game_profile->ff5_get_param_helper) {
+    if (!get_param && ff_pr_active_profile()->ff5_get_param_helper) {
         get_param = ff5_resolve_orig("f_7102c94cc0");
     }
     if (get_param && orig_x1) {
@@ -286,7 +288,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
             c->x[1] = 0;
             c->x[30] = orig_x30;
             c->sp = orig_sp;
-            c->pc = g_game_profile->ff5_get_param_helper;
+            c->pc = ff_pr_active_profile()->ff5_get_param_helper;
             get_param(c);
             param_obj = c->x[0];
             if (param_obj) {
@@ -332,7 +334,7 @@ __attribute__((visibility("default")))
 void f_7102b26950(Cpu *c) {  // JobInfomationData::CanEquipped
     static GuestFn orig = NULL;
     if (!orig) orig = ff5_resolve_orig("f_7102b26950");
-    if (g_game_profile && g_game_profile->ff5_can_equipped == 0x7102b26950ull &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_can_equipped == 0x7102b26950ull &&
         prism_menu_ff5_all_equip()) {
         c->x[0] = 1u;
         return;
@@ -352,7 +354,7 @@ void f_7102bfd130(Cpu *c) {  // CommandSortData::IsPossibleMultiAbilityJob
         if (orig) orig(c);
         return;
     }
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         if (multi_log_count++ < 10) {
             LOG("[ff5-mod] IsPossibleMultiAbilityJob(job=%u) -> 1\n", (uint32_t)c->x[1]);
@@ -505,7 +507,7 @@ void f_71029a3a30(Cpu *c) {  // JobInfomationProvider::GetLearnedAbilityAllIds
     if (!orig) return;
     uint64_t ch = c->x[1];
     orig(c);
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         uint64_t list_ptr = c->x[0];
         // Mark Item (876) as learned so AbilityChangeController enables it.
@@ -526,7 +528,7 @@ void f_71029a3910(Cpu *c) {  // JobInfomationProvider::GetLearnedJobAbilitys
     if (!orig) return;
     uint64_t ch = c->x[1];
     orig(c);
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         uint64_t list_ptr = c->x[0];
         // Ensure Item (876, type=7, cmd=3) is in the selectable ability list.
@@ -546,7 +548,7 @@ void f_7102d26dc0(Cpu *c) {  // OwnedCharacterClient::SetJobAbility(this, charId
     static GuestFn add_ability = NULL;
     if (!orig) orig = ff5_resolve_orig("f_7102d26dc0");
     if (!orig) return;
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         uint32_t char_id = (uint32_t)c->x[1];
         uint32_t content_id = (uint32_t)c->x[3];
@@ -587,7 +589,7 @@ void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-b
     if (!orig) return;
     uint64_t temp_ab_list = 0;
     int32_t temp_content_id = 0;
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         uint64_t self = c->x[0];
         uint64_t ctrl = self ? LD64(self + 0x10) : 0;
@@ -635,7 +637,7 @@ static void ff5_change_cmd_hook(Cpu *c, const char *sym_name, int slot) {
     if (!orig) return;
     orig(c);
     if (g_ff5_in_remove_job_cmd) return;
-    if (g_game_profile && g_game_profile->ff5_free_cmd_enabled &&
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands()) {
         uint32_t orig_cmd = (uint32_t)c->x[0];
         if (orig_cmd != 0u) {
@@ -765,8 +767,8 @@ static uint64_t ff_find_sprite_renderer(uint64_t entity) {
 
 static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_cam,
                                        GuestFn cam_w2s, float cam_h, float fallback_foot_y) {
-    if (!entity || !g_game_profile || !g_game_profile->il2cpp_resolve_icall ||
-        !g_game_profile->renderer_bounds_icall_str || cam_h < 1.0f) {
+    if (!entity || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall ||
+        !ff_pr_active_profile()->renderer_bounds_icall_str || cam_h < 1.0f) {
         return 0.0f;
     }
     static uint64_t s_bounds_icall = 0;
@@ -779,15 +781,15 @@ static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_
         s_logged_bounds = 0;
     }
     if (!s_bounds_icall) {
-        GuestFn resolve = ff_resolve_addr(g_game_profile->il2cpp_resolve_icall);
+        GuestFn resolve = ff_resolve_addr(ff_pr_active_profile()->il2cpp_resolve_icall);
         if (!resolve) {
             if (!s_logged_bounds) { s_logged_bounds = 1; LOG("[overlay] resolve_icall fn missing\n"); }
             return 0.0f;
         }
         Cpu sv = *c;
-        c->x[0] = g_game_profile->renderer_bounds_icall_str;
+        c->x[0] = ff_pr_active_profile()->renderer_bounds_icall_str;
         c->x[1] = 0;
-        c->pc = g_game_profile->il2cpp_resolve_icall;
+        c->pc = ff_pr_active_profile()->il2cpp_resolve_icall;
         resolve(c);
         s_bounds_icall = c->x[0];
         *c = sv;
@@ -832,7 +834,7 @@ static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_
     memset(&c->v[0], 0, 16); memcpy(&c->v[0], &tx, 4);
     memset(&c->v[1], 0, 16); memcpy(&c->v[1], &ty, 4);
     memset(&c->v[2], 0, 16); memcpy(&c->v[2], &tz, 4);
-    c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+    c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_world_to_screen;
     cam_w2s(c);
     float top_sy = 0.0f;
     memcpy(&top_sy, &c->v[1], 4);
@@ -904,24 +906,24 @@ static void ff_scanned_add(int32_t monster_id) {
 }
 
 static int ff_bestiary_collect_released(Cpu *c, int32_t *out_ids, int max_ids) {
-    if (!g_game_profile || !g_game_profile->picbook_instance ||
-        !g_game_profile->picbook_get_books || !g_game_profile->monster_get_id ||
+    if (!g_game_profile || !ff_pr_active_profile()->picbook_instance ||
+        !ff_pr_active_profile()->picbook_get_books || !ff_pr_active_profile()->monster_get_id ||
         !out_ids || max_ids <= 0) {
         return 0;
     }
-    GuestFn pb_inst = ff_resolve_addr(g_game_profile->picbook_instance);
-    GuestFn pb_books = ff_resolve_addr(g_game_profile->picbook_get_books);
-    GuestFn get_id = ff_resolve_addr(g_game_profile->monster_get_id);
+    GuestFn pb_inst = ff_resolve_addr(ff_pr_active_profile()->picbook_instance);
+    GuestFn pb_books = ff_resolve_addr(ff_pr_active_profile()->picbook_get_books);
+    GuestFn get_id = ff_resolve_addr(ff_pr_active_profile()->monster_get_id);
     if (!pb_inst || !pb_books || !get_id) return 0;
 
     int out_n = 0;
     Cpu saved = *c;
-    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->picbook_instance;
+    c->x[0] = 0; c->x[1] = 0; c->pc = ff_pr_active_profile()->picbook_instance;
     pb_inst(c);
     uint64_t inst = c->x[0];
     if (inst < 0x10000ull) { *c = saved; return 0; }
 
-    c->x[0] = inst; c->x[1] = 0; c->pc = g_game_profile->picbook_get_books;
+    c->x[0] = inst; c->x[1] = 0; c->pc = ff_pr_active_profile()->picbook_get_books;
     pb_books(c);
     uint64_t list = c->x[0];
     if (list < 0x10000ull) { *c = saved; return 0; }
@@ -941,7 +943,7 @@ static int ff_bestiary_collect_released(Cpu *c, int32_t *out_ids, int max_ids) {
         for (int32_t j = 0; j < gcnt && out_n < max_ids; j++) {
             uint64_t m = LD64(gitems + 0x20 + (uint64_t)j * 8);
             if (m < 0x10000ull) continue;
-            c->x[0] = m; c->x[1] = 0; c->pc = g_game_profile->monster_get_id;
+            c->x[0] = m; c->x[1] = 0; c->pc = ff_pr_active_profile()->monster_get_id;
             get_id(c);
             int32_t mid = (int32_t)c->x[0];
             if (mid <= 0) continue;
@@ -968,15 +970,15 @@ static void ff_bestiary_sync_once(Cpu *c) {
 
 static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
     if (!unit || !ff_is_enemy_unit(unit) || !g_game_profile ||
-        !g_game_profile->enemy_master_off || !g_game_profile->monster_get_id) {
+        !ff_pr_active_profile()->enemy_master_off || !ff_pr_active_profile()->monster_get_id) {
         return 0;
     }
-    uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+    uint64_t master = LD64(unit + ff_pr_active_profile()->enemy_master_off);
     if (master < 0x10000ull) return 0;
-    GuestFn get_id = ff_resolve_addr(g_game_profile->monster_get_id);
+    GuestFn get_id = ff_resolve_addr(ff_pr_active_profile()->monster_get_id);
     if (!get_id) return 0;
     Cpu saved = *c;
-    c->x[0] = master; c->x[1] = 0; c->pc = g_game_profile->monster_get_id;
+    c->x[0] = master; c->x[1] = 0; c->pc = ff_pr_active_profile()->monster_get_id;
     get_id(c);
     int32_t id = (int32_t)c->x[0];
     *c = saved;
@@ -986,8 +988,8 @@ static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
 static void ff_scan_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->scan_add_hp_msg == addr && c->x[0]) {
-        uint64_t unit = LD64(c->x[0] + g_game_profile->scan_target_off);
+    if (g_game_profile && ff_pr_active_profile()->scan_add_hp_msg == addr && c->x[0]) {
+        uint64_t unit = LD64(c->x[0] + ff_pr_active_profile()->scan_target_off);
         int32_t mid = ff_get_enemy_monster_id(c, unit);
         if (mid > 0) ff_scanned_add(mid);
     }
@@ -1041,7 +1043,7 @@ static void ff_il2cpp_str_to_utf8(uint64_t str_obj, char *out, size_t out_cap) {
 static void ff_msg_mgr_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->msg_mgr_get_message == addr && c->x[0] >= 0x10000ull) {
+    if (g_game_profile && ff_pr_active_profile()->msg_mgr_get_message == addr && c->x[0] >= 0x10000ull) {
         g_msg_mgr = c->x[0];
     }
     orig(c);
@@ -1056,9 +1058,9 @@ __attribute__((visibility("default"))) void f_710328fdb0(Cpu *c) { ff_msg_mgr_ho
 
 static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t out_cap) {
     if (!out || out_cap == 0 || content_id <= 0 || !g_game_profile ||
-        !g_game_profile->master_get_inst_fn || !g_game_profile->master_get_inst_mi_slot ||
-        !g_game_profile->master_get_data_fn || !g_game_profile->content_get_data_mi_slot ||
-        !g_game_profile->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
+        !ff_pr_active_profile()->master_get_inst_fn || !ff_pr_active_profile()->master_get_inst_mi_slot ||
+        !ff_pr_active_profile()->master_get_data_fn || !ff_pr_active_profile()->content_get_data_mi_slot ||
+        !ff_pr_active_profile()->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
         if (out && out_cap) out[0] = '\0';
         return 0;
     }
@@ -1072,16 +1074,16 @@ static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t
             return out[0] != '\0';
         }
     }
-    GuestFn get_inst = ff_resolve_addr(g_game_profile->master_get_inst_fn);
-    GuestFn get_data = ff_resolve_addr(g_game_profile->master_get_data_fn);
-    GuestFn get_msg  = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
+    GuestFn get_inst = ff_resolve_addr(ff_pr_active_profile()->master_get_inst_fn);
+    GuestFn get_data = ff_resolve_addr(ff_pr_active_profile()->master_get_data_fn);
+    GuestFn get_msg  = ff_resolve_addr(ff_pr_active_profile()->msg_mgr_get_message);
     if (!get_inst || !get_data || !get_msg) {
         out[0] = '\0';
         return 0;
     }
-    uint64_t inst_mi_p = LD64(g_game_profile->master_get_inst_mi_slot);
+    uint64_t inst_mi_p = LD64(ff_pr_active_profile()->master_get_inst_mi_slot);
     uint64_t inst_mi   = (inst_mi_p >= 0x10000ull) ? LD64(inst_mi_p) : 0;
-    uint64_t data_mi_p = LD64(g_game_profile->content_get_data_mi_slot);
+    uint64_t data_mi_p = LD64(ff_pr_active_profile()->content_get_data_mi_slot);
     uint64_t data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
     if (inst_mi < 0x10000ull || data_mi < 0x10000ull) {
         out[0] = '\0';
@@ -1090,14 +1092,14 @@ static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t
     char tmp[40] = {0};
     Cpu sv = *c;
     c->x[0] = inst_mi;
-    c->pc = g_game_profile->master_get_inst_fn;
+    c->pc = ff_pr_active_profile()->master_get_inst_fn;
     get_inst(c);
     uint64_t master_mgr = c->x[0];
     if (master_mgr >= 0x10000ull) {
         c->x[0] = master_mgr;
         c->x[1] = (uint64_t)(uint32_t)content_id;
         c->x[2] = data_mi;
-        c->pc = g_game_profile->master_get_data_fn;
+        c->pc = ff_pr_active_profile()->master_get_data_fn;
         get_data(c);
         uint64_t content = c->x[0];
         if (content >= 0x10000ull) {
@@ -1109,7 +1111,7 @@ static int ff_resolve_content_name(Cpu *c, int32_t content_id, char *out, size_t
                 c->x[1] = mes_id;
                 c->x[2] = 0;
                 c->x[3] = 0;
-                c->pc = g_game_profile->msg_mgr_get_message;
+                c->pc = ff_pr_active_profile()->msg_mgr_get_message;
                 get_msg(c);
                 uint64_t name_str = c->x[0];
                 ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
@@ -1131,30 +1133,30 @@ static int32_t g_drop_w[8] = {0};
 static int32_t g_drop_w_total = 0;
 
 static void ff_ensure_drop_weights(Cpu *c) {
-    if (!g_game_profile || !g_game_profile->drop_weight_fn || !g_game_profile->drop_weight_base) return;
+    if (!g_game_profile || !ff_pr_active_profile()->drop_weight_fn || !ff_pr_active_profile()->drop_weight_base) return;
     if (g_drop_w_profile == g_game_profile && g_drop_w_total > 0) return;
-    GuestFn get_w = ff_resolve_addr(g_game_profile->drop_weight_fn);
-    GuestFn init_meta = g_game_profile->il2cpp_init_meta_fn
-                            ? ff_resolve_addr(g_game_profile->il2cpp_init_meta_fn) : NULL;
+    GuestFn get_w = ff_resolve_addr(ff_pr_active_profile()->drop_weight_fn);
+    GuestFn init_meta = ff_pr_active_profile()->il2cpp_init_meta_fn
+                            ? ff_resolve_addr(ff_pr_active_profile()->il2cpp_init_meta_fn) : NULL;
     if (!get_w) return;
     static const uint32_t kSlotOff[8] = {0x10, 0x30, 0x38, 0x18, 0x28, 0x08, 0x20, 0x00};
     Cpu sv = *c;
     int32_t total = 0;
     for (int i = 0; i < 8; i++) {
-        uint64_t key_p = LD64(g_game_profile->drop_weight_base + kSlotOff[i]);
+        uint64_t key_p = LD64(ff_pr_active_profile()->drop_weight_base + kSlotOff[i]);
         int32_t w = 0;
         if (key_p >= 0x10000ull) {
             uint64_t key = LD64(key_p);
             if (key < 0x1000000000ull && init_meta) {
                 c->x[0] = key_p;
-                c->pc = g_game_profile->il2cpp_init_meta_fn;
+                c->pc = ff_pr_active_profile()->il2cpp_init_meta_fn;
                 init_meta(c);
                 key = LD64(key_p);
             }
             if (key >= 0x1000000000ull) {
                 c->x[0] = key;
                 c->x[1] = 0;
-                c->pc = g_game_profile->drop_weight_fn;
+                c->pc = ff_pr_active_profile()->drop_weight_fn;
                 get_w(c);
                 w = (int32_t)c->x[0];
             }
@@ -1269,13 +1271,13 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
 }
 
 static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons, uint8_t max_out) {
-    if (!param || !g_game_profile || g_game_profile->weak_vtable_off < 0x20 || !out_icons || max_out == 0) {
+    if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20 || !out_icons || max_out == 0) {
         return 0;
     }
     uint64_t vt = LD64(param);
     if (vt < 0x10000ull) return 0;
     // ConfirmedConditionList is 2 virtual slots (0x20 bytes) before ConfirmedResistanceAttributeList.
-    uint64_t cond_voff = g_game_profile->weak_vtable_off - 0x20u;
+    uint64_t cond_voff = ff_pr_active_profile()->weak_vtable_off - 0x20u;
     uint64_t fn_ptr = LD64(vt + cond_voff);
     uint64_t mi_ptr = LD64(vt + cond_voff + 8);
     if (fn_ptr < 0x10000ull) return 0;
@@ -1328,13 +1330,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     uint64_t atb_this = c->x[0];
     orig(c);
 
-    if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
+    if (!g_game_profile || ff_pr_active_profile()->atb_update_gauge != addr) return;
     prism_set_in_battle(true);
     if ((!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
          !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
          !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) || !atb_this) return;
 
-    uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
+    uint64_t dict = LD64(atb_this + ff_pr_active_profile()->atb_dict_off);
     if (!dict) {
         prism_enemy_atb_clear();
         return;
@@ -1346,21 +1348,21 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         return;
     }
 
-    GuestFn cam_get_all = ff_resolve_addr(g_game_profile->cam_get_main);
-    GuestFn cam_w2s     = ff_resolve_addr(g_game_profile->cam_world_to_screen);
-    GuestFn obj_name    = ff_resolve_addr(g_game_profile->obj_get_name);
-    GuestFn cam_pw      = ff_resolve_addr(g_game_profile->cam_get_pixel_w);
-    GuestFn cam_ph      = ff_resolve_addr(g_game_profile->cam_get_pixel_h);
-    GuestFn comp_get_tr = ff_resolve_addr(g_game_profile->comp_get_transform);
-    GuestFn tr_get_pos  = ff_resolve_addr(g_game_profile->trans_get_position);
-    GuestFn is_chant    = ff_resolve_addr(g_game_profile->atb_is_chanting);
+    GuestFn cam_get_all = ff_resolve_addr(ff_pr_active_profile()->cam_get_main);
+    GuestFn cam_w2s     = ff_resolve_addr(ff_pr_active_profile()->cam_world_to_screen);
+    GuestFn obj_name    = ff_resolve_addr(ff_pr_active_profile()->obj_get_name);
+    GuestFn cam_pw      = ff_resolve_addr(ff_pr_active_profile()->cam_get_pixel_w);
+    GuestFn cam_ph      = ff_resolve_addr(ff_pr_active_profile()->cam_get_pixel_h);
+    GuestFn comp_get_tr = ff_resolve_addr(ff_pr_active_profile()->comp_get_transform);
+    GuestFn tr_get_pos  = ff_resolve_addr(ff_pr_active_profile()->trans_get_position);
+    GuestFn is_chant    = ff_resolve_addr(ff_pr_active_profile()->atb_is_chanting);
     if (!cam_get_all || !cam_w2s || !obj_name || !cam_pw || !cam_ph || !comp_get_tr || !tr_get_pos) {
         return;
     }
 
     Cpu saved = *c;
     // Find "CameraBattle" among active cameras (it renders to a 384x216 pixel-art RT).
-    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->cam_get_main;
+    c->x[0] = 0; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_main;
     cam_get_all(c);
     uint64_t cam_arr = c->x[0];
     int32_t cam_len = cam_arr ? (int32_t)LD32(cam_arr + 0x18) : 0;
@@ -1368,7 +1370,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     for (int32_t ci = 0; ci < cam_len; ci++) {
         uint64_t cam = LD64(cam_arr + 0x20 + (uint64_t)ci * 8);
         if (!cam) continue;
-        c->x[0] = cam; c->x[1] = 0; c->pc = g_game_profile->obj_get_name;
+        c->x[0] = cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->obj_get_name;
         obj_name(c);
         uint64_t str = c->x[0];
         if (!str) continue;
@@ -1395,11 +1397,11 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     }
 
     // Divide WorldToScreenPoint by CameraBattle's own pixel dimensions (e.g. 384x216).
-    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_w;
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_pixel_w;
     cam_pw(c);
     float cam_w = (float)(int32_t)c->x[0];
 
-    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_h;
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_pixel_h;
     cam_ph(c);
     float cam_h = (float)(int32_t)c->x[0];
 
@@ -1420,20 +1422,20 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         uint32_t raw_g = LD32(ent + 0x10);
         memcpy(&gauge, &raw_g, sizeof(float));
 
-        uint64_t info = LD64(unit + g_game_profile->unit_info_off);
+        uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
         uint64_t param = info ? LD64(info + 0x10) : 0;
         int32_t cur_hp = param ? (int32_t)LD32(param + 0x14) : 0;
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (param && cur_hp <= 0) continue;  // skip dead enemies
-        uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
+        uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
         if (!entity) continue;
 
-        c->x[0] = entity; c->x[1] = 0; c->pc = g_game_profile->comp_get_transform;
+        c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);
         uint64_t tr = c->x[0];
         if (!tr) continue;
 
-        c->x[0] = tr; c->x[1] = 0; c->pc = g_game_profile->trans_get_position;
+        c->x[0] = tr; c->x[1] = 0; c->pc = ff_pr_active_profile()->trans_get_position;
         tr_get_pos(c);
         float wx = 0.0f, wy = 0.0f, wz = 0.0f;
         memcpy(&wx, &c->v[0], 4);
@@ -1444,7 +1446,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         memset(&c->v[0], 0, 16); memcpy(&c->v[0], &wx, 4);
         memset(&c->v[1], 0, 16); memcpy(&c->v[1], &wy, 4);
         memset(&c->v[2], 0, 16); memcpy(&c->v[2], &wz, 4);
-        c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+        c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_world_to_screen;
         cam_w2s(c);
         float sx = 0.0f, sy = 0.0f;
         memcpy(&sx, &c->v[0], 4);
@@ -1453,7 +1455,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         uint8_t chanting = 0;
         if (is_chant) {
             c->x[0] = atb_this; c->x[1] = unit; c->x[2] = 0;
-            c->pc = g_game_profile->atb_is_chanting;
+            c->pc = ff_pr_active_profile()->atb_is_chanting;
             is_chant(c);
             chanting = (uint8_t)(c->x[0] & 1);
         }
@@ -1473,10 +1475,10 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         if (ratio > 1.0f) ratio = 1.0f;
 
         uint32_t weak_mask = 0;
-        if (prism_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
+        if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
-            uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
-            uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
+            uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
+            uint64_t mi_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off + 8) : 0;
             if (fn_ptr >= 0x10000ull) {
                 GuestFn fn = ff_resolve_addr(fn_ptr);
                 if (!fn) fn = dispatch_lookup(fn_ptr);
@@ -1528,8 +1530,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
-        if (prism_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
-            uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+        if (prism_menu_enemy_loot() && scanned && ff_pr_active_profile()->enemy_master_off) {
+            uint64_t master = LD64(unit + ff_pr_active_profile()->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
             uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
             if (arr_len > 0x3b) {
@@ -1548,13 +1550,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                     snprintf(out[out_n].steal_text, sizeof(out[out_n].steal_text), "%s", n2);
                 }
                 int32_t drop_rate = 0;
-                if (g_game_profile->monster_get_drop_rate) {
-                    GuestFn get_dr = ff_resolve_addr(g_game_profile->monster_get_drop_rate);
+                if (ff_pr_active_profile()->monster_get_drop_rate) {
+                    GuestFn get_dr = ff_resolve_addr(ff_pr_active_profile()->monster_get_drop_rate);
                     if (get_dr) {
                         Cpu sv_dr = *c;
                         c->x[0] = master;
                         c->x[1] = 0;
-                        c->pc = g_game_profile->monster_get_drop_rate;
+                        c->pc = ff_pr_active_profile()->monster_get_drop_rate;
                         get_dr(c);
                         drop_rate = (int32_t)c->x[0];
                         *c = sv_dr;
@@ -1625,7 +1627,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->atb_clear == addr) {
+    if (g_game_profile && ff_pr_active_profile()->atb_clear == addr) {
         ff_scanned_clear();
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
@@ -1653,7 +1655,7 @@ static void ff_turn_status_ctor_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     uint64_t self = c->x[0];
     orig(c);
-    if (g_game_profile && g_game_profile->turn_status_ctor == addr && self) {
+    if (g_game_profile && ff_pr_active_profile()->turn_status_ctor == addr && self) {
         g_turn_status_info = self;
     }
 }
@@ -1661,7 +1663,7 @@ static void ff_turn_status_ctor_hook(Cpu *c, uint64_t addr) {
 static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->turn_status_clear == addr) {
+    if (g_game_profile && ff_pr_active_profile()->turn_status_clear == addr) {
         // Keep g_turn_status_info: FF1-FF3 reuse the instance across battles without re-running .ctor().
         prism_enemy_atb_clear();
     }
@@ -1682,19 +1684,19 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         return;
     }
 
-    GuestFn cam_get_all = ff_resolve_addr(g_game_profile->cam_get_main);
-    GuestFn cam_w2s     = ff_resolve_addr(g_game_profile->cam_world_to_screen);
-    GuestFn obj_name    = ff_resolve_addr(g_game_profile->obj_get_name);
-    GuestFn cam_pw      = ff_resolve_addr(g_game_profile->cam_get_pixel_w);
-    GuestFn cam_ph      = ff_resolve_addr(g_game_profile->cam_get_pixel_h);
-    GuestFn comp_get_tr = ff_resolve_addr(g_game_profile->comp_get_transform);
-    GuestFn tr_get_pos  = ff_resolve_addr(g_game_profile->trans_get_position);
+    GuestFn cam_get_all = ff_resolve_addr(ff_pr_active_profile()->cam_get_main);
+    GuestFn cam_w2s     = ff_resolve_addr(ff_pr_active_profile()->cam_world_to_screen);
+    GuestFn obj_name    = ff_resolve_addr(ff_pr_active_profile()->obj_get_name);
+    GuestFn cam_pw      = ff_resolve_addr(ff_pr_active_profile()->cam_get_pixel_w);
+    GuestFn cam_ph      = ff_resolve_addr(ff_pr_active_profile()->cam_get_pixel_h);
+    GuestFn comp_get_tr = ff_resolve_addr(ff_pr_active_profile()->comp_get_transform);
+    GuestFn tr_get_pos  = ff_resolve_addr(ff_pr_active_profile()->trans_get_position);
     if (!cam_get_all || !cam_w2s || !obj_name || !cam_pw || !cam_ph || !comp_get_tr || !tr_get_pos) {
         return;
     }
 
     Cpu saved = *c;
-    c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->cam_get_main;
+    c->x[0] = 0; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_main;
     cam_get_all(c);
     uint64_t cam_arr = c->x[0];
     int32_t cam_len = cam_arr ? (int32_t)LD32(cam_arr + 0x18) : 0;
@@ -1702,7 +1704,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
     for (int32_t ci = 0; ci < cam_len; ci++) {
         uint64_t cam = LD64(cam_arr + 0x20 + (uint64_t)ci * 8);
         if (!cam) continue;
-        c->x[0] = cam; c->x[1] = 0; c->pc = g_game_profile->obj_get_name;
+        c->x[0] = cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->obj_get_name;
         obj_name(c);
         uint64_t str = c->x[0];
         if (!str || (int32_t)LD32(str + 0x10) != 12) continue;
@@ -1725,10 +1727,10 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         return;
     }
 
-    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_w;
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_pixel_w;
     cam_pw(c);
     float cam_w = (float)(int32_t)c->x[0];
-    c->x[0] = battle_cam; c->x[1] = 0; c->pc = g_game_profile->cam_get_pixel_h;
+    c->x[0] = battle_cam; c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_get_pixel_h;
     cam_ph(c);
     float cam_h = (float)(int32_t)c->x[0];
     if (cam_w < 1.0f || cam_h < 1.0f) {
@@ -1742,20 +1744,20 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
     for (int32_t i = 0; i < count && out_n < PRISM_MAX_ENEMY_ATB; i++) {
         uint64_t unit = LD64(items + 0x20 + (uint64_t)i * 8);
         if (!unit) continue;
-        uint64_t info = LD64(unit + g_game_profile->unit_info_off);
+        uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
         uint64_t param = info ? LD64(info + 0x10) : 0;
         int32_t cur_hp = param ? (int32_t)LD32(param + 0x14) : 0;
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (!param || cur_hp <= 0 || max_hp <= 0) continue;
-        uint64_t entity = info ? LD64(info + g_game_profile->info_entity_off) : 0;
+        uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
         if (!entity) continue;
 
-        c->x[0] = entity; c->x[1] = 0; c->pc = g_game_profile->comp_get_transform;
+        c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);
         uint64_t tr = c->x[0];
         if (!tr) continue;
 
-        c->x[0] = tr; c->x[1] = 0; c->pc = g_game_profile->trans_get_position;
+        c->x[0] = tr; c->x[1] = 0; c->pc = ff_pr_active_profile()->trans_get_position;
         tr_get_pos(c);
         float wx = 0.0f, wy = 0.0f, wz = 0.0f;
         memcpy(&wx, &c->v[0], 4);
@@ -1766,24 +1768,24 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         memset(&c->v[0], 0, 16); memcpy(&c->v[0], &wx, 4);
         memset(&c->v[1], 0, 16); memcpy(&c->v[1], &wy, 4);
         memset(&c->v[2], 0, 16); memcpy(&c->v[2], &wz, 4);
-        c->x[1] = 0; c->pc = g_game_profile->cam_world_to_screen;
+        c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_world_to_screen;
         cam_w2s(c);
         float sx = 0.0f, sy = 0.0f;
         memcpy(&sx, &c->v[0], 4);
         memcpy(&sy, &c->v[1], 4);
 
         uint8_t scanned = 1;
-        if (prism_menu_require_libra() && g_game_profile->scan_add_hp_msg != 0) {
+        if (prism_menu_require_libra() && ff_pr_active_profile()->scan_add_hp_msg != 0) {
             ff_bestiary_sync_once(c);
             int32_t mid = ff_get_enemy_monster_id(c, unit);
             scanned = (uint8_t)(mid > 0 && ff_scanned_contains(mid));
         }
 
         uint32_t weak_mask = 0;
-        if (prism_menu_enemy_weak() && scanned && param && g_game_profile->weak_vtable_off) {
+        if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
-            uint64_t fn_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off) : 0;
-            uint64_t mi_ptr = vt ? LD64(vt + g_game_profile->weak_vtable_off + 8) : 0;
+            uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
+            uint64_t mi_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off + 8) : 0;
             if (fn_ptr >= 0x10000ull) {
                 GuestFn fn = ff_resolve_addr(fn_ptr);
                 if (!fn) fn = dispatch_lookup(fn_ptr);
@@ -1835,12 +1837,12 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
-        if (prism_menu_enemy_loot() && scanned && g_game_profile->enemy_master_off) {
-            uint64_t master = LD64(unit + g_game_profile->enemy_master_off);
+        if (prism_menu_enemy_loot() && scanned && ff_pr_active_profile()->enemy_master_off) {
+            uint64_t master = LD64(unit + ff_pr_active_profile()->enemy_master_off);
             uint64_t arr = (master >= 0x10000ull) ? LD64(master + 0x18) : 0;
             uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
             if (arr_len > 0x3b) {
-                if (g_game_profile->steal_item_fn != 0) {
+                if (ff_pr_active_profile()->steal_item_fn != 0) {
                     int32_t s1 = (int32_t)LD32(arr + 0x100);
                     int32_t s2 = (int32_t)LD32(arr + 0x104);
                     out[out_n].steal_id[0] = s1;
@@ -1857,13 +1859,13 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                     }
                 }
                 int32_t drop_rate = 0;
-                if (g_game_profile->monster_get_drop_rate) {
-                    GuestFn get_dr = ff_resolve_addr(g_game_profile->monster_get_drop_rate);
+                if (ff_pr_active_profile()->monster_get_drop_rate) {
+                    GuestFn get_dr = ff_resolve_addr(ff_pr_active_profile()->monster_get_drop_rate);
                     if (get_dr) {
                         Cpu sv_dr = *c;
                         c->x[0] = master;
                         c->x[1] = 0;
-                        c->pc = g_game_profile->monster_get_drop_rate;
+                        c->pc = ff_pr_active_profile()->monster_get_drop_rate;
                         get_dr(c);
                         drop_rate = (int32_t)c->x[0];
                         *c = sv_dr;
@@ -1932,7 +1934,7 @@ static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     orig(c);
-    if (g_game_profile && g_game_profile->turn_update == addr) {
+    if (g_game_profile && ff_pr_active_profile()->turn_update == addr) {
         prism_set_in_battle(true);
         ff_turn_update_hp_snapshot(c);
     }
@@ -1941,7 +1943,7 @@ static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
 static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->turn_clear == addr) {
+    if (g_game_profile && ff_pr_active_profile()->turn_clear == addr) {
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -1968,7 +1970,7 @@ static void ff_drop_rate_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     orig(c);
-    if (g_game_profile && g_game_profile->monster_get_drop_rate == addr &&
+    if (g_game_profile && ff_pr_active_profile()->monster_get_drop_rate == addr &&
         prism_menu_drop_100() && (int32_t)c->x[0] > 0) {
         c->x[0] = 100u;
     }
@@ -1984,7 +1986,7 @@ static void ff_drop_lot_hook(Cpu *c, uint64_t addr) {
     orig(c);
     const bool force_drop = prism_menu_drop_100();
     const bool rare_only = prism_menu_rare_drop_only();
-    if (!g_game_profile || g_game_profile->drop_lot_item != addr || (!force_drop && !rare_only)) {
+    if (!g_game_profile || ff_pr_active_profile()->drop_lot_item != addr || (!force_drop && !rare_only)) {
         return;
     }
     uint64_t res = c->x[0];
@@ -2038,7 +2040,7 @@ static __thread int g_in_steal = 0;
 static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->steal_item_fn == addr) {
+    if (g_game_profile && ff_pr_active_profile()->steal_item_fn == addr) {
         if (prism_menu_steal_100()) {
             // Static signature: (bool isSuccess, caster, target) -> x0 is 0 or 1.
             // Instance signature: (this, bool isSuccess, caster, target) -> x0 is ptr, x1 is 0 or 1.
@@ -2086,7 +2088,7 @@ __attribute__((visibility("default"))) void f_7102ae92a0(Cpu *c) { ff_steal_ismi
 static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_in_steal > 0 && g_game_profile && g_game_profile->random_range_int == addr &&
+    if (g_in_steal > 0 && g_game_profile && ff_pr_active_profile()->random_range_int == addr &&
         prism_menu_steal_100()) {
         c->x[0] = 0u;  // always pass hit/rare steal check
         return;
@@ -2178,9 +2180,9 @@ static int g_area_cache_count = 0;
 
 static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_cap) {
     if (!out || out_cap == 0 || area_id <= 0 || !g_game_profile ||
-        !g_game_profile->master_get_inst_fn || !g_game_profile->master_get_inst_mi_slot ||
-        !g_game_profile->master_get_data_fn || !g_game_profile->area_get_data_mi_slot ||
-        !g_game_profile->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
+        !ff_pr_active_profile()->master_get_inst_fn || !ff_pr_active_profile()->master_get_inst_mi_slot ||
+        !ff_pr_active_profile()->master_get_data_fn || !ff_pr_active_profile()->area_get_data_mi_slot ||
+        !ff_pr_active_profile()->msg_mgr_get_message || g_msg_mgr < 0x10000ull) {
         if (out && out_cap) out[0] = '\0';
         return 0;
     }
@@ -2194,26 +2196,26 @@ static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_c
             return out[0] != '\0';
         }
     }
-    GuestFn get_inst = ff_resolve_addr(g_game_profile->master_get_inst_fn);
-    GuestFn get_data = ff_resolve_addr(g_game_profile->master_get_data_fn);
-    GuestFn get_msg  = ff_resolve_addr(g_game_profile->msg_mgr_get_message);
+    GuestFn get_inst = ff_resolve_addr(ff_pr_active_profile()->master_get_inst_fn);
+    GuestFn get_data = ff_resolve_addr(ff_pr_active_profile()->master_get_data_fn);
+    GuestFn get_msg  = ff_resolve_addr(ff_pr_active_profile()->msg_mgr_get_message);
     if (!get_inst || !get_data || !get_msg) {
         out[0] = '\0';
         return 0;
     }
-    uint64_t inst_mi_p = LD64(g_game_profile->master_get_inst_mi_slot);
+    uint64_t inst_mi_p = LD64(ff_pr_active_profile()->master_get_inst_mi_slot);
     uint64_t inst_mi   = (inst_mi_p >= 0x10000ull) ? LD64(inst_mi_p) : 0;
-    uint64_t data_mi_p = LD64(g_game_profile->area_get_data_mi_slot);
+    uint64_t data_mi_p = LD64(ff_pr_active_profile()->area_get_data_mi_slot);
     uint64_t data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
-    if (data_mi < 0x1000000000ull && g_game_profile->il2cpp_init_meta_fn) {
-        GuestFn init_meta = ff_resolve_addr(g_game_profile->il2cpp_init_meta_fn);
+    if (data_mi < 0x1000000000ull && ff_pr_active_profile()->il2cpp_init_meta_fn) {
+        GuestFn init_meta = ff_resolve_addr(ff_pr_active_profile()->il2cpp_init_meta_fn);
         if (init_meta) {
             Cpu sv = *c;
-            c->x[0] = g_game_profile->area_get_data_mi_slot;
-            c->pc = g_game_profile->il2cpp_init_meta_fn;
+            c->x[0] = ff_pr_active_profile()->area_get_data_mi_slot;
+            c->pc = ff_pr_active_profile()->il2cpp_init_meta_fn;
             init_meta(c);
             *c = sv;
-            data_mi_p = LD64(g_game_profile->area_get_data_mi_slot);
+            data_mi_p = LD64(ff_pr_active_profile()->area_get_data_mi_slot);
             data_mi   = (data_mi_p >= 0x10000ull) ? LD64(data_mi_p) : 0;
         }
     }
@@ -2224,14 +2226,14 @@ static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_c
     char tmp[64] = {0};
     Cpu sv = *c;
     c->x[0] = inst_mi;
-    c->pc = g_game_profile->master_get_inst_fn;
+    c->pc = ff_pr_active_profile()->master_get_inst_fn;
     get_inst(c);
     uint64_t master_mgr = c->x[0];
     if (master_mgr >= 0x10000ull) {
         c->x[0] = master_mgr;
         c->x[1] = (uint64_t)(uint32_t)area_id;
         c->x[2] = data_mi;
-        c->pc = g_game_profile->master_get_data_fn;
+        c->pc = ff_pr_active_profile()->master_get_data_fn;
         get_data(c);
         uint64_t area = c->x[0];
         if (area >= 0x10000ull) {
@@ -2243,7 +2245,7 @@ static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_c
                 c->x[1] = mes_id;
                 c->x[2] = 0;
                 c->x[3] = 0;
-                c->pc = g_game_profile->msg_mgr_get_message;
+                c->pc = ff_pr_active_profile()->msg_mgr_get_message;
                 get_msg(c);
                 uint64_t name_str = c->x[0];
                 ff_il2cpp_str_to_utf8(name_str, tmp, sizeof(tmp));
@@ -2262,7 +2264,7 @@ static int ff_resolve_area_name(Cpu *c, int32_t area_id, char *out, size_t out_c
 
 static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     if (!prism_menu_treasure_overlay() || !g_game_profile || udm < 0x10000ull ||
-        !g_game_profile->map_ui_get_treasure_flag) {
+        !ff_pr_active_profile()->map_ui_get_treasure_flag) {
         return;
     }
     int32_t area_id = (int32_t)LD32(udm + 0x7c);
@@ -2284,7 +2286,7 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
 
     int count = 0;
     const TreasureEntry *tbl = ff_treasure_table(&count);
-    GuestFn get_flag = ff_resolve_addr(g_game_profile->map_ui_get_treasure_flag);
+    GuestFn get_flag = ff_resolve_addr(ff_pr_active_profile()->map_ui_get_treasure_flag);
     if (!tbl || count <= 0 || !get_flag) return;
 
     PrismTreasureSnapshot snap;
@@ -2296,7 +2298,7 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
         if ((int32_t)tbl[i].area_id != area_id) continue;
         int32_t w = (tbl[i].count > 0) ? (int32_t)tbl[i].count : 1;
         c->x[0] = (uint64_t)tbl[i].flag;
-        c->pc = g_game_profile->map_ui_get_treasure_flag;
+        c->pc = ff_pr_active_profile()->map_ui_get_treasure_flag;
         get_flag(c);
         int opened = (c->x[0] & 1ull) != 0;
         if (tbl[i].type == 2) {
@@ -2401,6 +2403,9 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     }
     if (total <= 0) {
         if (changed) {
+            char area_name[64] = {0};
+            ff_resolve_area_name(c, area_id, area_name, sizeof(area_name));
+            prism_crash_set_location(area_id, map_id, area_name);
             LOG("[bestiary] map=%d area=%d -> no encounters\n", map_id, area_id);
         }
         prism_bestiary_clear();
@@ -2435,6 +2440,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     snap.total = total;
     ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
     snap.valid = 1u;
+    prism_crash_set_location(area_id, map_id, snap.area_name);
     prism_bestiary_set_snapshot(&snap);
 }
 

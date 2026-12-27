@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate runtime/src/treasure_data.h from FF1-FF6 master_assets_all.bundle."""
+"""Generate runtime/src/plugins/ff_pr/treasure_data.h from FF1-FF6 master_assets_all.bundle."""
 import struct, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 from nso import _lz4_block_decompress
 
 GAMES = ["ff1", "ff2", "ff3", "ff4", "ff5", "ff6"]
 GAMES_ROOT = "/games/crystal-recomp/games"
-OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "runtime", "src", "treasure_data.h")
+OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "runtime", "src", "plugins", "ff_pr", "treasure_data.h")
 
 def decompress_bundle(bundle_path):
     with open(bundle_path, "rb") as f:

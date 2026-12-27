@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate runtime/src/bestiary_data.h from FF1-FF6 master_assets_all.bundle.
+"""Generate runtime/src/plugins/ff_pr/bestiary_data.h from FF1-FF6 master_assets_all.bundle.
 
 Uses the exact encounter tables (map.csv, encount_area_grid.csv, monster_set.csv,
 monster_party.csv) intersected with picture_book.csv:
@@ -14,7 +14,7 @@ from gen_treasure_data import decompress_bundle
 
 GAMES = ["ff1", "ff2", "ff3", "ff4", "ff5", "ff6"]
 GAMES_ROOT = "/games/crystal-recomp/games"
-OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "runtime", "src", "bestiary_data.h")
+OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "runtime", "src", "plugins", "ff_pr", "bestiary_data.h")
 
 
 def find_csv(out: bytes, key: str):

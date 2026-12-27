@@ -211,26 +211,6 @@ void load_settings_once() {
                 } else if (key == "fsr_sharpness") {
                     float sh = strtof(val, nullptr);
                     g_fsr_sharpness.store(std::clamp(sh, 0.0f, 1.0f), std::memory_order_relaxed);
-                } else if (key == "post_shader") {
-                    int m = std::clamp(atoi(val), 0, 3);
-                    g_post_shader.store(m, std::memory_order_relaxed);
-                    nvn::postprocess::set_mode(m);
-                } else if (key == "post_shader_intensity") {
-                    float it = std::clamp((float)strtof(val, nullptr), 0.0f, 1.0f);
-                    g_post_shader_intensity.store(it, std::memory_order_relaxed);
-                    nvn::postprocess::set_intensity(it);
-                } else if (key == "post_saturation") {
-                    float v = std::clamp((float)strtof(val, nullptr), 0.0f, 2.0f);
-                    g_post_saturation.store(v, std::memory_order_relaxed);
-                    nvn::postprocess::set_saturation(v);
-                } else if (key == "post_contrast") {
-                    float v = std::clamp((float)strtof(val, nullptr), 0.5f, 1.5f);
-                    g_post_contrast.store(v, std::memory_order_relaxed);
-                    nvn::postprocess::set_contrast(v);
-                } else if (key == "post_gamma") {
-                    float v = std::clamp((float)strtof(val, nullptr), 0.5f, 2.0f);
-                    g_post_gamma.store(v, std::memory_order_relaxed);
-                    nvn::postprocess::set_gamma(v);
                 } else if (key == "turbo_speed") {
                     int ts = std::clamp(atoi(val), 2, 4);
                     g_turbo_speed.store(ts, std::memory_order_relaxed);
@@ -265,6 +245,29 @@ void load_settings_once() {
                     int idx = atoi(key.c_str() + 9);
                     if (idx >= 0 && idx < 16) crystal_input_set_pad(idx, atoi(val));
                 }
+            }
+            // Post-process shader & color tuning are per-game (loaded from global as fallback
+            // on first read, then saved only to crystal_settings_<game_id>.ini).
+            if (key == "post_shader") {
+                int m = std::clamp(atoi(val), 0, 3);
+                g_post_shader.store(m, std::memory_order_relaxed);
+                nvn::postprocess::set_mode(m);
+            } else if (key == "post_shader_intensity") {
+                float it = std::clamp((float)strtof(val, nullptr), 0.0f, 1.0f);
+                g_post_shader_intensity.store(it, std::memory_order_relaxed);
+                nvn::postprocess::set_intensity(it);
+            } else if (key == "post_saturation") {
+                float v = std::clamp((float)strtof(val, nullptr), 0.0f, 2.0f);
+                g_post_saturation.store(v, std::memory_order_relaxed);
+                nvn::postprocess::set_saturation(v);
+            } else if (key == "post_contrast") {
+                float v = std::clamp((float)strtof(val, nullptr), 0.5f, 1.5f);
+                g_post_contrast.store(v, std::memory_order_relaxed);
+                nvn::postprocess::set_contrast(v);
+            } else if (key == "post_gamma") {
+                float v = std::clamp((float)strtof(val, nullptr), 0.5f, 2.0f);
+                g_post_gamma.store(v, std::memory_order_relaxed);
+                nvn::postprocess::set_gamma(v);
             }
             if (load_mods) {
                 if (key == "auto_turbo_battle") {
@@ -303,11 +306,6 @@ void save_settings() {
         fprintf(f, "window_width=%d\n", g_win_width.load(std::memory_order_relaxed));
         fprintf(f, "window_height=%d\n", g_win_height.load(std::memory_order_relaxed));
         fprintf(f, "fsr_sharpness=%.2f\n", g_fsr_sharpness.load(std::memory_order_relaxed));
-        fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
-        fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
-        fprintf(f, "post_saturation=%.3f\n", g_post_saturation.load(std::memory_order_relaxed));
-        fprintf(f, "post_contrast=%.3f\n", g_post_contrast.load(std::memory_order_relaxed));
-        fprintf(f, "post_gamma=%.3f\n", g_post_gamma.load(std::memory_order_relaxed));
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_battle_speed=%d\n", g_turbo_battle_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
@@ -325,6 +323,11 @@ void save_settings() {
     if (FILE* f = fopen(game_p.c_str(), "wb")) {
         ff_pr::ui::save_settings(f);
         fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
+        fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
+        fprintf(f, "post_saturation=%.3f\n", g_post_saturation.load(std::memory_order_relaxed));
+        fprintf(f, "post_contrast=%.3f\n", g_post_contrast.load(std::memory_order_relaxed));
+        fprintf(f, "post_gamma=%.3f\n", g_post_gamma.load(std::memory_order_relaxed));
         fclose(f);
     }
 }

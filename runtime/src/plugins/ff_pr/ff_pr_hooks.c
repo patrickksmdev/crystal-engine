@@ -395,9 +395,28 @@ static void ff5_list_add_unique_int(Cpu *c, uint64_t list_ptr, int32_t value, co
         return;
     }
     // Slow path: list is full, grow via List<int>.Add(value, MethodInfo*).
+    // 0x7105394928 is a GOT slot holding the MethodInfo** metadata pointer.
     GuestFn list_add = ff5_resolve_orig("f_7103b28430");
-    uint64_t mi = LD64(0x7105394928ull);
-    if (list_add && mi) {
+    uint64_t mi_slot = LD64(0x7105394928ull);
+    uint64_t mi = (mi_slot >= 0x10000ull) ? LD64(mi_slot) : 0;
+    if (mi_slot >= 0x10000ull && (mi < 0x10000ull || (mi >> 28) == 0xaull)) {
+        GuestFn init_meta = ff5_resolve_orig("f_710110c380");
+        if (init_meta) {
+            uint64_t orig_x0 = c->x[0];
+            uint64_t orig_x30 = c->x[30];
+            uint64_t orig_sp = c->sp;
+            c->x[0] = mi_slot;
+            c->pc = 0x710110c380ull;
+            init_meta(c);
+            c->x[0] = orig_x0;
+            c->x[30] = orig_x30;
+            c->sp = orig_sp;
+            mi = LD64(mi_slot);
+        }
+    }
+    uint64_t klass = (mi >= 0x10000ull) ? LD64(mi + 0x18) : 0;
+    uint64_t rgctx = (klass >= 0x10000ull) ? LD64(klass + 0xc0) : 0;
+    if (list_add && mi >= 0x10000ull && rgctx >= 0x10000ull) {
         uint64_t orig_x0 = c->x[0];
         uint64_t orig_x30 = c->x[30];
         uint64_t orig_sp = c->sp;

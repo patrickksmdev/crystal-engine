@@ -47,7 +47,7 @@ uint32_t find_memory(uint32_t bits, VkMemoryPropertyFlags props) {
     return UINT32_MAX;
 }
 
-constexpr uint32_t kW = 44, kH = 26;       // en píxeles del swapchain: solo el número, que no estorbe
+constexpr uint32_t kW = 86, kH = 24;       // pill compacto: número (até 999) + label FPS
 constexpr int32_t kY = 8;                  // arriba; la x se calcula para centrarlo en el swapchain
 constexpr uint32_t kRing = 12;             // buffers: más que presentaciones en vuelo (3 reales + 3 de LSFG)
 // El panel de ajustes (ver hud.h): un cajón que sale del borde derecho, de un tercio del ancho de la pantalla y toda su
@@ -1110,20 +1110,33 @@ private:
                         if (g->rows[r] & (0x10 >> b)) rect(x + b * scale, y + r * scale, scale, scale, c);
             }
         };
-        rect(0, 0, kW, kH, kBack);
+        const Rgba pill_bg{13, 17, 27, 255};
+        const Rgba pill_border{42, 54, 78, 255};
+        const Rgba label_col{148, 163, 192, 255};
+        rect(0, 0, kW, kH, pill_border);
+        rect(1, 1, kW - 2, kH - 2, pill_bg);
 
         // El número cambia cuatro veces por segundo, para que se pueda leer.
         if (last_real_ - text_at_ > 250000000 || !text_at_) {
             text_at_ = last_real_;
             shown_ = static_cast<int>(reals_.size() + generated_.size());
         }
-        // Verde a su ritmo (30, o 60 con LSFG), amarillo si se queda corto, rojo si va mal.
-        const int target = generated_.empty() ? 30 : 60;
-        const Rgba color = shown_ >= target - 1 ? kGood : shown_ >= target * 5 / 6 ? kWarn : kBad;
+        // Verde >= 55 FPS, amarillo >= 40 FPS, rojo < 40 FPS (objetivo 60 FPS en desktop).
+        const int target = 60;
+        const Rgba color = shown_ >= target - 5 ? kGood : shown_ >= 40 ? kWarn : kBad;
+        // Subtle colored status bar on the left edge of the pill.
+        rect(1, 1, 3, kH - 2, color);
         char line[8];
-        snprintf(line, sizeof line, "%d", std::min(shown_, 99));
-        const int width = static_cast<int>(strlen(line)) * 6 * 3 - 3;
-        text((static_cast<int>(kW) - width) / 2, 3, 3, line, color);
+        snprintf(line, sizeof line, "%d", std::min(shown_, 999));
+        const int num_scale = 2;
+        const int lbl_scale = 1;
+        const int num_w = static_cast<int>(strlen(line)) * 6 * num_scale - num_scale;
+        const int gap = 6;
+        const int lbl_w = 3 * 6 * lbl_scale - lbl_scale;
+        const int total_w = num_w + gap + lbl_w;
+        const int start_x = 4 + (static_cast<int>(kW) - 5 - total_w) / 2;
+        text(start_x, (static_cast<int>(kH) - 7 * num_scale) / 2, num_scale, line, color);
+        text(start_x + num_w + gap, (static_cast<int>(kH) - 7 * lbl_scale) / 2 + 2, lbl_scale, "FPS", label_col);
     }
 
     std::vector<Buffer> buffers_, panel_buffers_;

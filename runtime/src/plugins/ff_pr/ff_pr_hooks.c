@@ -2644,23 +2644,27 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
-    if (prof && prof->ability_set_desc == addr && ff_is_guest_ptr(c->x[0]) && prof->ability_data_list_off) {
-        int32_t idx = (int32_t)c->x[1];
-        uint64_t list = LD64(c->x[0] + prof->ability_data_list_off);
-        int32_t attr_id = 0;
-        if (idx >= 0 && ff_is_guest_ptr(list)) {
-            int32_t size = (int32_t)LD32(list + 0x18u);
-            uint64_t items = LD64(list + 0x10ull);
-            if (idx < size && ff_is_guest_ptr(items)) {
-                uint64_t elem = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
-                uint64_t owned = (prof->ability_item_owned_off && ff_is_guest_ptr(elem))
-                    ? LD64(elem + prof->ability_item_owned_off)
-                    : elem;
-                uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
-                attr_id = ff_read_ability_attr_id(ability);
+    if (prof && prof->ability_set_desc == addr && ff_is_guest_ptr(c->x[0])) {
+        uint64_t owned = 0;
+        if (prof->ability_data_list_off == 0) {
+            // FF3 passes OwnedAbility* directly in x1
+            owned = c->x[1];
+        } else {
+            int32_t idx = (int32_t)c->x[1];
+            uint64_t list = LD64(c->x[0] + prof->ability_data_list_off);
+            if (idx >= 0 && ff_is_guest_ptr(list)) {
+                int32_t size = (int32_t)LD32(list + 0x18u);
+                uint64_t items = LD64(list + 0x10ull);
+                if (idx < size && ff_is_guest_ptr(items)) {
+                    uint64_t elem = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
+                    owned = (prof->ability_item_owned_off && ff_is_guest_ptr(elem))
+                        ? LD64(elem + prof->ability_item_owned_off)
+                        : elem;
+                }
             }
         }
-        ff_set_selected_attr(attr_id, "desc");
+        uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
+        ff_set_selected_attr(ff_read_ability_attr_id(ability), "desc");
     }
     orig(c);
 }
@@ -2709,6 +2713,30 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     }
     orig(c);
 }
+
+__attribute__((visibility("default"))) void f_7102d2b8d0(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102d2b8d0ull); }        // FF1
+__attribute__((visibility("default"))) void f_7102daa4d0(Cpu *c) { ff_ability_close_hook(c, 0x7102daa4d0ull); }           // FF1
+__attribute__((visibility("default"))) void f_7102d07ff0(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x7102d07ff0ull); }  // FF1
+__attribute__((visibility("default"))) void f_7102a3da80(Cpu *c) { ff_target_set_ability_hook(c, 0x7102a3da80ull); }      // FF1
+__attribute__((visibility("default"))) void f_7102a3e860(Cpu *c) { ff_target_reset_hook(c, 0x7102a3e860ull); }            // FF1
+
+__attribute__((visibility("default"))) void f_7102b893f0(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102b893f0ull); }        // FF2
+__attribute__((visibility("default"))) void f_710293a6a0(Cpu *c) { ff_ability_close_hook(c, 0x710293a6a0ull); }           // FF2
+__attribute__((visibility("default"))) void f_7102951880(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x7102951880ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102f9f050(Cpu *c) { ff_target_set_ability_hook(c, 0x7102f9f050ull); }      // FF2
+__attribute__((visibility("default"))) void f_7102f9fe30(Cpu *c) { ff_target_reset_hook(c, 0x7102f9fe30ull); }            // FF2
+
+__attribute__((visibility("default"))) void f_7102cd1d00(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102cd1d00ull); }        // FF3
+__attribute__((visibility("default"))) void f_7102eafb70(Cpu *c) { ff_ability_close_hook(c, 0x7102eafb70ull); }           // FF3
+__attribute__((visibility("default"))) void f_7102d4ae20(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x7102d4ae20ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102b89fe0(Cpu *c) { ff_target_set_ability_hook(c, 0x7102b89fe0ull); }      // FF3
+__attribute__((visibility("default"))) void f_7102b8ae00(Cpu *c) { ff_target_reset_hook(c, 0x7102b8ae00ull); }            // FF3
+
+__attribute__((visibility("default"))) void f_7102becab0(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102becab0ull); }        // FF4
+__attribute__((visibility("default"))) void f_71029727d0(Cpu *c) { ff_ability_close_hook(c, 0x71029727d0ull); }           // FF4
+__attribute__((visibility("default"))) void f_710298a900(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x710298a900ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102df2870(Cpu *c) { ff_target_set_ability_hook(c, 0x7102df2870ull); }      // FF4
+__attribute__((visibility("default"))) void f_7102df37f0(Cpu *c) { ff_target_reset_hook(c, 0x7102df37f0ull); }            // FF4
 
 __attribute__((visibility("default"))) void f_7103105350(Cpu *c) { ff_ability_set_desc_hook(c, 0x7103105350ull); }        // FF5 BQAI::SetDescriptionText
 __attribute__((visibility("default"))) void f_7102ca77b0(Cpu *c) { ff_ability_close_hook(c, 0x7102ca77b0ull); }           // FF5 BattleAbilityInfomationControllerBase::Close

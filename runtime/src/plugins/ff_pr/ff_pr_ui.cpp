@@ -1074,37 +1074,117 @@ void draw_enemy_overlays(VkExtent2D extent) {
                             IM_COL32(255, 110, 75, 225), badge_h * 0.42f, 0, 1.3f * scale);
                 push_box(bx, by, bx + badge_w, by + badge_h);
 
+                // Map attr_id to canonical element kind:
+                // 0=Flame, 1=Ice/Cold, 2=Thunder, 3=Earth/Ground, 4=Water, 5=Poison, 6=Holy, 7=Wind
+                int elem = -1;
+                if (is_ff6) {
+                    static const int kMap[9] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
+                    if (attr_id >= 1 && attr_id <= 8) elem = kMap[attr_id];
+                } else {
+                    static const int kMap[11] = {-1, 0, 1, 2, 3, 1, 5, 3, 6, 4, 7};
+                    if (attr_id >= 1 && attr_id <= 10) elem = kMap[attr_id];
+                }
                 const float icx = bx + px + icon_r;
                 const float icy = by + badge_h * 0.5f;
                 dl->AddCircleFilled(ImVec2(icx, icy), icon_r, (acol & 0x00FFFFFFu) | 0x44000000u, 16);
                 dl->AddCircle(ImVec2(icx, icy), icon_r, acol, 16, 1.1f * scale);
-                if (attr_id == 3) {
-                    // Lightning bolt glyph
-                    ImVec2 p1(icx + icon_r * 0.15f, icy - icon_r * 0.70f);
-                    ImVec2 p2(icx - icon_r * 0.42f, icy + icon_r * 0.08f);
-                    ImVec2 p3(icx + icon_r * 0.08f, icy + icon_r * 0.08f);
-                    ImVec2 p4(icx - icon_r * 0.18f, icy + icon_r * 0.72f);
-                    dl->AddLine(p1, p2, acol, 1.6f * scale);
-                    dl->AddLine(p2, p3, acol, 1.6f * scale);
-                    dl->AddLine(p3, p4, acol, 1.6f * scale);
-                } else if (attr_id == 1) {
-                    // Flame teardrop
-                    ImVec2 pts[4] = {
-                        ImVec2(icx, icy - icon_r * 0.65f),
-                        ImVec2(icx + icon_r * 0.48f, icy + icon_r * 0.18f),
-                        ImVec2(icx, icy + icon_r * 0.62f),
-                        ImVec2(icx - icon_r * 0.48f, icy + icon_r * 0.18f),
-                    };
-                    dl->AddConvexPolyFilled(pts, 4, acol);
-                } else {
-                    // Crisp elemental diamond
-                    ImVec2 pts[4] = {
-                        ImVec2(icx, icy - icon_r * 0.58f),
-                        ImVec2(icx + icon_r * 0.52f, icy),
-                        ImVec2(icx, icy + icon_r * 0.58f),
-                        ImVec2(icx - icon_r * 0.52f, icy),
-                    };
-                    dl->AddConvexPolyFilled(pts, 4, acol);
+                switch (elem) {
+                    case 0: { // Flame
+                        ImVec2 outer[4] = {
+                            ImVec2(icx, icy - icon_r * 0.68f),
+                            ImVec2(icx + icon_r * 0.50f, icy + icon_r * 0.16f),
+                            ImVec2(icx, icy + icon_r * 0.64f),
+                            ImVec2(icx - icon_r * 0.50f, icy + icon_r * 0.16f),
+                        };
+                        dl->AddConvexPolyFilled(outer, 4, acol);
+                        ImVec2 inner[3] = {
+                            ImVec2(icx, icy - icon_r * 0.12f),
+                            ImVec2(icx + icon_r * 0.22f, icy + icon_r * 0.36f),
+                            ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.36f),
+                        };
+                        dl->AddConvexPolyFilled(inner, 3, IM_COL32(255, 238, 175, 245));
+                        break;
+                    }
+                    case 1: { // Ice / Cold crystal
+                        float arm = icon_r * 0.62f;
+                        float d = arm * 0.707f;
+                        dl->AddLine(ImVec2(icx, icy - arm), ImVec2(icx, icy + arm), acol, 1.3f * scale);
+                        dl->AddLine(ImVec2(icx - arm, icy), ImVec2(icx + arm, icy), acol, 1.3f * scale);
+                        dl->AddLine(ImVec2(icx - d, icy - d), ImVec2(icx + d, icy + d), acol, 1.1f * scale);
+                        dl->AddLine(ImVec2(icx - d, icy + d), ImVec2(icx + d, icy - d), acol, 1.1f * scale);
+                        break;
+                    }
+                    case 2: { // Thunder bolt
+                        ImVec2 p1(icx + icon_r * 0.16f, icy - icon_r * 0.70f);
+                        ImVec2 p2(icx - icon_r * 0.42f, icy + icon_r * 0.08f);
+                        ImVec2 p3(icx + icon_r * 0.08f, icy + icon_r * 0.08f);
+                        ImVec2 p4(icx - icon_r * 0.18f, icy + icon_r * 0.72f);
+                        dl->AddLine(p1, p2, acol, 1.6f * scale);
+                        dl->AddLine(p2, p3, acol, 1.6f * scale);
+                        dl->AddLine(p3, p4, acol, 1.6f * scale);
+                        break;
+                    }
+                    case 3: { // Earth / Ground peak
+                        ImVec2 tri[3] = {
+                            ImVec2(icx, icy - icon_r * 0.56f),
+                            ImVec2(icx + icon_r * 0.60f, icy + icon_r * 0.48f),
+                            ImVec2(icx - icon_r * 0.60f, icy + icon_r * 0.48f),
+                        };
+                        dl->AddConvexPolyFilled(tri, 3, acol);
+                        break;
+                    }
+                    case 4: { // Water droplet
+                        ImVec2 top[3] = {
+                            ImVec2(icx, icy - icon_r * 0.66f),
+                            ImVec2(icx + icon_r * 0.46f, icy + icon_r * 0.10f),
+                            ImVec2(icx - icon_r * 0.46f, icy + icon_r * 0.10f),
+                        };
+                        dl->AddConvexPolyFilled(top, 3, acol);
+                        dl->AddCircleFilled(ImVec2(icx, icy + icon_r * 0.18f), icon_r * 0.42f, acol, 12);
+                        break;
+                    }
+                    case 5: { // Poison bubbles
+                        dl->AddCircleFilled(ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.18f), icon_r * 0.30f, acol, 10);
+                        dl->AddCircleFilled(ImVec2(icx + icon_r * 0.26f, icy - icon_r * 0.06f), icon_r * 0.24f, acol, 10);
+                        dl->AddCircleFilled(ImVec2(icx - icon_r * 0.06f, icy - icon_r * 0.36f), icon_r * 0.16f, acol, 8);
+                        break;
+                    }
+                    case 6: { // Holy 4-point star (two convex diamonds)
+                        ImVec2 v[4] = {
+                            ImVec2(icx, icy - icon_r * 0.70f),
+                            ImVec2(icx + icon_r * 0.22f, icy),
+                            ImVec2(icx, icy + icon_r * 0.70f),
+                            ImVec2(icx - icon_r * 0.22f, icy),
+                        };
+                        ImVec2 h[4] = {
+                            ImVec2(icx, icy - icon_r * 0.22f),
+                            ImVec2(icx + icon_r * 0.70f, icy),
+                            ImVec2(icx, icy + icon_r * 0.22f),
+                            ImVec2(icx - icon_r * 0.70f, icy),
+                        };
+                        dl->AddConvexPolyFilled(v, 4, acol);
+                        dl->AddConvexPolyFilled(h, 4, acol);
+                        break;
+                    }
+                    case 7: { // Wind lines
+                        dl->AddLine(ImVec2(icx - icon_r * 0.56f, icy - icon_r * 0.22f),
+                                    ImVec2(icx + icon_r * 0.44f, icy - icon_r * 0.22f), acol, 1.3f * scale);
+                        dl->AddLine(ImVec2(icx - icon_r * 0.44f, icy + icon_r * 0.12f),
+                                    ImVec2(icx + icon_r * 0.56f, icy + icon_r * 0.12f), acol, 1.3f * scale);
+                        dl->AddLine(ImVec2(icx - icon_r * 0.26f, icy + icon_r * 0.42f),
+                                    ImVec2(icx + icon_r * 0.26f, icy + icon_r * 0.42f), acol, 1.1f * scale);
+                        break;
+                    }
+                    default: {
+                        ImVec2 pts[4] = {
+                            ImVec2(icx, icy - icon_r * 0.56f),
+                            ImVec2(icx + icon_r * 0.50f, icy),
+                            ImVec2(icx, icy + icon_r * 0.56f),
+                            ImVec2(icx - icon_r * 0.50f, icy),
+                        };
+                        dl->AddConvexPolyFilled(pts, 4, acol);
+                        break;
+                    }
                 }
                 dl->AddText(font, wfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
                             IM_COL32(255, 240, 232, 255), wtxt);

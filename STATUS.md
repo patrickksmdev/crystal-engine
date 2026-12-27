@@ -1,6 +1,6 @@
 # crystal-engine — STATUS
 
-Atualizado em: 2026-12-26
+Atualizado em: 2026-12-27 (pronto para release `v0.6.0`)
 
 ## Visão geral
 Engine unificada de recompilação estática x86-64 Linux para a coleção *Final Fantasy I–VI Pixel Remaster* (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), projetada para evoluir para uma base genérica.
@@ -162,11 +162,18 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Em `nn::fs::Commit`, copia os arquivos regulares de `$CRYSTAL_DATA/saves/<game_id>/` para `backups/YYYYMMDD_HHMMSS/` (debounce `5s`, mantém os últimos `5` snapshots, sempre retorna `RES_OK`).
   - Botão `Backups` e modal `Restore Save Backup` no Launcher (lista snapshots do mais recente ao mais antigo e cria snapshot de segurança `*_pre_restore/` antes de restaurar). Validado in-game no FF VI.
 - [x] **Aba `Input`, hotkey configurável do menu `F1` e navegação completa por controle (`menu.{h,cpp}`, `hle_nn_hid.c`, `ui_theme.h`, `ff_pr_ui.cpp`):**
-  - Abas agora: `Video | Audio | Input | Mods` (`L/R` cicla entre abas; `B` fecha quando não há popup/edição ativa).
+  - Abas agora: `Video | Audio | Input | Mods | Cheats` (`L/R` cicla entre abas; `B` fecha quando não há popup/edição ativa).
   - Nova opção `Menu Hotkey` (`Disabled`, `Back + Start`, `Guide / Home`, `L3 + R3`, persistida em `crystal_settings.ini`) agrupada com `Turbo Hotkey` na aba `Input`.
   - Corrigida navegação 2D no ImGui `1.91.9`: `ImGuiButtonFlags_EnableNav` nos toggles (`InvisibleButton`), `ImGuiChildFlags_NavFlattened` nos cards, ajuste direto de sliders com `◀/▶` (5%), ponte bidirecional entre `##content` e `Restart`/`Close`, foco automático no primeiro item ao abrir/trocar de aba e highlight unificado em azul claro (`ImGuiCol_NavCursor`). Validado in-game.
 - [x] **Remapeamento de botões e teclas (`runtime/src/hle_nn_hid.c`, `runtime/src/nnsdk/nvn/menu.cpp`):**
   - Card `BUTTON REMAPPING` na aba `Input` para os 16 botões do Switch (`A/B/X/Y`, `L3/R3`, `L/R`, `ZL/ZR`, `Plus/Minus`, `D-Pad`), com captura interativa (`Esc` cancels), botão `Reset Defaults`, suporte a `LT/ZR` e modo `Auto` Nintendo/Xbox. Persistido em `crystal_settings.ini` (`key_bind_0..15`, `pad_bind_0..15`). Validado in-game.
+- [x] **Ciclo `v0.6.0` (commits `db62be6` .. `a45dddd`):**
+  - **Presets de Mods QoL** (`Vanilla`, `QoL Light` com `Require Libra` + `Steal/Drop`, `Completionist`, `Reset Mods`) e **aba `Cheats` separada** (`Encounter Rate`, `Always Drop`, `Rare Drop Only`, `Always Steal`; removidos multiplicadores redundantes de EXP/Gil/AP e seus hooks/INI mortos).
+  - **Overlays e Batalha:** linha `S:` tachada/esmaecida após roubar o inimigo; badges **`! MISSABLE`** em âmbar nas áreas perdíveis de FF II–VI (`runtime/src/missable_data.h`); **Painel Modder / Debug** (`AreaId`, `MapId`, IDs dos monstros, FPS/ms); **FPS pill** polido (limite `99 → 999`, topo direito) e **TURBO** centralizado no topo; **Turbo separado** para Mapa e Batalha (`2x / 3x / 4x`).
+  - **FF V — `Learn Blue Magic on Any Job` + refresh *in live*** (`job_id = 19`, validado em batalha; `Passives`, `Stat Bonuses` e `Blue Magic` atualizam *in live* via `UserDataManager::get_OwnedCharacterList` + validação de `Il2CppClass*` em `Last.UI.MenuManager::Update`).
+  - **LayeredFS & Launcher:** `mods_order.txt` com botões `Up`/`Down` e detecção automática de conflitos (`CONFLICT`); cards com `Playtime` automático (`meta.ini`), `Last played` e `Last backup`; botões secundários em 2ª linha sem corte; `Export Saves (.tar.gz)` e `Diagnostics` em `$CRYSTAL_DATA/exports/`; checagem assíncrona opcional de updates no GitHub (`CRYSTAL_NO_UPDATE_CHECK=1`); detecção de gamelib desatualizada via `libcrystal_game.so.meta` (ABI + hash de codegen); fix do **`Restart`** para reiniciar o jogo direto em vez de voltar ao Launcher.
+  - **Vídeo & Input:** **Screenshot nativo (`F12` + `Screenshot Hotkey` configurável no controle)** limpo pós-shader em `$CRYSTAL_DATA/screenshots/<game_id>/` (com barreiras Vulkan corretas e suporte 8-bit/10-bit); sliders de **`Saturation` / `Contrast` / `Gamma`** + `Reset Color` no `postprocess.frag` (com **menu `F1` transparente** ao ajustar sliders de vídeo e FSR Sharpness); **`Button Prompt Style`** (`Auto` / `Nintendo` / `Xbox` / `PlayStation`).
+  - **Estabilidade:** fallback de bins maiores + logging de marcos no `HLE_HEAP` (`hle_libc.c`). Smoke test headless: **6/6 PASS** (`FF1`–`FF6`).
 
 ## Comandos úteis
 ```bash

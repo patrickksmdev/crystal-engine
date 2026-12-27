@@ -143,7 +143,7 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - [x] **Further `ff_pr` Plugin Decoupling:** moved `bestiary_data.h`, `blue_magic_data.h`, `treasure_data.h`, and `missable_data.h` into `runtime/src/plugins/ff_pr/` (updated `tools/gen_*_data.py` output paths); split all FF I–VI hook addresses and IL2CPP field offsets out of generic `GameProfile` into `FfPrProfile` (`runtime/src/plugins/ff_pr/ff_pr_profile.{h,c}`); added `ff_pr::ui::has_battle_hooks()` so `menu.cpp` no longer reads FF-specific profile fields.
   - *Note:* `GameProfile` now holds only generic host metadata (`id`, `name`, `title_id`, `required_version`, `build_id`) and Boehm GC hook addresses. Remaining optional future step: define a generic `PrismPlugin` callback struct so `menu.cpp` doesn't call `ff_pr::ui::*` directly.
 - [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
-- [ ] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`).
+- [x] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`): added `heap_unpooled_free` best-fit free list matching `(sz, align)` on alloc/OOM-fallback and pushing unpooled blocks back on `free()`.
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.
 - [ ] Optional post-game *Limit Break* (`9999 → 99999`) for FF IV–VI.
 

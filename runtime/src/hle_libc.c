@@ -30,6 +30,37 @@ static pthread_mutex_t heap_mtx = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t heap_cur = HLE_HEAP;
 static uint64_t heap_freed_bytes = 0;
 static FreeNode *heap_bins[HEAP_NUM_BINS];
+static FreeNode *heap_unpooled_free = NULL;
+
+// Find and unlink the smallest-fit block in heap_unpooled_free matching (sz, align).
+// Caller must hold heap_mtx.
+static void *heap_pop_unpooled_fit(size_t sz, size_t align) {
+    FreeNode **best_prev = NULL;
+    FreeNode *best_node = NULL;
+    uint64_t best_cap = UINT64_MAX;
+    uint64_t align_mask = (uint64_t)(align - 1);
+
+    FreeNode **prev = &heap_unpooled_free;
+    for (FreeNode *cur = heap_unpooled_free; cur; cur = cur->next) {
+        if (((uint64_t)(uintptr_t)cur & align_mask) == 0) {
+            AllocHdr *h = (AllocHdr *)((uint8_t *)cur - sizeof(AllocHdr));
+            if (h->cap >= sz && h->cap < best_cap) {
+                best_prev = prev;
+                best_node = cur;
+                best_cap = h->cap;
+                if (h->cap == sz) break;
+            }
+        }
+        prev = &cur->next;
+    }
+    if (!best_node) return NULL;
+    *best_prev = best_node->next;
+    AllocHdr *h = (AllocHdr *)((uint8_t *)best_node - sizeof(AllocHdr));
+    h->size = sz;
+    h->magic = HEAP_MAGIC_USED;
+    if (heap_freed_bytes >= h->cap) heap_freed_bytes -= h->cap;
+    return (void *)best_node;
+}
 
 // Lock-free snapshot of HLE_HEAP counters (safe to call from signal handlers).
 void hle_heap_stats(uint64_t *out_bump_used, uint64_t *out_freed_pool, uint64_t *out_cap) {
@@ -72,11 +103,18 @@ static void *guest_alloc(size_t sz, size_t align) {
         pthread_mutex_unlock(&heap_mtx);
         return (void *)node;
     }
+    if (bin == UINT64_MAX && heap_unpooled_free) {
+        void *reused = heap_pop_unpooled_fit(sz, align);
+        if (reused) {
+            pthread_mutex_unlock(&heap_mtx);
+            return reused;
+        }
+    }
 
     uint64_t data_addr = (heap_cur + sizeof(AllocHdr) + align - 1) & ~(uint64_t)(align - 1);
     uint64_t next = data_addr + cap;
     if (next > HLE_HEAP + HLE_HEAP_SIZE) {
-        // Fallback: reuse a larger free block from higher bins before failing.
+        // Fallback: reuse a larger free block from higher bins or unpooled list before failing.
         if (bin != UINT64_MAX) {
             for (uint64_t fb = bin + 1; fb < HEAP_NUM_BINS; fb++) {
                 if (!heap_bins[fb]) continue;
@@ -88,6 +126,13 @@ static void *guest_alloc(size_t sz, size_t align) {
                 if (heap_freed_bytes >= fh->cap) heap_freed_bytes -= fh->cap;
                 pthread_mutex_unlock(&heap_mtx);
                 return (void *)node;
+            }
+        }
+        if (heap_unpooled_free) {
+            void *reused = heap_pop_unpooled_fit(sz, align);
+            if (reused) {
+                pthread_mutex_unlock(&heap_mtx);
+                return reused;
             }
         }
         pthread_mutex_unlock(&heap_mtx);
@@ -125,6 +170,11 @@ static void guest_free(void *ptr) {
             FreeNode *node = (FreeNode *)ptr;
             node->next = heap_bins[h->bin];
             heap_bins[h->bin] = node;
+            heap_freed_bytes += h->cap;
+        } else {
+            FreeNode *node = (FreeNode *)ptr;
+            node->next = heap_unpooled_free;
+            heap_unpooled_free = node;
             heap_freed_bytes += h->cap;
         }
     }

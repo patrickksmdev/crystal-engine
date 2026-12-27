@@ -288,6 +288,106 @@ void save_settings(FILE* f) {
 void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
     if (!g_game_profile) return;
 
+    {
+        const bool has_atb = g_game_profile->atb_update_gauge != 0;
+        const bool has_weak = g_game_profile->weak_vtable_off != 0;
+        const bool has_status = g_game_profile->weak_vtable_off >= 0x20u;
+        const bool has_loot = g_game_profile->master_get_data_fn != 0;
+        const bool has_steal = g_game_profile->steal_item_fn != 0;
+        const bool has_blue = g_game_profile->id &&
+                              (strcmp(g_game_profile->id, "ff5") == 0 ||
+                               strcmp(g_game_profile->id, "ff6") == 0);
+        const bool has_treasure = g_game_profile->map_ui_get_treasure_flag != 0;
+        const bool has_bestiary = g_game_profile->picbook_instance != 0 &&
+                                  g_game_profile->picbook_get_books != 0 &&
+                                  g_game_profile->monster_get_id != 0;
+
+        auto reset_all_mods = [&]() {
+            g_ff5_master_passives.store(false, std::memory_order_release);
+            g_ff5_master_stats.store(false, std::memory_order_release);
+            g_ff5_all_equip.store(false, std::memory_order_release);
+            g_ff5_free_commands.store(false, std::memory_order_release);
+            g_enemy_atb.store(false, std::memory_order_release);
+            g_enemy_hp.store(false, std::memory_order_release);
+            g_enemy_hp_text.store(false, std::memory_order_release);
+            g_require_libra.store(false, std::memory_order_release);
+            g_libra_bestiary.store(false, std::memory_order_release);
+            g_enemy_weak.store(false, std::memory_order_release);
+            g_enemy_status.store(false, std::memory_order_release);
+            g_enemy_loot.store(false, std::memory_order_release);
+            g_enemy_blue.store(false, std::memory_order_release);
+            g_treasure_overlay.store(false, std::memory_order_release);
+            g_bestiary_overlay.store(false, std::memory_order_release);
+            g_drop_100.store(false, std::memory_order_release);
+            g_steal_100.store(false, std::memory_order_release);
+            g_exp_mult.store(1.0f, std::memory_order_release);
+            g_gil_mult.store(1.0f, std::memory_order_release);
+            g_abp_mult.store(1.0f, std::memory_order_release);
+            g_enc_mult.store(1.0f, std::memory_order_release);
+            crystal_enemy_atb_clear();
+        };
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_mod_presets", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("MOD PRESETS", fonts, scale, false);
+        ImGui::TextColored(crystal_ui::kTextDim, "Quickly apply a preset for %s.", g_game_profile->name);
+        ImGui::Dummy(ImVec2(0, 4.0f * scale));
+        const float gap = 8.0f * scale;
+        const float btn_w = std::max(84.0f * scale, (ImGui::GetContentRegionAvail().x - gap * 3.0f) * 0.25f);
+        const float btn_h = 30.0f * scale;
+        if (crystal_ui::secondary_button("Vanilla##preset", ImVec2(btn_w, btn_h))) {
+            reset_all_mods();
+            if (save_fn) save_fn();
+        }
+        ImGui::SameLine(0.0f, gap);
+        if (crystal_ui::secondary_button("QoL Light##preset", ImVec2(btn_w, btn_h))) {
+            g_exp_mult.store(1.0f, std::memory_order_release);
+            g_gil_mult.store(1.0f, std::memory_order_release);
+            g_abp_mult.store(1.0f, std::memory_order_release);
+            g_enc_mult.store(1.0f, std::memory_order_release);
+            g_drop_100.store(false, std::memory_order_release);
+            g_steal_100.store(false, std::memory_order_release);
+            g_enemy_atb.store(has_atb, std::memory_order_release);
+            g_enemy_hp.store(true, std::memory_order_release);
+            g_enemy_hp_text.store(true, std::memory_order_release);
+            g_require_libra.store(false, std::memory_order_release);
+            g_libra_bestiary.store(false, std::memory_order_release);
+            g_enemy_weak.store(has_weak, std::memory_order_release);
+            g_enemy_status.store(has_status, std::memory_order_release);
+            g_enemy_loot.store(false, std::memory_order_release);
+            g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_treasure_overlay.store(false, std::memory_order_release);
+            g_bestiary_overlay.store(false, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        ImGui::SameLine(0.0f, gap);
+        if (crystal_ui::secondary_button("Completionist##preset", ImVec2(btn_w, btn_h))) {
+            g_enemy_atb.store(has_atb, std::memory_order_release);
+            g_enemy_hp.store(true, std::memory_order_release);
+            g_enemy_hp_text.store(true, std::memory_order_release);
+            g_require_libra.store(false, std::memory_order_release);
+            g_libra_bestiary.store(false, std::memory_order_release);
+            g_enemy_weak.store(has_weak, std::memory_order_release);
+            g_enemy_status.store(has_status, std::memory_order_release);
+            g_enemy_loot.store(has_loot, std::memory_order_release);
+            g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_treasure_overlay.store(has_treasure, std::memory_order_release);
+            g_bestiary_overlay.store(has_bestiary, std::memory_order_release);
+            g_drop_100.store(true, std::memory_order_release);
+            g_steal_100.store(has_steal, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        ImGui::SameLine(0.0f, gap);
+        if (crystal_ui::secondary_button("Reset Mods##preset", ImVec2(btn_w, btn_h))) {
+            reset_all_mods();
+            if (save_fn) save_fn();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+    }
+
     if (g_game_profile->cheat_get_exp != 0) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),

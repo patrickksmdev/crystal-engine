@@ -2607,3 +2607,119 @@ __attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.
 }
 __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_check_hook(c, 0x71032cff40ull, "ff6"); }
 
+// ---------------------------------------------------------------------------
+// Contextual Enemy Weakness Indicator (prototype: FF6)
+// Tracks the elemental attribute of the currently highlighted/targeted skill
+// so the UI overlay can show a Resonance-style "[icon] Weak" badge only when
+// the selected skill matches an enemy's weakness.
+// ---------------------------------------------------------------------------
+static uint32_t g_ff_selected_attr_mask = 0;
+
+uint32_t ff_pr_get_selected_attr_mask(void) {
+    return __atomic_load_n(&g_ff_selected_attr_mask, __ATOMIC_RELAXED);
+}
+
+static void ff_set_selected_attr(int32_t attr_id, const char *src) {
+    uint32_t mask = (attr_id > 0 && attr_id < 31) ? (1u << (uint32_t)attr_id) : 0u;
+    uint32_t prev = __atomic_exchange_n(&g_ff_selected_attr_mask, mask, __ATOMIC_RELAXED);
+    if (prev != mask) {
+        fprintf(stderr, "[ff_pr] weak-select (%s): attr_id=%d mask=0x%x\n", src, attr_id, mask);
+    }
+}
+
+static inline int ff_is_guest_ptr(uint64_t p) {
+    return p >= 0x7000000000ull && p < 0x8000000000ull && (p & 7ull) == 0;
+}
+
+static int32_t ff_read_ability_attr_id(uint64_t ability) {
+    if (!ff_is_guest_ptr(ability)) return 0;
+    uint64_t arr = LD64(ability + 0x18ull);
+    if (!ff_is_guest_ptr(arr)) return 0;
+    uint32_t len = LD32(arr + 0x18u);
+    if (len <= 5u || len > 256u) return 0;
+    return (int32_t)LD32(arr + 0x34u);
+}
+
+static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->ability_set_desc == addr && ff_is_guest_ptr(c->x[0]) && prof->ability_data_list_off) {
+        int32_t idx = (int32_t)c->x[1];
+        uint64_t list = LD64(c->x[0] + prof->ability_data_list_off);
+        int32_t attr_id = 0;
+        if (idx >= 0 && ff_is_guest_ptr(list)) {
+            int32_t size = (int32_t)LD32(list + 0x18u);
+            uint64_t items = LD64(list + 0x10ull);
+            if (idx < size && ff_is_guest_ptr(items)) {
+                uint64_t elem = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
+                uint64_t owned = (prof->ability_item_owned_off && ff_is_guest_ptr(elem))
+                    ? LD64(elem + prof->ability_item_owned_off)
+                    : elem;
+                uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
+                attr_id = ff_read_ability_attr_id(ability);
+            }
+        }
+        ff_set_selected_attr(attr_id, "desc");
+    }
+    orig(c);
+}
+
+static void ff_ability_close_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    // Do NOT clear g_ff_selected_attr_mask here: Close() fires when confirming
+    // a skill to transition into enemy target selection, where we want the
+    // Weak badge to remain visible. We clear in NormalInit / target Reset.
+    orig(c);
+}
+
+static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->battle_cmd_normal_init == addr) {
+        ff_set_selected_attr(0, "cmd_init");
+    }
+    orig(c);
+}
+
+static void ff_target_set_ability_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->target_set_ability == addr) {
+        uint64_t ability = c->x[1];
+        if (ff_is_guest_ptr(ability)) {
+            int32_t attr_id = ff_read_ability_attr_id(ability);
+            if (attr_id > 0) {
+                ff_set_selected_attr(attr_id, "target");
+            }
+        }
+    }
+    orig(c);
+}
+
+static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->target_reset == addr) {
+        ff_set_selected_attr(0, "target_reset");
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7103105350(Cpu *c) { ff_ability_set_desc_hook(c, 0x7103105350ull); }        // FF5 BQAI::SetDescriptionText
+__attribute__((visibility("default"))) void f_7102ca77b0(Cpu *c) { ff_ability_close_hook(c, 0x7102ca77b0ull); }           // FF5 BattleAbilityInfomationControllerBase::Close
+__attribute__((visibility("default"))) void f_7102af43a0(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x7102af43a0ull); }  // FF5 BattleCommandSelectController::NormalInit
+__attribute__((visibility("default"))) void f_7102a90410(Cpu *c) { ff_target_set_ability_hook(c, 0x7102a90410ull); }      // FF5 BattleTargetSelectController::set_TargetAbility
+__attribute__((visibility("default"))) void f_7102a911b0(Cpu *c) { ff_target_reset_hook(c, 0x7102a911b0ull); }            // FF5 BattleTargetSelectController::Reset
+
+__attribute__((visibility("default"))) void f_71033346a0(Cpu *c) { ff_ability_set_desc_hook(c, 0x71033346a0ull); }        // FF6 BQAI::SetDescriptionText
+__attribute__((visibility("default"))) void f_71033387c0(Cpu *c) { ff_ability_close_hook(c, 0x71033387c0ull); }           // FF6 BQAI::Close
+__attribute__((visibility("default"))) void f_71030a0060(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x71030a0060ull); }  // FF6 BattleCommandSelectController::NormalInit
+__attribute__((visibility("default"))) void f_710299c120(Cpu *c) { ff_target_set_ability_hook(c, 0x710299c120ull); }      // FF6 BattleTargetSelectController::set_TargetAbility
+__attribute__((visibility("default"))) void f_710299d340(Cpu *c) { ff_target_reset_hook(c, 0x710299d340ull); }            // FF6 BattleTargetSelectController::Reset
+
+

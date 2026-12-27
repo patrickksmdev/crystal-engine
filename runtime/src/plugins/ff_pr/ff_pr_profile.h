@@ -80,6 +80,15 @@ typedef struct FfPrProfile {
     // Dynamic enemy sprite top-bound anchor (FF1-FF6)
     uint64_t il2cpp_resolve_icall;         // il2cpp_resolve_icall(const char* name)
     uint64_t renderer_bounds_icall_str;    // "UnityEngine.Renderer::get_bounds_Injected"
+
+    // Contextual skill weakness indicator (prototype: FF6)
+    uint64_t ability_set_desc;             // BattleQuantityAbilityInfomationController::SetDescriptionText
+    uint64_t ability_close;                // BattleQuantityAbilityInfomationController::Close
+    uint64_t battle_cmd_normal_init;       // BattleCommandSelectController::NormalInit
+    uint64_t target_set_ability;           // BattleTargetSelectController::set_TargetAbility
+    uint64_t target_reset;                 // BattleTargetSelectController::Reset
+    uint32_t ability_data_list_off;        // List<T>* field offset on ability controller
+    uint32_t ability_item_owned_off;       // 0 if List<OwnedAbility>, else offset to OwnedAbility* inside element
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

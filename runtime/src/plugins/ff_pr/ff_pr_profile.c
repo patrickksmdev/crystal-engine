@@ -234,6 +234,13 @@ static const FfPrProfile kFfPrProfiles[] = {
         .area_get_data_mi_slot = 0x71053a2608ull,
         .il2cpp_resolve_icall = 0x710110c310ull,
         .renderer_bounds_icall_str = 0x710443dc35ull,
+        .ability_set_desc = 0x7103105350ull,
+        .ability_close = 0x7102ca77b0ull,
+        .battle_cmd_normal_init = 0x7102af43a0ull,
+        .target_set_ability = 0x7102a90410ull,
+        .target_reset = 0x7102a911b0ull,
+        .ability_data_list_off = 0x80u,
+        .ability_item_owned_off = 0x18u,
     },
     {
         .id = "ff6",
@@ -282,6 +289,12 @@ static const FfPrProfile kFfPrProfiles[] = {
         .area_get_data_mi_slot = 0x71056a1b18ull,
         .il2cpp_resolve_icall = 0x7101114dd0ull,
         .renderer_bounds_icall_str = 0x710468f685ull,
+        .ability_set_desc = 0x71033346a0ull,
+        .ability_close = 0x71033387c0ull,
+        .battle_cmd_normal_init = 0x71030a0060ull,
+        .target_set_ability = 0x710299c120ull,
+        .target_reset = 0x710299d340ull,
+        .ability_data_list_off = 0x80u,
     },
 };
 

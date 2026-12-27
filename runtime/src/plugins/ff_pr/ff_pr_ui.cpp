@@ -19,6 +19,7 @@
 // Defined in nnsdk/nvn/menu.cpp & plugins/ff_pr/ff_pr_hooks.c
 extern "C" void prism_menu_ensure_settings_loaded(void);
 extern "C" void prism_ff5_request_live_refresh(void);
+extern "C" uint32_t ff_pr_get_selected_attr_mask(void);
 
 namespace {
 
@@ -849,6 +850,9 @@ void draw_enemy_overlays(VkExtent2D extent) {
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
     const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
                            g_game_profile && ff_pr_active_profile()->weak_vtable_off != 0;
+    const bool has_skill_weak = g_game_profile && ff_pr_active_profile() &&
+                                ff_pr_active_profile()->ability_set_desc != 0;
+    const uint32_t sel_attr_mask = has_skill_weak ? ff_pr_get_selected_attr_mask() : 0u;
     const bool show_status = g_enemy_status.load(std::memory_order_relaxed) &&
                              g_game_profile && ff_pr_active_profile()->weak_vtable_off >= 0x20u;
     const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
@@ -1017,7 +1021,96 @@ void draw_enemy_overlays(VkExtent2D extent) {
             }
             cur_y += sr * 2.0f + 4.0f * scale;
         }
-        if (show_weak && e.scanned && e.weak_mask != 0) {
+        if (show_weak && e.scanned && e.weak_mask != 0 && has_skill_weak) {
+            uint32_t matched = e.weak_mask & sel_attr_mask;
+            if (matched != 0) {
+                int attr_id = 0;
+                for (int b = 1; b < 16; b++) {
+                    if (matched & (1u << b)) { attr_id = b; break; }
+                }
+                const bool is_ff6 = g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0;
+                ImU32 acol = IM_COL32(255, 195, 70, 255);
+                if (is_ff6) {
+                    switch (attr_id) {
+                        case 1: acol = IM_COL32(255, 105,  60, 255); break; // Flame
+                        case 2: acol = IM_COL32(105, 215, 255, 255); break; // Cold
+                        case 3: acol = IM_COL32(255, 225,  65, 255); break; // Thunder
+                        case 4: acol = IM_COL32(205, 150,  85, 255); break; // Earth
+                        case 5: acol = IM_COL32( 75, 165, 255, 255); break; // Water
+                        case 6: acol = IM_COL32(185, 110, 255, 255); break; // Poison
+                        case 7: acol = IM_COL32(255, 248, 200, 255); break; // Holy
+                        case 8: acol = IM_COL32(120, 240, 160, 255); break; // Wind
+                        default: break;
+                    }
+                } else {
+                    switch (attr_id) {
+                        case 1:  acol = IM_COL32(255, 105,  60, 255); break; // Flame
+                        case 2:  acol = IM_COL32(105, 215, 255, 255); break; // Cold
+                        case 3:  acol = IM_COL32(255, 225,  65, 255); break; // Thunder
+                        case 4:  acol = IM_COL32(205, 150,  85, 255); break; // Earth
+                        case 5:  acol = IM_COL32(105, 215, 255, 255); break; // Ice
+                        case 6:  acol = IM_COL32(185, 110, 255, 255); break; // Poison
+                        case 7:  acol = IM_COL32(205, 150,  85, 255); break; // Ground
+                        case 8:  acol = IM_COL32(255, 248, 200, 255); break; // Holy
+                        case 9:  acol = IM_COL32( 75, 165, 255, 255); break; // Water
+                        case 10: acol = IM_COL32(120, 240, 160, 255); break; // Wind
+                        default: break;
+                    }
+                }
+                const float wfs = 12.0f * scale;
+                const char* wtxt = "Weak";
+                ImVec2 ts = font ? font->CalcTextSizeA(wfs, FLT_MAX, 0.0f, wtxt) : ImGui::CalcTextSize(wtxt);
+                const float icon_r = 6.5f * scale;
+                const float icon_gap = 4.0f * scale;
+                const float px = 5.5f * scale;
+                const float py = 2.0f * scale;
+                const float badge_w = px * 2.0f + icon_r * 2.0f + icon_gap + ts.x;
+                const float badge_h = std::max(ts.y, icon_r * 2.0f) + py * 2.0f;
+                float bx = cx - badge_w * 0.5f;
+                float by = resolve_overlap_up(bx, cur_y + 1.0f * scale, bx + badge_w, badge_h);
+                dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + badge_w, by + badge_h),
+                                  IM_COL32(28, 12, 16, 228), badge_h * 0.42f);
+                dl->AddRect(ImVec2(bx, by), ImVec2(bx + badge_w, by + badge_h),
+                            IM_COL32(255, 110, 75, 225), badge_h * 0.42f, 0, 1.3f * scale);
+                push_box(bx, by, bx + badge_w, by + badge_h);
+
+                const float icx = bx + px + icon_r;
+                const float icy = by + badge_h * 0.5f;
+                dl->AddCircleFilled(ImVec2(icx, icy), icon_r, (acol & 0x00FFFFFFu) | 0x44000000u, 16);
+                dl->AddCircle(ImVec2(icx, icy), icon_r, acol, 16, 1.1f * scale);
+                if (attr_id == 3) {
+                    // Lightning bolt glyph
+                    ImVec2 p1(icx + icon_r * 0.15f, icy - icon_r * 0.70f);
+                    ImVec2 p2(icx - icon_r * 0.42f, icy + icon_r * 0.08f);
+                    ImVec2 p3(icx + icon_r * 0.08f, icy + icon_r * 0.08f);
+                    ImVec2 p4(icx - icon_r * 0.18f, icy + icon_r * 0.72f);
+                    dl->AddLine(p1, p2, acol, 1.6f * scale);
+                    dl->AddLine(p2, p3, acol, 1.6f * scale);
+                    dl->AddLine(p3, p4, acol, 1.6f * scale);
+                } else if (attr_id == 1) {
+                    // Flame teardrop
+                    ImVec2 pts[4] = {
+                        ImVec2(icx, icy - icon_r * 0.65f),
+                        ImVec2(icx + icon_r * 0.48f, icy + icon_r * 0.18f),
+                        ImVec2(icx, icy + icon_r * 0.62f),
+                        ImVec2(icx - icon_r * 0.48f, icy + icon_r * 0.18f),
+                    };
+                    dl->AddConvexPolyFilled(pts, 4, acol);
+                } else {
+                    // Crisp elemental diamond
+                    ImVec2 pts[4] = {
+                        ImVec2(icx, icy - icon_r * 0.58f),
+                        ImVec2(icx + icon_r * 0.52f, icy),
+                        ImVec2(icx, icy + icon_r * 0.58f),
+                        ImVec2(icx - icon_r * 0.52f, icy),
+                    };
+                    dl->AddConvexPolyFilled(pts, 4, acol);
+                }
+                dl->AddText(font, wfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
+                            IM_COL32(255, 240, 232, 255), wtxt);
+                cur_y = std::max(cur_y, by) + badge_h + 2.0f * scale;
+            }
+        } else if (show_weak && e.scanned && e.weak_mask != 0) {
             struct WeakDef { uint32_t bit; const char* lbl; ImU32 col; };
             static const WeakDef kWeaks[] = {
                 {1u << 1,  "FIRE", IM_COL32(255, 110,  70, 245)},

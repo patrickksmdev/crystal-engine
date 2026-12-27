@@ -325,6 +325,7 @@ void save_settings() {
 }
 
 int g_active_tab = 0;  // 0=Video, 1=Audio, 2=Input, 3=Mods, 4=Cheats
+int g_preview_hold_frames = 0;  // temporarily fade F1 menu while adjusting visual sliders
 crystal_ui::UiFonts g_fonts{};
 
 void apply_style(float scale) {
@@ -648,9 +649,13 @@ void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout old_layout,
 }
 
 void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
-    // Stronger dark scrim over the game frame so menus stay crisp and readable.
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
-                                                  IM_COL32(5, 7, 11, 212));
+    const bool previewing = (g_preview_hold_frames > 0);
+    if (g_preview_hold_frames > 0) g_preview_hold_frames--;
+
+    // Fade scrim and menu while dragging visual sliders so shader/color changes are easy to judge.
+    ImGui::GetBackgroundDrawList()->AddRectFilled(
+        ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
+        IM_COL32(5, 7, 11, previewing ? 20 : 212));
 
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
     const float margin = 28.0f * scale;
@@ -662,11 +667,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::SetNextWindowPos(win_pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
 
+    if (previewing) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.28f);
     bool open = g_open.load(std::memory_order_relaxed);
     if (!ImGui::Begin("##crystal_engine_overlay", &open,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove)) {
         ImGui::End();
+        if (previewing) ImGui::PopStyleVar();
         if (!open) crystal_menu_close();
         return;
     }
@@ -890,6 +897,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                   "Controls strength of the active post-process filter.",
                                   &post_pct, 0.0f, 100.0f, "%.0f%%", false, scale, &post_changed);
             if (post_changed) {
+                g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
                 float it = std::clamp(post_pct / 100.0f, 0.0f, 1.0f);
                 g_post_shader_intensity.store(it, std::memory_order_release);
                 nvn::postprocess::set_intensity(it);
@@ -903,6 +911,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                   "Adjust color vibrance (100% = original).",
                                   &sat_pct, 0.0f, 200.0f, "%.0f%%", false, scale, &sat_changed);
             if (sat_changed) {
+                g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
                 float v = std::clamp(sat_pct / 100.0f, 0.0f, 2.0f);
                 g_post_saturation.store(v, std::memory_order_release);
                 nvn::postprocess::set_saturation(v);
@@ -914,6 +923,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                   "Adjust image contrast (100% = original).",
                                   &con_pct, 50.0f, 150.0f, "%.0f%%", false, scale, &con_changed);
             if (con_changed) {
+                g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
                 float v = std::clamp(con_pct / 100.0f, 0.5f, 1.5f);
                 g_post_contrast.store(v, std::memory_order_release);
                 nvn::postprocess::set_contrast(v);
@@ -925,6 +935,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                   "Adjust brightness curve (1.00 = original).",
                                   &gam_val, 0.5f, 2.0f, "%.2f", false, scale, &gam_changed);
             if (gam_changed) {
+                g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
                 float v = std::clamp(gam_val, 0.5f, 2.0f);
                 g_post_gamma.store(v, std::memory_order_release);
                 nvn::postprocess::set_gamma(v);
@@ -1347,6 +1358,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     }
 
     ImGui::End();
+    if (previewing) ImGui::PopStyleVar();
     if (!open) crystal_menu_close();
 }
 

@@ -926,6 +926,89 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
     return 0;
 }
 
+static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
+    switch (ctype) {
+    case 9:   return CRYSTAL_ST_POISON;
+    case 10:  return CRYSTAL_ST_BLIND;
+    case 6:   return CRYSTAL_ST_SILENCE;
+    case 7:   return CRYSTAL_ST_SLEEP;
+    case 8:   return CRYSTAL_ST_PARALYSIS;
+    case 517: return CRYSTAL_ST_STOP;
+    case 409: return CRYSTAL_ST_SLOW;
+    case 11:  return CRYSTAL_ST_PETRIFY;
+    case 12:  return CRYSTAL_ST_CONFUSE;
+    case 410: return CRYSTAL_ST_BERSERK;
+    case 401: return CRYSTAL_ST_TOAD;
+    case 402: return CRYSTAL_ST_MINI;
+    case 32:  return CRYSTAL_ST_OLD;
+    case 34:  return CRYSTAL_ST_ZOMBIE;
+    case 15:  return CRYSTAL_ST_HASTE;
+    case 412: return CRYSTAL_ST_PROTECT;
+    case 19:  return CRYSTAL_ST_SHELL;
+    case 413: return CRYSTAL_ST_REFLECT;
+    case 25:  return CRYSTAL_ST_REGEN;
+    case 14:  return CRYSTAL_ST_BLINK;
+    default:
+        if (sys_type == 1) return CRYSTAL_ST_DEBUFF_OTHER;
+        if (sys_type == 2) return CRYSTAL_ST_BUFF_OTHER;
+        return CRYSTAL_ST_NONE;
+    }
+}
+
+static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons, uint8_t max_out) {
+    if (!param || !g_game_profile || g_game_profile->weak_vtable_off < 0x20 || !out_icons || max_out == 0) {
+        return 0;
+    }
+    uint64_t vt = LD64(param);
+    if (vt < 0x10000ull) return 0;
+    // ConfirmedConditionList is 2 virtual slots (0x20 bytes) before ConfirmedResistanceAttributeList.
+    uint64_t cond_voff = g_game_profile->weak_vtable_off - 0x20u;
+    uint64_t fn_ptr = LD64(vt + cond_voff);
+    uint64_t mi_ptr = LD64(vt + cond_voff + 8);
+    if (fn_ptr < 0x10000ull) return 0;
+    GuestFn fn = ff_resolve_addr(fn_ptr);
+    if (!fn) fn = dispatch_lookup(fn_ptr);
+    if (!fn) return 0;
+
+    Cpu sv = *c;
+    c->x[0] = param;
+    c->x[1] = mi_ptr;
+    c->pc = fn_ptr;
+    fn(c);
+    uint64_t clist = c->x[0];
+    *c = sv;
+    if (clist < 0x10000ull) return 0;
+
+    // List<Condition>: _items at +0x10, _size at +0x18
+    uint64_t items = LD64(clist + 0x10);
+    int32_t cnt = (int32_t)LD32(clist + 0x18);
+    if (items < 0x10000ull || cnt <= 0 || cnt > 64) return 0;
+
+    uint8_t out_n = 0;
+    for (int32_t i = 0; i < cnt && out_n < max_out; i++) {
+        uint64_t cond = LD64(items + 0x20 + (uint64_t)i * 8);
+        if (cond < 0x10000ull) continue;
+        // MasterData<Condition> holds raw CSV int fields in the int[] array at +0x18 (len at +0x18, data at +0x20).
+        uint64_t arr = LD64(cond + 0x18);
+        uint32_t arr_len = (arr >= 0x10000ull) ? LD32(arr + 0x18) : 0;
+        int32_t ctype = 0, sys_type = 0;
+        if (arr_len >= 4) {
+            ctype = (int32_t)LD32(arr + 0x24);     // index 1: condition_type
+            sys_type = (int32_t)LD32(arr + 0x28);  // index 2: system_type
+        } else {
+            ctype = (int32_t)LD32(cond + 0x10);
+        }
+        uint8_t icon = ff_map_condition_icon(ctype, sys_type);
+        if (icon == CRYSTAL_ST_NONE) continue;
+        int dup = 0;
+        for (uint8_t k = 0; k < out_n; k++) {
+            if (out_icons[k] == icon) { dup = 1; break; }
+        }
+        if (!dup) out_icons[out_n++] = icon;
+    }
+    return out_n;
+}
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -1116,6 +1199,12 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
         out[out_n].weak_mask = weak_mask;
+        out[out_n].status_count = 0;
+        memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
+        if (crystal_menu_enemy_status() && param) {
+            out[out_n].status_count = ff_read_enemy_statuses(
+                c, param, out[out_n].status_icons, CRYSTAL_MAX_ENEMY_STATUS);
+        }
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
@@ -1451,6 +1540,12 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
         out[out_n].weak_mask = weak_mask;
+        out[out_n].status_count = 0;
+        memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
+        if (crystal_menu_enemy_status() && param) {
+            out[out_n].status_count = ff_read_enemy_statuses(
+                c, param, out[out_n].status_icons, CRYSTAL_MAX_ENEMY_STATUS);
+        }
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';

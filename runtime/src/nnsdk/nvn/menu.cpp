@@ -66,7 +66,8 @@ std::atomic<bool> g_enemy_hp{false};             // FF4/FF5/FF6: show world-spac
 std::atomic<bool> g_enemy_hp_text{false};        // FF4/FF5/FF6: show enemy HP numbers above bar
 std::atomic<bool> g_require_libra{false};        // FF4/FF5/FF6: hide HP info until Libra/Scan is used
 std::atomic<bool> g_libra_bestiary{false};       // FF4/FF5/FF6: also reveal monsters unlocked in Bestiary
-std::atomic<bool> g_enemy_weak{false};           // FF4/FF5/FF6: show enemy elemental weaknesses
+std::atomic<bool> g_enemy_weak{false};           // FF1-FF6: show enemy elemental weaknesses
+std::atomic<bool> g_enemy_status{false};         // FF1-FF6: show enemy active status icons
 std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/drop items
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
@@ -231,6 +232,8 @@ void load_settings_once() {
                     g_libra_bestiary.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "enemy_weak") {
                     g_enemy_weak.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "enemy_status") {
+                    g_enemy_status.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "enemy_loot") {
                     g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "enemy_blue") {
@@ -299,6 +302,7 @@ void save_settings() {
         fprintf(f, "require_libra=%d\n", g_require_libra.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "libra_bestiary=%d\n", g_libra_bestiary.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "enemy_weak=%d\n", g_enemy_weak.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "enemy_status=%d\n", g_enemy_status.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1014,9 +1018,20 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                         "##enemy_weak",
                         "Show Enemy Weaknesses",
                         "Display elemental weakness tags beneath enemies in battle (FF I - VI; respects Require Libra on II-VI).",
-                        &enemy_weak, false, g_fonts, scale,
-                        (g_game_profile->master_get_data_fn != 0) || has_libra || has_blue)) {
+                        &enemy_weak, false, g_fonts, scale, true)) {
                     g_enemy_weak.store(enemy_weak, std::memory_order_release);
+                    save_settings();
+                }
+            }
+            if (g_game_profile->weak_vtable_off >= 0x20u) {
+                bool enemy_status = g_enemy_status.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##enemy_status",
+                        "Show Enemy Status Icons",
+                        "Display active buff and debuff vector icons beneath enemies in battle (FF I - VI).",
+                        &enemy_status, false, g_fonts, scale,
+                        (g_game_profile->master_get_data_fn != 0) || has_libra || has_blue)) {
+                    g_enemy_status.store(enemy_status, std::memory_order_release);
                     save_settings();
                 }
             }
@@ -1331,6 +1346,11 @@ bool crystal_menu_libra_bestiary(void) {
 bool crystal_menu_enemy_weak(void) {
     load_settings_once();
     return g_enemy_weak.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_enemy_status(void) {
+    load_settings_once();
+    return g_enemy_status.load(std::memory_order_relaxed);
 }
 
 bool crystal_menu_enemy_loot(void) {
@@ -1811,6 +1831,137 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
     ImGui::PopStyleColor(2);
 }
 
+void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind) {
+    const float t = std::max(1.1f, r * 0.22f);
+    ImU32 bg = IM_COL32(14, 16, 26, 225);
+    ImU32 fg = IM_COL32(235, 235, 240, 255);
+    ImU32 rim = IM_COL32(110, 120, 145, 210);
+    bool is_buff = (kind >= CRYSTAL_ST_HASTE && kind <= CRYSTAL_ST_BLINK) || kind == CRYSTAL_ST_BUFF_OTHER;
+    switch (kind) {
+    case CRYSTAL_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
+    case CRYSTAL_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
+    case CRYSTAL_ST_SILENCE:   fg = IM_COL32(124, 200, 255, 255); rim = IM_COL32(82, 145, 205, 230); break;
+    case CRYSTAL_ST_SLEEP:     fg = IM_COL32(196, 158, 255, 255); rim = IM_COL32(145, 108, 210, 230); break;
+    case CRYSTAL_ST_PARALYSIS: fg = IM_COL32(255, 224, 85, 255);  rim = IM_COL32(215, 175, 45, 230); break;
+    case CRYSTAL_ST_STOP:      fg = IM_COL32(255, 112, 72, 255);  rim = IM_COL32(215, 75, 45, 230); break;
+    case CRYSTAL_ST_SLOW:      fg = IM_COL32(255, 166, 62, 255);  rim = IM_COL32(210, 122, 35, 230); break;
+    case CRYSTAL_ST_PETRIFY:   fg = IM_COL32(182, 190, 202, 255); rim = IM_COL32(125, 132, 144, 230); break;
+    case CRYSTAL_ST_CONFUSE:   fg = IM_COL32(255, 110, 199, 255); rim = IM_COL32(205, 70, 150, 230); break;
+    case CRYSTAL_ST_BERSERK:   fg = IM_COL32(255, 78, 78, 255);   rim = IM_COL32(210, 48, 48, 230); break;
+    case CRYSTAL_ST_TOAD:      fg = IM_COL32(95, 225, 185, 255);  rim = IM_COL32(60, 170, 140, 230); break;
+    case CRYSTAL_ST_MINI:      fg = IM_COL32(255, 155, 195, 255); rim = IM_COL32(205, 108, 150, 230); break;
+    case CRYSTAL_ST_OLD:       fg = IM_COL32(210, 170, 125, 255); rim = IM_COL32(160, 120, 80, 230); break;
+    case CRYSTAL_ST_ZOMBIE:    fg = IM_COL32(160, 205, 95, 255);  rim = IM_COL32(115, 155, 62, 230); break;
+    case CRYSTAL_ST_HASTE:     fg = IM_COL32(74, 235, 255, 255);  rim = IM_COL32(55, 190, 220, 240); break;
+    case CRYSTAL_ST_PROTECT:   fg = IM_COL32(92, 184, 255, 255);  rim = IM_COL32(65, 142, 225, 240); break;
+    case CRYSTAL_ST_SHELL:     fg = IM_COL32(198, 125, 255, 255); rim = IM_COL32(150, 88, 220, 240); break;
+    case CRYSTAL_ST_REFLECT:   fg = IM_COL32(212, 248, 255, 255); rim = IM_COL32(125, 212, 240, 240); break;
+    case CRYSTAL_ST_REGEN:     fg = IM_COL32(79, 240, 139, 255);  rim = IM_COL32(52, 195, 105, 240); break;
+    case CRYSTAL_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
+    default:
+        fg = is_buff ? IM_COL32(90, 235, 155, 255) : IM_COL32(255, 108, 92, 255);
+        rim = fg;
+        break;
+    }
+
+    dl->AddCircleFilled(ImVec2(cx, cy), r, bg, 16);
+    dl->AddCircle(ImVec2(cx, cy), r, rim, 16, std::max(1.0f, r * 0.16f));
+
+    const float s = r * 0.56f;
+    switch (kind) {
+    case CRYSTAL_ST_POISON:
+        dl->AddCircleFilled(ImVec2(cx - s * 0.35f, cy + s * 0.25f), s * 0.38f, fg, 10);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.35f, cy + s * 0.15f), s * 0.26f, fg, 10);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.02f, cy - s * 0.42f), s * 0.22f, fg, 10);
+        break;
+    case CRYSTAL_ST_BLIND:
+        dl->AddEllipse(ImVec2(cx, cy), ImVec2(s * 0.95f, s * 0.52f), fg, 0.0f, 12, t);
+        dl->AddCircleFilled(ImVec2(cx, cy), s * 0.24f, fg, 8);
+        dl->AddLine(ImVec2(cx - s * 0.8f, cy + s * 0.7f), ImVec2(cx + s * 0.8f, cy - s * 0.7f), fg, t * 1.1f);
+        break;
+    case CRYSTAL_ST_SILENCE:
+        dl->AddCircle(ImVec2(cx, cy - s * 0.08f), s * 0.62f, fg, 12, t);
+        dl->AddLine(ImVec2(cx - s * 0.65f, cy + s * 0.65f), ImVec2(cx + s * 0.65f, cy - s * 0.65f), fg, t * 1.1f);
+        break;
+    case CRYSTAL_ST_SLEEP:
+        dl->AddLine(ImVec2(cx - s * 0.55f, cy - s * 0.55f), ImVec2(cx + s * 0.55f, cy - s * 0.55f), fg, t);
+        dl->AddLine(ImVec2(cx + s * 0.55f, cy - s * 0.55f), ImVec2(cx - s * 0.55f, cy + s * 0.55f), fg, t);
+        dl->AddLine(ImVec2(cx - s * 0.55f, cy + s * 0.55f), ImVec2(cx + s * 0.55f, cy + s * 0.55f), fg, t);
+        break;
+    case CRYSTAL_ST_PARALYSIS:
+        dl->AddLine(ImVec2(cx + s * 0.25f, cy - s * 0.78f), ImVec2(cx - s * 0.35f, cy + s * 0.05f), fg, t);
+        dl->AddLine(ImVec2(cx - s * 0.35f, cy + s * 0.05f), ImVec2(cx + s * 0.35f, cy + s * 0.05f), fg, t);
+        dl->AddLine(ImVec2(cx + s * 0.35f, cy + s * 0.05f), ImVec2(cx - s * 0.25f, cy + s * 0.78f), fg, t);
+        break;
+    case CRYSTAL_ST_STOP:
+        dl->AddRectFilled(ImVec2(cx - s * 0.52f, cy - s * 0.62f), ImVec2(cx - s * 0.14f, cy + s * 0.62f), fg);
+        dl->AddRectFilled(ImVec2(cx + s * 0.14f, cy - s * 0.62f), ImVec2(cx + s * 0.52f, cy + s * 0.62f), fg);
+        break;
+    case CRYSTAL_ST_SLOW:
+        dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy - s * 0.45f), ImVec2(cx + s * 0.55f, cy - s * 0.45f), ImVec2(cx, cy + s * 0.10f), fg);
+        dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy + s * 0.05f), ImVec2(cx + s * 0.55f, cy + s * 0.05f), ImVec2(cx, cy + s * 0.60f), fg);
+        break;
+    case CRYSTAL_ST_HASTE:
+        dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy + s * 0.45f), ImVec2(cx + s * 0.55f, cy + s * 0.45f), ImVec2(cx, cy - s * 0.10f), fg);
+        dl->AddTriangleFilled(ImVec2(cx - s * 0.55f, cy - s * 0.05f), ImVec2(cx + s * 0.55f, cy - s * 0.05f), ImVec2(cx, cy - s * 0.60f), fg);
+        break;
+    case CRYSTAL_ST_PETRIFY: {
+        ImVec2 pts[4] = {ImVec2(cx, cy - s * 0.78f), ImVec2(cx + s * 0.72f, cy), ImVec2(cx, cy + s * 0.78f), ImVec2(cx - s * 0.72f, cy)};
+        dl->AddConvexPolyFilled(pts, 4, fg);
+        dl->AddLine(ImVec2(cx - s * 0.25f, cy - s * 0.35f), ImVec2(cx + s * 0.22f, cy + s * 0.35f), bg, t * 0.9f);
+        break;
+    }
+    case CRYSTAL_ST_CONFUSE:
+        dl->AddCircle(ImVec2(cx, cy), s * 0.58f, fg, 12, t);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.18f, cy - s * 0.18f), s * 0.22f, fg, 8);
+        break;
+    case CRYSTAL_ST_BERSERK:
+        dl->AddTriangleFilled(ImVec2(cx, cy - s * 0.78f), ImVec2(cx + s * 0.68f, cy + s * 0.62f), ImVec2(cx - s * 0.68f, cy + s * 0.62f), fg);
+        break;
+    case CRYSTAL_ST_PROTECT: {
+        ImVec2 pts[5] = {
+            ImVec2(cx - s * 0.60f, cy - s * 0.62f),
+            ImVec2(cx + s * 0.60f, cy - s * 0.62f),
+            ImVec2(cx + s * 0.52f, cy + s * 0.15f),
+            ImVec2(cx, cy + s * 0.76f),
+            ImVec2(cx - s * 0.52f, cy + s * 0.15f),
+        };
+        dl->AddConvexPolyFilled(pts, 5, fg);
+        break;
+    }
+    case CRYSTAL_ST_SHELL:
+        dl->AddCircle(ImVec2(cx, cy + s * 0.15f), s * 0.62f, fg, 14, t);
+        dl->AddCircle(ImVec2(cx, cy + s * 0.15f), s * 0.32f, fg, 10, t);
+        break;
+    case CRYSTAL_ST_REFLECT: {
+        ImVec2 pts[4] = {ImVec2(cx, cy - s * 0.75f), ImVec2(cx + s * 0.68f, cy), ImVec2(cx, cy + s * 0.75f), ImVec2(cx - s * 0.68f, cy)};
+        dl->AddPolyline(pts, 4, fg, ImDrawFlags_Closed, t);
+        dl->AddLine(ImVec2(cx - s * 0.32f, cy + s * 0.32f), ImVec2(cx + s * 0.32f, cy - s * 0.32f), fg, t * 0.9f);
+        break;
+    }
+    case CRYSTAL_ST_REGEN:
+        dl->AddRectFilled(ImVec2(cx - s * 0.20f, cy - s * 0.68f), ImVec2(cx + s * 0.20f, cy + s * 0.68f), fg);
+        dl->AddRectFilled(ImVec2(cx - s * 0.68f, cy - s * 0.20f), ImVec2(cx + s * 0.68f, cy + s * 0.20f), fg);
+        break;
+    case CRYSTAL_ST_BLINK:
+        dl->AddCircle(ImVec2(cx - s * 0.25f, cy), s * 0.45f, rim, 10, t * 0.9f);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.25f, cy), s * 0.42f, fg, 10);
+        break;
+    case CRYSTAL_ST_MINI:
+        dl->AddCircle(ImVec2(cx, cy), s * 0.68f, rim, 10, t * 0.8f);
+        dl->AddCircleFilled(ImVec2(cx, cy), s * 0.24f, fg, 8);
+        break;
+    case CRYSTAL_ST_TOAD:
+        dl->AddCircleFilled(ImVec2(cx, cy + s * 0.14f), s * 0.56f, fg, 12);
+        dl->AddCircleFilled(ImVec2(cx - s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
+        break;
+    default:
+        dl->AddCircleFilled(ImVec2(cx, cy), s * 0.42f, fg, 10);
+        break;
+    }
+}
+
 void draw_enemy_atb_bars(VkExtent2D extent) {
     const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed) &&
                           g_game_profile && g_game_profile->atb_update_gauge != 0;
@@ -1818,13 +1969,15 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
     const bool show_hp_text = show_hp && g_enemy_hp_text.load(std::memory_order_relaxed);
     const bool show_weak = g_enemy_weak.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->weak_vtable_off != 0;
+    const bool show_status = g_enemy_status.load(std::memory_order_relaxed) &&
+                             g_game_profile && g_game_profile->weak_vtable_off >= 0x20u;
     const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->master_get_data_fn != 0;
     const bool show_blue = g_enemy_blue.load(std::memory_order_relaxed) &&
                            g_game_profile && g_game_profile->id &&
                            (strcmp(g_game_profile->id, "ff5") == 0 ||
                             strcmp(g_game_profile->id, "ff6") == 0);
-    if (!show_atb && !show_hp && !show_weak && !show_loot && !show_blue) return;
+    if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue) return;
     CrystalEnemyAtbEntry local[CRYSTAL_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1893,6 +2046,18 @@ void draw_enemy_atb_bars(VkExtent2D extent) {
                 dl->AddRectFilled(f_min, f_max, fill_col, rounding * 0.6f);
             }
             cur_y += atb_h + pad + gap;
+        }
+        if (show_status && e.status_count > 0) {
+            const float sr = 6.5f * scale;
+            const float gap = 3.0f * scale;
+            const float total_w = (float)e.status_count * (sr * 2.0f) + (float)(e.status_count - 1) * gap;
+            float sx = cx - total_w * 0.5f + sr;
+            float sy = cur_y + sr + 2.0f * scale;
+            for (int si = 0; si < e.status_count && si < CRYSTAL_MAX_ENEMY_STATUS; si++) {
+                draw_status_icon(dl, sx, sy, sr, e.status_icons[si]);
+                sx += sr * 2.0f + gap;
+            }
+            cur_y += sr * 2.0f + 4.0f * scale;
         }
         if (show_weak && e.scanned && e.weak_mask != 0) {
             struct WeakDef { uint32_t bit; const char* lbl; ImU32 col; };
@@ -1986,6 +2151,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         (g_enemy_atb.load(std::memory_order_relaxed) ||
          g_enemy_hp.load(std::memory_order_relaxed) ||
          g_enemy_weak.load(std::memory_order_relaxed) ||
+         g_enemy_status.load(std::memory_order_relaxed) ||
          g_enemy_loot.load(std::memory_order_relaxed) ||
          g_enemy_blue.load(std::memory_order_relaxed))) {
         std::lock_guard lock(g_atb_mu);

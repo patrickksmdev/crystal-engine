@@ -143,6 +143,9 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Separa `k_<g>_bestiary_maps` (chave `CurrentMapId` em `udm + 0x80` — separa os mapas-múndi individuais em FF4/FF5/FF6!) e `k_<g>_bestiary_areas` (chave `CurrentAreaId` em `udm + 0x7c` — união dos encontros aleatórios da dungeon, cobrindo áreas divididas como `area=81` no FF5).
   - Reaproveita `PictureBookClient::GetPictureBooks` via `ff_bestiary_collect_released()` e atualiza em `ff_udm_area_id_hook` (throttle 500 ms) e `ff_udm_update_chest_hook` (imediato), com invalidação ao sair de batalha (`ff_scanned_clear`).
   - Exibe `Bestiary: X/Y` no mesmo mini-overlay dos baús (roxo enquanto falta monstro, verde ao completar). Validado in-game.
+- [x] **Ícones vetoriais de status ativos / buffs e debuffs nos inimigos (FF I–VI, `F1 → Mods` → `UI OVERLAYS` → `Show Enemy Status Icons`, desligado por padrão):**
+  - Lê `ConfirmedConditionList()` via vtable (`weak_vtable_off - 0x20` em todos os 6 jogos) nos snapshots **ATB (FF IV–VI)** e **Turn (FF I–III)**, extraindo `condition_type` / `system_type` de `MasterData<Condition>`.
+  - Desenha ícones vetoriais descritivos em `ImDrawList` (`draw_status_icon()` em `menu.cpp`) com fundo circular translúcido logo abaixo da barra de HP/ATB (Poison, Blind, Silence, Sleep, Paralysis, Stop, Slow, Petrify, Confuse, Berserk, Toad, Mini, Old, Zombie, Haste, Protect, Shell, Reflect, Regen, Blink). Validado in-game.
 
 ## Comandos úteis
 ```bash

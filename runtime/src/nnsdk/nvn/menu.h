@@ -38,6 +38,7 @@ bool crystal_menu_libra_bestiary(void);
 bool crystal_menu_enemy_weak(void);
 bool crystal_menu_enemy_loot(void);
 bool crystal_menu_enemy_blue(void);
+bool crystal_menu_enemy_status(void);
 bool crystal_menu_skip_logos(void);
 bool crystal_menu_treasure_overlay(void);
 bool crystal_menu_bestiary_overlay(void);
@@ -48,6 +49,34 @@ bool crystal_menu_drop_100(void);
 bool crystal_menu_steal_100(void);
 
 #define CRYSTAL_MAX_ENEMY_ATB 16
+#define CRYSTAL_MAX_ENEMY_STATUS 8
+
+// Compact enemy status icon kinds (drawn as vector icons via ImDrawList).
+enum {
+    CRYSTAL_ST_NONE      = 0,
+    CRYSTAL_ST_POISON    = 1,
+    CRYSTAL_ST_BLIND     = 2,
+    CRYSTAL_ST_SILENCE   = 3,
+    CRYSTAL_ST_SLEEP     = 4,
+    CRYSTAL_ST_PARALYSIS = 5,
+    CRYSTAL_ST_STOP      = 6,
+    CRYSTAL_ST_SLOW      = 7,
+    CRYSTAL_ST_PETRIFY   = 8,
+    CRYSTAL_ST_CONFUSE   = 9,
+    CRYSTAL_ST_BERSERK   = 10,
+    CRYSTAL_ST_TOAD      = 11,
+    CRYSTAL_ST_MINI      = 12,
+    CRYSTAL_ST_OLD       = 13,
+    CRYSTAL_ST_ZOMBIE    = 14,
+    CRYSTAL_ST_HASTE     = 15,
+    CRYSTAL_ST_PROTECT   = 16,
+    CRYSTAL_ST_SHELL     = 17,
+    CRYSTAL_ST_REFLECT   = 18,
+    CRYSTAL_ST_REGEN     = 19,
+    CRYSTAL_ST_BLINK     = 20,
+    CRYSTAL_ST_DEBUFF_OTHER = 21,
+    CRYSTAL_ST_BUFF_OTHER   = 22,
+};
 typedef struct {
     float ratio;      // 0.0f .. 1.0f
     float screen_x;   // normalized 0.0f .. 1.0f (left to right)
@@ -64,6 +93,8 @@ typedef struct {
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
     uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
+    uint8_t status_count;
+    uint8_t status_icons[CRYSTAL_MAX_ENEMY_STATUS];
 } CrystalEnemyAtbEntry;
 
 typedef struct {

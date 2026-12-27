@@ -867,6 +867,46 @@ int run_shell_stream(const std::string& cmd, BuildState& st, FILE* logf,
     return WIFEXITED(wstatus) ? WEXITSTATUS(wstatus) : -1;
 }
 
+#define CRYSTAL_GAMELIB_ABI 1
+
+static void fnv1a_file(const std::string& path, uint64_t& h, bool& any) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    any = true;
+    unsigned char buf[4096];
+    size_t n = 0;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) {
+        for (size_t i = 0; i < n; i++) {
+            h ^= (uint64_t)buf[i];
+            h *= 1099511628211ull;
+        }
+    }
+    fclose(f);
+}
+
+static uint64_t compute_codegen_hash(const RepoPaths& paths, bool& ok) {
+    uint64_t h = 14695981039346656037ull;
+    ok = false;
+    fnv1a_file(paths.repo_root + "/tools/gen.py", h, ok);
+    fnv1a_file(paths.repo_root + "/tools/lifter.py", h, ok);
+    fnv1a_file(paths.repo_root + "/tools/fix_jumptables.py", h, ok);
+    fnv1a_file(paths.repo_root + "/tools/eh_instrument.py", h, ok);
+    fnv1a_file(paths.repo_root + "/runtime/src/cpu.h", h, ok);
+    return h;
+}
+
+static void write_gamelib_meta(const RepoPaths& paths, const std::string& so_path) {
+    bool ok = false;
+    uint64_t hash = compute_codegen_hash(paths, ok);
+    std::string meta_path = so_path + ".meta";
+    FILE* f = fopen(meta_path.c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "abi=%d\n", CRYSTAL_GAMELIB_ABI);
+    fprintf(f, "codegen=%016llx\n", (unsigned long long)(ok ? hash : 0ull));
+    fprintf(f, "engine=%s\n", CRYSTAL_ENGINE_VERSION);
+    fclose(f);
+}
+
 void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                  bool do_gen, bool do_jt, bool do_eh, bool do_compile, bool clean_rebuild) {
     st.join_if_finished();
@@ -1040,6 +1080,7 @@ void start_build(BuildState& st, RepoPaths paths, GameEntry entry,
                     "\"$CRYSTAL_CC\" -shared -Wl,--allow-shlib-undefined '" + obj_dir + "'/*.o -o '" + out_so + "'";
             }
             if (!run_step("Compiling libcrystal_game.so", c5, true)) return;
+            write_gamelib_meta(paths, out_so);
         }
 
         st.progress.store(1.0f);
@@ -1302,7 +1343,49 @@ void apply_crystal_style() {
 extern "C" {
 
 bool echo_gamelib_needs_update(const char* game_dir, char* out_reason, size_t out_size) {
-    (void)game_dir; (void)out_reason; (void)out_size;
+    if (!game_dir || !game_dir[0]) return false;
+    const char* env_lib = getenv("CRYSTAL_GAME_LIB");
+    if (!env_lib || !env_lib[0]) env_lib = getenv("ECHO_GAME_LIB");
+    std::vector<std::string> candidates;
+    if (env_lib && env_lib[0]) candidates.push_back(std::string(env_lib) + ".meta");
+    candidates.push_back(std::string(game_dir) + "/libcrystal_game.so.meta");
+    candidates.push_back(get_exe_dir() + "/libcrystal_game.so.meta");
+
+    std::string meta_path;
+    for (const auto& p : candidates) {
+        if (file_ok(p)) { meta_path = p; break; }
+    }
+    if (meta_path.empty()) return false;  // legacy pre-stamp .so: don't force rebuild
+
+    FILE* f = fopen(meta_path.c_str(), "rb");
+    if (!f) return false;
+    int meta_abi = -1;
+    uint64_t meta_hash = 0;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        if (strncmp(line, "abi=", 4) == 0) meta_abi = atoi(line + 4);
+        else if (strncmp(line, "codegen=", 8) == 0) meta_hash = strtoull(line + 8, nullptr, 16);
+    }
+    fclose(f);
+
+    if (meta_abi >= 0 && meta_abi != CRYSTAL_GAMELIB_ABI) {
+        if (out_reason && out_size > 0) {
+            snprintf(out_reason, out_size, "Game library ABI updated (%d -> %d). Rebuild required.",
+                     meta_abi, CRYSTAL_GAMELIB_ABI);
+        }
+        return true;
+    }
+    if (meta_hash != 0) {
+        RepoPaths paths = detect_paths(game_dir);
+        bool ok = false;
+        uint64_t cur_hash = compute_codegen_hash(paths, ok);
+        if (ok && cur_hash != meta_hash) {
+            if (out_reason && out_size > 0) {
+                snprintf(out_reason, out_size, "Recompiler codegen updated. Rebuild recommended.");
+            }
+            return true;
+        }
+    }
     return false;
 }
 

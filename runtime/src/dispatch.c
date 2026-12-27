@@ -563,12 +563,14 @@ static int32_t g_scanned_monster_ids[512];
 static int g_scanned_monster_count = 0;
 static int g_bestiary_synced = 0;
 static int32_t g_bestiary_last_area = -1;
+static int32_t g_bestiary_last_map = -1;
 static uint64_t g_bestiary_last_ms = 0;
 
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
     g_bestiary_synced = 0;
     g_bestiary_last_area = -1;
+    g_bestiary_last_map = -1;
 }
 
 static int ff_scanned_contains(int32_t monster_id) {
@@ -1906,31 +1908,47 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     crystal_treasure_set_snapshot(&snap);
 }
 
-static const BestiaryEntry *ff_bestiary_table(int *out_count) {
+static const BestiaryEntry *ff_bestiary_maps_table(int *out_count) {
     if (!g_game_profile || !g_game_profile->id) { *out_count = 0; return NULL; }
     const char *id = g_game_profile->id;
-    if (strcmp(id, "ff1") == 0) { *out_count = (int)(sizeof(k_ff1_bestiary) / sizeof(k_ff1_bestiary[0])); return k_ff1_bestiary; }
-    if (strcmp(id, "ff2") == 0) { *out_count = (int)(sizeof(k_ff2_bestiary) / sizeof(k_ff2_bestiary[0])); return k_ff2_bestiary; }
-    if (strcmp(id, "ff3") == 0) { *out_count = (int)(sizeof(k_ff3_bestiary) / sizeof(k_ff3_bestiary[0])); return k_ff3_bestiary; }
-    if (strcmp(id, "ff4") == 0) { *out_count = (int)(sizeof(k_ff4_bestiary) / sizeof(k_ff4_bestiary[0])); return k_ff4_bestiary; }
-    if (strcmp(id, "ff5") == 0) { *out_count = (int)(sizeof(k_ff5_bestiary) / sizeof(k_ff5_bestiary[0])); return k_ff5_bestiary; }
-    if (strcmp(id, "ff6") == 0) { *out_count = (int)(sizeof(k_ff6_bestiary) / sizeof(k_ff6_bestiary[0])); return k_ff6_bestiary; }
+    if (strcmp(id, "ff1") == 0) { *out_count = (int)(sizeof(k_ff1_bestiary_maps) / sizeof(k_ff1_bestiary_maps[0])); return k_ff1_bestiary_maps; }
+    if (strcmp(id, "ff2") == 0) { *out_count = (int)(sizeof(k_ff2_bestiary_maps) / sizeof(k_ff2_bestiary_maps[0])); return k_ff2_bestiary_maps; }
+    if (strcmp(id, "ff3") == 0) { *out_count = (int)(sizeof(k_ff3_bestiary_maps) / sizeof(k_ff3_bestiary_maps[0])); return k_ff3_bestiary_maps; }
+    if (strcmp(id, "ff4") == 0) { *out_count = (int)(sizeof(k_ff4_bestiary_maps) / sizeof(k_ff4_bestiary_maps[0])); return k_ff4_bestiary_maps; }
+    if (strcmp(id, "ff5") == 0) { *out_count = (int)(sizeof(k_ff5_bestiary_maps) / sizeof(k_ff5_bestiary_maps[0])); return k_ff5_bestiary_maps; }
+    if (strcmp(id, "ff6") == 0) { *out_count = (int)(sizeof(k_ff6_bestiary_maps) / sizeof(k_ff6_bestiary_maps[0])); return k_ff6_bestiary_maps; }
+    *out_count = 0;
+    return NULL;
+}
+
+static const BestiaryEntry *ff_bestiary_areas_table(int *out_count) {
+    if (!g_game_profile || !g_game_profile->id) { *out_count = 0; return NULL; }
+    const char *id = g_game_profile->id;
+    if (strcmp(id, "ff1") == 0) { *out_count = (int)(sizeof(k_ff1_bestiary_areas) / sizeof(k_ff1_bestiary_areas[0])); return k_ff1_bestiary_areas; }
+    if (strcmp(id, "ff2") == 0) { *out_count = (int)(sizeof(k_ff2_bestiary_areas) / sizeof(k_ff2_bestiary_areas[0])); return k_ff2_bestiary_areas; }
+    if (strcmp(id, "ff3") == 0) { *out_count = (int)(sizeof(k_ff3_bestiary_areas) / sizeof(k_ff3_bestiary_areas[0])); return k_ff3_bestiary_areas; }
+    if (strcmp(id, "ff4") == 0) { *out_count = (int)(sizeof(k_ff4_bestiary_areas) / sizeof(k_ff4_bestiary_areas[0])); return k_ff4_bestiary_areas; }
+    if (strcmp(id, "ff5") == 0) { *out_count = (int)(sizeof(k_ff5_bestiary_areas) / sizeof(k_ff5_bestiary_areas[0])); return k_ff5_bestiary_areas; }
+    if (strcmp(id, "ff6") == 0) { *out_count = (int)(sizeof(k_ff6_bestiary_areas) / sizeof(k_ff6_bestiary_areas[0])); return k_ff6_bestiary_areas; }
     *out_count = 0;
     return NULL;
 }
 
 static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     if (!crystal_menu_bestiary_overlay() || !g_game_profile || udm < 0x10000ull) {
-        if (g_bestiary_last_area != -1) {
+        if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1) {
             g_bestiary_last_area = -1;
+            g_bestiary_last_map = -1;
             crystal_bestiary_clear();
         }
         return;
     }
     int32_t area_id = (int32_t)LD32(udm + 0x7c);
-    if (area_id <= 0) {
-        if (g_bestiary_last_area != 0) {
+    int32_t map_id  = (int32_t)LD32(udm + 0x80);
+    if (area_id <= 0 && map_id <= 0) {
+        if (g_bestiary_last_area != 0 || g_bestiary_last_map != 0) {
             g_bestiary_last_area = 0;
+            g_bestiary_last_map = 0;
             crystal_bestiary_clear();
         }
         return;
@@ -1938,24 +1956,47 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
-    if (!force && area_id == g_bestiary_last_area && now_ms - g_bestiary_last_ms < 500ull) {
+    if (!force && area_id == g_bestiary_last_area && map_id == g_bestiary_last_map &&
+        now_ms - g_bestiary_last_ms < 500ull) {
         return;
     }
+    int changed = (area_id != g_bestiary_last_area || map_id != g_bestiary_last_map);
     g_bestiary_last_area = area_id;
+    g_bestiary_last_map = map_id;
     g_bestiary_last_ms = now_ms;
 
+    // 1) Prefer world-map table keyed by map_id (separates FF4/FF5/FF6 worlds).
     int count = 0;
-    const BestiaryEntry *tbl = ff_bestiary_table(&count);
-    if (!tbl || count <= 0) {
-        crystal_bestiary_clear();
-        return;
-    }
-
+    uint16_t key = 0;
+    const char *mode = "none";
+    const BestiaryEntry *tbl = ff_bestiary_maps_table(&count);
     int32_t total = 0;
-    for (int i = 0; i < count; i++) {
-        if ((int32_t)tbl[i].area_id == area_id) total++;
+    if (tbl && count > 0 && map_id > 0) {
+        for (int i = 0; i < count; i++) {
+            if ((int32_t)tbl[i].key_id == map_id) total++;
+        }
+        if (total > 0) {
+            key = (uint16_t)map_id;
+            mode = "map";
+        }
+    }
+    // 2) Fall back to dungeon-area table keyed by area_id.
+    if (total <= 0 && area_id > 0) {
+        tbl = ff_bestiary_areas_table(&count);
+        if (tbl && count > 0) {
+            for (int i = 0; i < count; i++) {
+                if ((int32_t)tbl[i].key_id == area_id) total++;
+            }
+            if (total > 0) {
+                key = (uint16_t)area_id;
+                mode = "area";
+            }
+        }
     }
     if (total <= 0) {
+        if (changed) {
+            LOG("[bestiary] map=%d area=%d -> no encounters\n", map_id, area_id);
+        }
         crystal_bestiary_clear();
         return;
     }
@@ -1965,7 +2006,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
 
     int32_t found = 0;
     for (int i = 0; i < count; i++) {
-        if ((int32_t)tbl[i].area_id != area_id) continue;
+        if (tbl[i].key_id != key) continue;
         int32_t mid = (int32_t)tbl[i].monster_id;
         for (int j = 0; j < n_rel; j++) {
             if (released[j] == mid) {
@@ -1973,6 +2014,11 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
                 break;
             }
         }
+    }
+
+    if (changed) {
+        LOG("[bestiary] map=%d area=%d mode=%s -> %d/%d (released=%d)\n",
+            map_id, area_id, mode, found, total, n_rel);
     }
 
     CrystalBestiarySnapshot snap;

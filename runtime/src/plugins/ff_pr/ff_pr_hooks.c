@@ -904,6 +904,9 @@ static void ff_user_data_chars_hook(Cpu *c, uint64_t addr) {
         ((strcmp(g_game_profile->id, "ff5") == 0 && addr == 0x7102bbd190ull) ||
          (strcmp(g_game_profile->id, "ff6") == 0 && addr == 0x7102d46f10ull))) {
         g_user_data_mgr = c->x[0];
+        if (strcmp(g_game_profile->id, "ff5") == 0) {
+            ff5_run_live_refresh(c);
+        }
     }
     orig(c);
 }
@@ -2252,6 +2255,9 @@ static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) 
     int32_t before = (lot >= 0x10000ull) ? (int32_t)LD32(lot + move_off) : 0;
     orig(c);
     if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0) return;
+    if (strcmp(game_id, "ff5") == 0) {
+        ff5_run_live_refresh(c);
+    }
     if (lot < 0x10000ull || !LD8(lot + en_off)) return;  // respect in-game toggle OFF
     float mult = crystal_menu_enc_mult();
     if (mult == 1.0f || mult <= 0.0f) return;

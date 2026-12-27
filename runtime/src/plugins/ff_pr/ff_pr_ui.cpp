@@ -15,9 +15,8 @@
 
 #include "imgui.h"
 
-// Defined in nnsdk/nvn/menu.cpp & plugins/ff_pr/ff_pr_hooks.c
+// Defined in nnsdk/nvn/menu.cpp
 extern "C" void crystal_menu_ensure_settings_loaded(void);
-extern "C" void crystal_ff5_request_live_refresh(void);
 
 namespace {
 
@@ -558,25 +557,23 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_ff5_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
-        draw_section_label("FF V GAMEPLAY MODS", fonts, scale, false);
+        draw_section_label("FF V GAMEPLAY MODS", fonts, scale, true);
         bool mp = g_ff5_master_passives.load(std::memory_order_relaxed);
         if (crystal_ui::setting_toggle_row(
                 "##ff5_master_passives",
                 "Mastered Job Passives on All Jobs",
-                "Keep passive abilities from mastered jobs active regardless of current job.",
+                "Keep passive abilities from mastered jobs active regardless of current job. Switch job to refresh.",
                 &mp, false, fonts, scale, true)) {
             g_ff5_master_passives.store(mp, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         bool ms = g_ff5_master_stats.load(std::memory_order_relaxed);
         if (crystal_ui::setting_toggle_row(
                 "##ff5_master_stats",
                 "Mastered Job Stat Bonuses on All Jobs",
-                "Keep highest Strength/Agility/Vitality/Magic bonuses from mastered jobs on any job.",
+                "Keep highest Strength/Agility/Vitality/Magic bonuses from mastered jobs on any job. Switch job to refresh.",
                 &ms, false, fonts, scale, true)) {
             g_ff5_master_stats.store(ms, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         bool all_eq = g_ff5_all_equip.load(std::memory_order_relaxed);
@@ -601,10 +598,9 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
         if (crystal_ui::setting_toggle_row(
                 "##ff5_any_job_blue",
                 "Learn Blue Magic on Any Job",
-                "Grant the Blue Mage innate Learning passive to every job.",
+                "Grant the Blue Mage innate Learning passive to every job. Switch job to refresh.",
                 &any_blue, false, fonts, scale, false)) {
             g_ff5_any_job_blue.store(any_blue, std::memory_order_release);
-            crystal_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
         ImGui::EndChild();

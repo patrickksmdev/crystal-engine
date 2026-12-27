@@ -29,161 +29,21 @@ static GuestFn ff5_resolve_orig(const char *sym_name) {
     return fn;
 }
 
-#define FF5_MAX_CACHED_CHARS 8
-typedef struct {
-    uint64_t job_info;
-    uint64_t owner_ref;
-    uint64_t owner;
-    uint32_t job_id;
-    uint8_t applied_master;
-    uint8_t applied_blue;
-} FF5CachedChar;
-
-static FF5CachedChar g_ff5_chars[FF5_MAX_CACHED_CHARS];
-static int g_ff5_char_count = 0;
-static volatile int g_ff5_live_refresh_pending = 0;
-
-void crystal_ff5_request_live_refresh(void) {
-    __atomic_store_n(&g_ff5_live_refresh_pending, 1, __ATOMIC_RELEASE);
-}
-
-static FF5CachedChar *ff5_cache_char(uint64_t job_info, uint64_t owner_ref, uint32_t job_id) {
-    if (job_info < 0x10000ull || owner_ref < 0x10000ull) return NULL;
-    uint64_t owner = LD64(owner_ref);
-    if (owner < 0x10000ull) return NULL;
-    for (int i = 0; i < g_ff5_char_count; i++) {
-        if (g_ff5_chars[i].owner == owner) {
-            g_ff5_chars[i].job_info = job_info;
-            g_ff5_chars[i].owner_ref = owner_ref;
-            g_ff5_chars[i].job_id = job_id;
-            return &g_ff5_chars[i];
-        }
-    }
-    if (g_ff5_char_count < FF5_MAX_CACHED_CHARS) {
-        FF5CachedChar *e = &g_ff5_chars[g_ff5_char_count++];
-        memset(e, 0, sizeof(*e));
-        e->job_info = job_info;
-        e->owner_ref = owner_ref;
-        e->owner = owner;
-        e->job_id = job_id;
-        return e;
-    }
-    return NULL;
-}
-
-static __thread int g_ff5_in_passive_hook = 0;
-static __thread int g_ff5_in_stat_hook = 0;
-
-static void ff5_run_live_refresh(Cpu *c) {
-    if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
-    if (!__atomic_exchange_n(&g_ff5_live_refresh_pending, 0, __ATOMIC_ACQ_REL)) return;
-    if (g_ff5_char_count <= 0) {
-        LOG("[ff5-mod] live refresh skipped: no cached characters yet\n");
-        return;
-    }
-    GuestFn fn_rm = ff5_resolve_orig("f_7102b21d90");
-    GuestFn fn_add = ff5_resolve_orig("f_7102b229b0");
-    GuestFn fn_stat = ff5_resolve_orig("f_7102b23600");
-    if (!fn_rm || !fn_add) return;
-
-    const bool want_master = crystal_menu_ff5_master_passives();
-    const bool want_blue = crystal_menu_ff5_any_job_blue();
-    const bool want_stats = crystal_menu_ff5_master_stats();
-    GuestFn get_param = g_game_profile->ff5_get_param_helper
-                            ? ff5_resolve_orig("f_7102c94cc0")
-                            : NULL;
-    static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
-
-    Cpu saved = *c;
-    // Use a fresh guest stack slot as the OwnedCharacterData** ref parameter.
-    // (The original c->x[1] passed to AddPassive/ChangeParameter is a transient stack address.)
-    uint64_t ref_sp = (saved.sp - 32ull) & ~15ull;
-    uint64_t ref_slot = ref_sp + 8ull;
-    int refreshed = 0;
-
-    g_ff5_in_passive_hook = 1;
-    g_ff5_in_stat_hook = 1;
-    for (int i = 0; i < g_ff5_char_count; i++) {
-        FF5CachedChar *ch = &g_ff5_chars[i];
-        if (ch->job_info < 0x10000ull || ch->owner < 0x10000ull) continue;
-        const uint32_t jid = ch->job_id;
-        ST64(ref_slot, ch->owner);
-        // Always remove current + extra passives before re-adding so AddPassive
-        // never throws a duplicate-key exception or leaves stale passives behind.
-        *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = jid;
-        c->pc = 0x7102b21d90ull; fn_rm(c);
-        if (jid != 1u && jid != 22u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
-            c->pc = 0x7102b21d90ull; fn_rm(c);
-            ch->applied_master = 0;
-        }
-        if (jid != 19u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 19u;
-            c->pc = 0x7102b21d90ull; fn_rm(c);
-            ch->applied_blue = 0;
-        }
-        // Re-apply current job's passives + enabled extra passives.
-        *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = jid;
-        c->pc = 0x7102b229b0ull; fn_add(c);
-        if (want_master && jid != 1u && jid != 22u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
-            c->pc = 0x7102b229b0ull; fn_add(c);
-            ch->applied_master = 1;
-        }
-        if (want_blue && jid != 19u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 19u;
-            c->pc = 0x7102b229b0ull; fn_add(c);
-            ch->applied_blue = 1;
-        }
-        // Refresh job stat bonuses if ChangeParameter is available.
-        if (fn_stat) {
-            *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = jid;
-            c->pc = 0x7102b23600ull; fn_stat(c);
-            if (want_stats && jid != 1u && jid != 22u && get_param) {
-                uint64_t param_container = LD64(ch->owner + 0x80);
-                if (param_container >= 0x10000ull) {
-                    *c = saved; c->sp = ref_sp; c->x[0] = param_container; c->x[1] = 0;
-                    c->pc = g_game_profile->ff5_get_param_helper; get_param(c);
-                    uint64_t param_obj = c->x[0];
-                    if (param_obj >= 0x10000ull) {
-                        int32_t job_stats[4];
-                        for (int k = 0; k < 4; k++) job_stats[k] = (int32_t)LD32(param_obj + kStatOffsets[k]);
-                        *c = saved; c->sp = ref_sp; c->x[0] = ch->job_info; c->x[1] = ref_slot; c->x[2] = 1u;
-                        c->pc = 0x7102b23600ull; fn_stat(c);
-                        for (int k = 0; k < 4; k++) {
-                            int32_t cur = (int32_t)LD32(param_obj + kStatOffsets[k]);
-                            if (job_stats[k] > cur) ST32(param_obj + kStatOffsets[k], (uint32_t)job_stats[k]);
-                        }
-                    }
-                }
-            }
-        }
-        refreshed++;
-    }
-    g_ff5_in_passive_hook = 0;
-    g_ff5_in_stat_hook = 0;
-    *c = saved;
-    LOG("[ff5-mod] live refresh applied for %d/%d character(s) (master=%d blue=%d stats=%d)\n",
-        refreshed, g_ff5_char_count, want_master ? 1 : 0, want_blue ? 1 : 0, want_stats ? 1 : 0);
-}
-
 static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const char *label) {
+    static __thread int in_hook = 0;
     static int log_count = 0;
     GuestFn orig = ff5_resolve_orig(sym_name);
     if (!orig) return;
 
-    if (!g_game_profile || g_game_profile->ff5_add_passive == 0 || g_ff5_in_passive_hook) {
+    if (!g_game_profile || g_game_profile->ff5_add_passive == 0 || in_hook) {
         orig(c);
         return;
     }
     uint32_t job_id = (uint32_t)c->x[2];
-    const bool is_add = (addr == g_game_profile->ff5_add_passive);
-    FF5CachedChar *ch = is_add ? ff5_cache_char(c->x[0], c->x[1], job_id) : NULL;
     const bool do_master = (job_id != 1u && job_id != 22u && crystal_menu_ff5_master_passives());
     const bool do_blue = (job_id != 19u && crystal_menu_ff5_any_job_blue());
     if (!do_master && !do_blue) {
         orig(c);
-        if (ch) { ch->applied_master = 0; ch->applied_blue = 0; }
         return;
     }
 
@@ -194,7 +54,7 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
     uint64_t owner = orig_x1 ? LD64(orig_x1) : 0;
     uint64_t eq_list = owner ? LD64(owner + 0x20) : 0;
     int32_t cnt_before = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
-    g_ff5_in_passive_hook = 1;
+    in_hook = 1;
     orig(c);
     eq_list = owner ? LD64(owner + 0x20) : 0;
     int32_t cnt_after_job = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
@@ -216,15 +76,11 @@ static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const 
         c->pc = addr;
         orig(c);
     }
-    if (ch) {
-        ch->applied_master = do_master ? 1 : 0;
-        ch->applied_blue = do_blue ? 1 : 0;
-    }
     eq_list = owner ? LD64(owner + 0x20) : 0;
     int32_t cnt_after_master = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
     c->x[30] = orig_x30;
     c->sp = orig_sp;
-    g_ff5_in_passive_hook = 0;
+    in_hook = 0;
     if (log_count++ < 20) {
         LOG("[ff5-mod] %s passives for job %u (master=%d blue=%d eq_abilities: %d -> %d -> %d)\n",
             label, job_id, do_master ? 1 : 0, do_blue ? 1 : 0,
@@ -263,12 +119,11 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     if (!orig) orig = ff5_resolve_orig("f_7102b23600");
     if (!orig) return;
 
-    if (!g_game_profile || g_game_profile->ff5_change_parameter != 0x7102b23600ull || g_ff5_in_stat_hook) {
+    if (!g_game_profile || g_game_profile->ff5_change_parameter != 0x7102b23600ull || in_hook) {
         orig(c);
         return;
     }
     uint32_t job_id = (uint32_t)c->x[2];
-    ff5_cache_char(c->x[0], c->x[1], job_id);
     if (job_id == 1u || job_id == 22u || !crystal_menu_ff5_master_stats()) {
         orig(c);
         return;
@@ -278,7 +133,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     uint64_t orig_x1 = c->x[1];
     uint64_t orig_x30 = c->x[30];
     uint64_t orig_sp = c->sp;
-    g_ff5_in_stat_hook = 1;
+    in_hook = 1;
     // 1) Apply current job's stat corrections normally.
     orig(c);
     // 2) Read the 4 job-stat correction ints via the game's Parameter helper.
@@ -336,7 +191,7 @@ void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
     }
     c->x[30] = orig_x30;
     c->sp = orig_sp;
-    g_ff5_in_stat_hook = 0;
+    in_hook = 0;
 }
 
 __attribute__((visibility("default")))
@@ -907,9 +762,6 @@ static void ff_user_data_chars_hook(Cpu *c, uint64_t addr) {
         ((strcmp(g_game_profile->id, "ff5") == 0 && addr == 0x7102bbd190ull) ||
          (strcmp(g_game_profile->id, "ff6") == 0 && addr == 0x7102d46f10ull))) {
         g_user_data_mgr = c->x[0];
-        if (strcmp(g_game_profile->id, "ff5") == 0) {
-            ff5_run_live_refresh(c);
-        }
     }
     orig(c);
 }
@@ -1063,7 +915,6 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || g_game_profile->atb_update_gauge != addr) return;
-    ff5_run_live_refresh(c);
     crystal_set_in_battle(true);
     if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() &&
          !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() &&
@@ -2211,9 +2062,6 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     uint64_t udm = c->x[0];
-    if (g_game_profile && strcmp(g_game_profile->id, "ff5") == 0) {
-        ff5_run_live_refresh(c);
-    }
     orig(c);
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
         g_user_data_mgr = udm;
@@ -2258,9 +2106,6 @@ static void ff_encounter_check_hook(Cpu *c, uint64_t addr, const char *game_id) 
     int32_t before = (lot >= 0x10000ull) ? (int32_t)LD32(lot + move_off) : 0;
     orig(c);
     if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0) return;
-    if (strcmp(game_id, "ff5") == 0) {
-        ff5_run_live_refresh(c);
-    }
     if (lot < 0x10000ull || !LD8(lot + en_off)) return;  // respect in-game toggle OFF
     float mult = crystal_menu_enc_mult();
     if (mult == 1.0f || mult <= 0.0f) return;
@@ -2282,13 +2127,5 @@ __attribute__((visibility("default"))) void f_710313ef00(Cpu *c) { ff_encounter_
 __attribute__((visibility("default"))) void f_7102e52be0(Cpu *c) { ff_encounter_check_hook(c, 0x7102e52be0ull, "ff3"); }
 __attribute__((visibility("default"))) void f_71031fce60(Cpu *c) { ff_encounter_check_hook(c, 0x71031fce60ull, "ff4"); }
 __attribute__((visibility("default"))) void f_7102f10b20(Cpu *c) { ff_encounter_check_hook(c, 0x7102f10b20ull, "ff5"); }
-__attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.UI.MenuManager::Update
-    GuestFn orig = ff_resolve_addr(0x7102d4f730ull);
-    if (!orig) return;
-    if (g_game_profile && strcmp(g_game_profile->id, "ff5") == 0) {
-        ff5_run_live_refresh(c);
-    }
-    orig(c);
-}
 __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_check_hook(c, 0x71032cff40ull, "ff6"); }
 

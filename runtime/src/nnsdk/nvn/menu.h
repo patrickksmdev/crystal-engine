@@ -40,6 +40,7 @@ bool crystal_menu_enemy_loot(void);
 bool crystal_menu_enemy_blue(void);
 bool crystal_menu_skip_logos(void);
 bool crystal_menu_treasure_overlay(void);
+bool crystal_menu_bestiary_overlay(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -75,8 +76,18 @@ typedef struct {
     uint8_t valid;
 } CrystalTreasureSnapshot;
 
+typedef struct {
+    int32_t area_id;
+    int32_t found;
+    int32_t total;
+    char area_name[64];
+    uint8_t valid;
+} CrystalBestiarySnapshot;
+
 void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot *snap);
 void crystal_treasure_clear(void);
+void crystal_bestiary_set_snapshot(const CrystalBestiarySnapshot *snap);
+void crystal_bestiary_clear(void);
 
 void crystal_enemy_atb_set_snapshot(const CrystalEnemyAtbEntry *entries, int count);
 void crystal_enemy_atb_clear(void);

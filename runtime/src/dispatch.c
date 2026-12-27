@@ -2,6 +2,7 @@
 #include "game_profile.h"
 #include "blue_magic_data.h"
 #include "treasure_data.h"
+#include "bestiary_data.h"
 #include "gamelib.h"
 #include <dlfcn.h>
 #include <string.h>
@@ -561,10 +562,13 @@ static int ff_is_enemy_unit(uint64_t unit_ptr) {
 static int32_t g_scanned_monster_ids[512];
 static int g_scanned_monster_count = 0;
 static int g_bestiary_synced = 0;
+static int32_t g_bestiary_last_area = -1;
+static uint64_t g_bestiary_last_ms = 0;
 
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
     g_bestiary_synced = 0;
+    g_bestiary_last_area = -1;
 }
 
 static int ff_scanned_contains(int32_t monster_id) {
@@ -582,34 +586,34 @@ static void ff_scanned_add(int32_t monster_id) {
     }
 }
 
-static void ff_bestiary_sync_once(Cpu *c) {
-    if (g_bestiary_synced || !crystal_menu_libra_bestiary()) return;
-    g_bestiary_synced = 1;
+static int ff_bestiary_collect_released(Cpu *c, int32_t *out_ids, int max_ids) {
     if (!g_game_profile || !g_game_profile->picbook_instance ||
-        !g_game_profile->picbook_get_books || !g_game_profile->monster_get_id) {
-        return;
+        !g_game_profile->picbook_get_books || !g_game_profile->monster_get_id ||
+        !out_ids || max_ids <= 0) {
+        return 0;
     }
     GuestFn pb_inst = ff_resolve_addr(g_game_profile->picbook_instance);
     GuestFn pb_books = ff_resolve_addr(g_game_profile->picbook_get_books);
     GuestFn get_id = ff_resolve_addr(g_game_profile->monster_get_id);
-    if (!pb_inst || !pb_books || !get_id) return;
+    if (!pb_inst || !pb_books || !get_id) return 0;
 
+    int out_n = 0;
     Cpu saved = *c;
     c->x[0] = 0; c->x[1] = 0; c->pc = g_game_profile->picbook_instance;
     pb_inst(c);
     uint64_t inst = c->x[0];
-    if (inst < 0x10000ull) { *c = saved; return; }
+    if (inst < 0x10000ull) { *c = saved; return 0; }
 
     c->x[0] = inst; c->x[1] = 0; c->pc = g_game_profile->picbook_get_books;
     pb_books(c);
     uint64_t list = c->x[0];
-    if (list < 0x10000ull) { *c = saved; return; }
+    if (list < 0x10000ull) { *c = saved; return 0; }
 
     uint64_t items = LD64(list + 0x10);
     int32_t cnt = (int32_t)LD32(list + 0x18);
-    if (items < 0x10000ull || cnt <= 0 || cnt > 1024) { *c = saved; return; }
+    if (items < 0x10000ull || cnt <= 0 || cnt > 1024) { *c = saved; return 0; }
 
-    for (int32_t i = 0; i < cnt; i++) {
+    for (int32_t i = 0; i < cnt && out_n < max_ids; i++) {
         uint64_t pb = LD64(items + 0x20 + (uint64_t)i * 8);
         if (pb < 0x10000ull || !LD8(pb + 0x20)) continue;  // IsRelease
         uint64_t glist = LD64(pb + 0x28);  // GroupMonsters
@@ -617,15 +621,32 @@ static void ff_bestiary_sync_once(Cpu *c) {
         uint64_t gitems = LD64(glist + 0x10);
         int32_t gcnt = (int32_t)LD32(glist + 0x18);
         if (gitems < 0x10000ull || gcnt <= 0 || gcnt > 64) continue;
-        for (int32_t j = 0; j < gcnt; j++) {
+        for (int32_t j = 0; j < gcnt && out_n < max_ids; j++) {
             uint64_t m = LD64(gitems + 0x20 + (uint64_t)j * 8);
             if (m < 0x10000ull) continue;
             c->x[0] = m; c->x[1] = 0; c->pc = g_game_profile->monster_get_id;
             get_id(c);
-            ff_scanned_add((int32_t)c->x[0]);
+            int32_t mid = (int32_t)c->x[0];
+            if (mid <= 0) continue;
+            int dup = 0;
+            for (int k = 0; k < out_n; k++) {
+                if (out_ids[k] == mid) { dup = 1; break; }
+            }
+            if (!dup) out_ids[out_n++] = mid;
         }
     }
     *c = saved;
+    return out_n;
+}
+
+static void ff_bestiary_sync_once(Cpu *c) {
+    if (g_bestiary_synced || !crystal_menu_libra_bestiary()) return;
+    g_bestiary_synced = 1;
+    int32_t ids[512];
+    int n = ff_bestiary_collect_released(c, ids, 512);
+    for (int i = 0; i < n; i++) {
+        ff_scanned_add(ids[i]);
+    }
 }
 
 static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
@@ -1885,6 +1906,85 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     crystal_treasure_set_snapshot(&snap);
 }
 
+static const BestiaryEntry *ff_bestiary_table(int *out_count) {
+    if (!g_game_profile || !g_game_profile->id) { *out_count = 0; return NULL; }
+    const char *id = g_game_profile->id;
+    if (strcmp(id, "ff1") == 0) { *out_count = (int)(sizeof(k_ff1_bestiary) / sizeof(k_ff1_bestiary[0])); return k_ff1_bestiary; }
+    if (strcmp(id, "ff2") == 0) { *out_count = (int)(sizeof(k_ff2_bestiary) / sizeof(k_ff2_bestiary[0])); return k_ff2_bestiary; }
+    if (strcmp(id, "ff3") == 0) { *out_count = (int)(sizeof(k_ff3_bestiary) / sizeof(k_ff3_bestiary[0])); return k_ff3_bestiary; }
+    if (strcmp(id, "ff4") == 0) { *out_count = (int)(sizeof(k_ff4_bestiary) / sizeof(k_ff4_bestiary[0])); return k_ff4_bestiary; }
+    if (strcmp(id, "ff5") == 0) { *out_count = (int)(sizeof(k_ff5_bestiary) / sizeof(k_ff5_bestiary[0])); return k_ff5_bestiary; }
+    if (strcmp(id, "ff6") == 0) { *out_count = (int)(sizeof(k_ff6_bestiary) / sizeof(k_ff6_bestiary[0])); return k_ff6_bestiary; }
+    *out_count = 0;
+    return NULL;
+}
+
+static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
+    if (!crystal_menu_bestiary_overlay() || !g_game_profile || udm < 0x10000ull) {
+        if (g_bestiary_last_area != -1) {
+            g_bestiary_last_area = -1;
+            crystal_bestiary_clear();
+        }
+        return;
+    }
+    int32_t area_id = (int32_t)LD32(udm + 0x7c);
+    if (area_id <= 0) {
+        if (g_bestiary_last_area != 0) {
+            g_bestiary_last_area = 0;
+            crystal_bestiary_clear();
+        }
+        return;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
+    if (!force && area_id == g_bestiary_last_area && now_ms - g_bestiary_last_ms < 500ull) {
+        return;
+    }
+    g_bestiary_last_area = area_id;
+    g_bestiary_last_ms = now_ms;
+
+    int count = 0;
+    const BestiaryEntry *tbl = ff_bestiary_table(&count);
+    if (!tbl || count <= 0) {
+        crystal_bestiary_clear();
+        return;
+    }
+
+    int32_t total = 0;
+    for (int i = 0; i < count; i++) {
+        if ((int32_t)tbl[i].area_id == area_id) total++;
+    }
+    if (total <= 0) {
+        crystal_bestiary_clear();
+        return;
+    }
+
+    int32_t released[512];
+    int n_rel = ff_bestiary_collect_released(c, released, 512);
+
+    int32_t found = 0;
+    for (int i = 0; i < count; i++) {
+        if ((int32_t)tbl[i].area_id != area_id) continue;
+        int32_t mid = (int32_t)tbl[i].monster_id;
+        for (int j = 0; j < n_rel; j++) {
+            if (released[j] == mid) {
+                found++;
+                break;
+            }
+        }
+    }
+
+    CrystalBestiarySnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.area_id = area_id;
+    snap.found = found;
+    snap.total = total;
+    ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
+    snap.valid = 1u;
+    crystal_bestiary_set_snapshot(&snap);
+}
+
 static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -1893,6 +1993,7 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
         g_user_data_mgr = udm;
         ff_treasure_refresh(c, udm, 0);
+        ff_bestiary_refresh(c, udm, 0);
     }
 }
 
@@ -1904,6 +2005,7 @@ static void ff_udm_update_chest_hook(Cpu *c, uint64_t addr, const char *game_id)
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
         g_user_data_mgr = udm;
         ff_treasure_refresh(c, udm, 1);
+        ff_bestiary_refresh(c, udm, 1);
     }
 }
 

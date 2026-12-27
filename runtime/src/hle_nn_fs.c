@@ -15,6 +15,7 @@ typedef struct {
     char name[256];
     char root[1024];
     bool enabled;
+    uint64_t hit_count;
 } ModEntry;
 
 static pthread_mutex_t g_mods_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -23,18 +24,33 @@ static char g_mods_dir[1024] = "./mods";
 static ModEntry g_mods[MAX_MODS];
 static int g_mod_count = 0;
 
-static void get_disabled_mods_path(char *out, size_t n) {
-    const char *data = getenv("NIER_DATA");
-    if (data && data[0]) {
-        snprintf(out, n, "%s/disabled_mods.txt", data);
-    } else {
-        snprintf(out, n, "./disabled_mods.txt");
-    }
+static const char *get_data_dir(void) {
+    const char *data = getenv("CRYSTAL_DATA");
+    if (!data || !data[0]) data = getenv("NIER_DATA");
+    return (data && data[0]) ? data : NULL;
 }
 
-static bool is_name_in_disabled_file(const char *name) {
-    char path[1024];
-    get_disabled_mods_path(path, sizeof path);
+static void mkdir_p(const char *path) {
+    if (!path || !path[0]) return;
+    char tmp[1024];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    size_t len = strlen(tmp);
+    while (len > 1 && tmp[len - 1] == '/') tmp[--len] = '\0';
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
+static void get_disabled_mods_path(char *out, size_t n) {
+    snprintf(out, n, "%s/disabled_mods.txt", g_mods_dir);
+}
+
+static bool name_in_file(const char *path, const char *name) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
     char line[512];
@@ -51,10 +67,25 @@ static bool is_name_in_disabled_file(const char *name) {
     return found;
 }
 
+static bool is_name_in_disabled_file_locked(const char *name) {
+    char path[1088];
+    get_disabled_mods_path(path, sizeof path);
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        return name_in_file(path, name);
+    }
+    const char *legacy_data = get_data_dir();
+    if (legacy_data) {
+        char legacy[1088];
+        snprintf(legacy, sizeof legacy, "%s/disabled_mods.txt", legacy_data);
+        return name_in_file(legacy, name);
+    }
+    return false;
+}
+
 static void save_disabled_mods_locked(void) {
-    const char *data = getenv("NIER_DATA");
-    if (data && data[0]) mkdir(data, 0755);
-    char path[1024];
+    mkdir_p(g_mods_dir);
+    char path[1088];
     get_disabled_mods_path(path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) return;
@@ -71,25 +102,22 @@ static int cmp_mod_entry(const void *a, const void *b) {
 }
 
 static void get_saves_dir(char *out, size_t n) {
-    const char *data = getenv("CRYSTAL_DATA");
-    if (!data || !data[0]) data = getenv("NIER_DATA");
+    const char *data = get_data_dir();
     const char *game_id = (g_game_profile && g_game_profile->id && g_game_profile->id[0])
                               ? g_game_profile->id
                               : NULL;
     char base[1024];
-    if (data && data[0]) {
-        mkdir(data, 0755);
+    if (data) {
         snprintf(base, sizeof base, "%s/saves", data);
     } else {
         snprintf(base, sizeof base, "./saves");
     }
-    mkdir(base, 0755);
     if (game_id) {
         snprintf(out, n, "%s/%s", base, game_id);
-        mkdir(out, 0755);
     } else {
         snprintf(out, n, "%s", base);
     }
+    mkdir_p(out);
 }
 
 static void scan_mods_locked(void) {
@@ -98,26 +126,23 @@ static void scan_mods_locked(void) {
     if (env_dir && env_dir[0]) {
         snprintf(g_mods_dir, sizeof g_mods_dir, "%s", env_dir);
     } else {
-        const char *data = getenv("CRYSTAL_DATA");
-        if (!data || !data[0]) data = getenv("NIER_DATA");
+        const char *data = get_data_dir();
         const char *game_id = (g_game_profile && g_game_profile->id && g_game_profile->id[0])
                                   ? g_game_profile->id
                                   : NULL;
         char base[1024];
-        if (data && data[0]) {
-            mkdir(data, 0755);
+        if (data) {
             snprintf(base, sizeof base, "%s/mods", data);
         } else {
             snprintf(base, sizeof base, "./mods");
         }
-        mkdir(base, 0755);
         if (game_id) {
             snprintf(g_mods_dir, sizeof g_mods_dir, "%s/%s", base, game_id);
         } else {
             snprintf(g_mods_dir, sizeof g_mods_dir, "%s", base);
         }
     }
-    mkdir(g_mods_dir, 0755);
+    mkdir_p(g_mods_dir);
 
     g_mod_count = 0;
     DIR *d = opendir(g_mods_dir);
@@ -145,7 +170,8 @@ static void scan_mods_locked(void) {
         } else {
             snprintf(m->root, sizeof m->root, "%s", mod_path);
         }
-        m->enabled = !is_name_in_disabled_file(m->name);
+        m->enabled = !is_name_in_disabled_file_locked(m->name);
+        m->hit_count = 0;
     }
     closedir(d);
 
@@ -205,10 +231,32 @@ void crystal_fs_mod_set_enabled(int index, bool enabled) {
     pthread_mutex_unlock(&g_mods_mu);
 }
 
+uint64_t crystal_fs_mod_hit_count(int index) {
+    ensure_mods_loaded();
+    pthread_mutex_lock(&g_mods_mu);
+    uint64_t hits = (index >= 0 && index < g_mod_count) ? g_mods[index].hit_count : 0;
+    pthread_mutex_unlock(&g_mods_mu);
+    return hits;
+}
+
 void crystal_fs_reload_mods(void) {
     pthread_mutex_lock(&g_mods_mu);
     scan_mods_locked();
     pthread_mutex_unlock(&g_mods_mu);
+}
+
+static bool has_parent_traversal(const char *rel) {
+    if (!rel) return false;
+    const char *p = rel;
+    while (*p) {
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0')) {
+            return true;
+        }
+        const char *slash = strchr(p, '/');
+        if (!slash) break;
+        p = slash + 1;
+    }
+    return false;
 }
 
 static bool is_rom_path(const char *guest_path, const char **out_rel) {
@@ -227,27 +275,31 @@ static void join_rel(char *out, size_t n, const char *root, const char *rel) {
     }
 }
 
-static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **out_mod) {
-    ensure_mods_loaded();
-    pthread_mutex_lock(&g_mods_mu);
-    for (int i = g_mod_count - 1; i >= 0; i--) {
-        if (!g_mods[i].enabled) continue;
-        char candidate[1024];
-        join_rel(candidate, sizeof candidate, g_mods[i].root, rel);
-        struct stat st;
-        if (stat(candidate, &st) == 0) {
-            snprintf(out, n, "%s", candidate);
-            if (out_mod) *out_mod = g_mods[i].name;
-            pthread_mutex_unlock(&g_mods_mu);
-            return true;
+static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **out_mod, int *out_mod_idx) {
+    if (out_mod) *out_mod = NULL;
+    if (out_mod_idx) *out_mod_idx = -1;
+    if (!has_parent_traversal(rel)) {
+        ensure_mods_loaded();
+        pthread_mutex_lock(&g_mods_mu);
+        for (int i = g_mod_count - 1; i >= 0; i--) {
+            if (!g_mods[i].enabled) continue;
+            char candidate[1024];
+            join_rel(candidate, sizeof candidate, g_mods[i].root, rel);
+            struct stat st;
+            if (stat(candidate, &st) == 0) {
+                snprintf(out, n, "%s", candidate);
+                if (out_mod) *out_mod = g_mods[i].name;
+                if (out_mod_idx) *out_mod_idx = i;
+                pthread_mutex_unlock(&g_mods_mu);
+                return true;
+            }
         }
+        pthread_mutex_unlock(&g_mods_mu);
     }
-    pthread_mutex_unlock(&g_mods_mu);
 
     char base[1024];
     snprintf(base, sizeof base, "%s/romfs", g_game_dir);
     join_rel(out, n, base, rel);
-    if (out_mod) *out_mod = NULL;
     struct stat st;
     return stat(out, &st) == 0;
 }
@@ -255,7 +307,7 @@ static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **
 static void map_fs_path(const char *guest_path, char *out, size_t n) {
     const char *rel = NULL;
     if (is_rom_path(guest_path, &rel)) {
-        resolve_rom_path(rel, out, n, NULL);
+        resolve_rom_path(rel, out, n, NULL, NULL);
     } else {
         char saves_dir[1024];
         get_saves_dir(saves_dir, sizeof saves_dir);
@@ -342,9 +394,10 @@ HLE_FUNC("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", hle_fs_open_file) {
     int mode = (int)c->x[2];
     const char *rel = NULL;
     const char *mod_name = NULL;
+    int mod_idx = -1;
     char host[1024];
     if (is_rom_path(path, &rel)) {
-        resolve_rom_path(rel, host, sizeof host, &mod_name);
+        resolve_rom_path(rel, host, sizeof host, &mod_name, &mod_idx);
     } else {
         map_fs_path(path, host, sizeof host);
     }
@@ -357,6 +410,13 @@ HLE_FUNC("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", hle_fs_open_file) {
         return;
     }
     if (mod_name) {
+        if (mod_idx >= 0) {
+            pthread_mutex_lock(&g_mods_mu);
+            if (mod_idx < g_mod_count && strcmp(g_mods[mod_idx].name, mod_name) == 0) {
+                g_mods[mod_idx].hit_count++;
+            }
+            pthread_mutex_unlock(&g_mods_mu);
+        }
         LOG("[fs] OpenFile(%s) -> ok [mod: %s]\n", path, mod_name);
     } else {
         LOG("[fs] OpenFile(%s) -> ok\n", path);

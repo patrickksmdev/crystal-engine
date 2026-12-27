@@ -36,6 +36,7 @@ int crystal_fs_mod_count(void);
 const char* crystal_fs_mod_name(int index);
 bool crystal_fs_mod_enabled(int index);
 void crystal_fs_mod_set_enabled(int index, bool enabled);
+uint64_t crystal_fs_mod_hit_count(int index);
 void crystal_fs_reload_mods(void);
 bool crystal_present_overlay_frame(void);
 }
@@ -76,9 +77,12 @@ std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
 std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
+std::atomic<bool> g_bestiary_overlay{false};     // FF1-FF6: show area bestiary counter mini-overlay
 std::atomic<bool> g_in_battle{false};            // set by game-thread BattleProgressATB hooks
 std::mutex g_treasure_mu;
 CrystalTreasureSnapshot g_treasure_snap{};
+std::mutex g_bestiary_mu;
+CrystalBestiarySnapshot g_bestiary_snap{};
 std::mutex g_atb_mu;
 CrystalEnemyAtbEntry g_atb_entries[CRYSTAL_MAX_ENEMY_ATB];
 int g_atb_count = 0;
@@ -233,6 +237,8 @@ void load_settings_once() {
                     g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "treasure_overlay") {
                     g_treasure_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "bestiary_overlay") {
+                    g_bestiary_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "drop_100") {
                     g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "steal_100") {
@@ -296,6 +302,7 @@ void save_settings() {
         fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
@@ -1067,12 +1074,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             }
             if (g_game_profile->map_ui_get_treasure_flag != 0) {
                 bool tr_ov = g_treasure_overlay.load(std::memory_order_relaxed);
+                bool has_picbook = g_game_profile->picbook_instance != 0 &&
+                                   g_game_profile->picbook_get_books != 0 &&
+                                   g_game_profile->monster_get_id != 0;
                 if (crystal_ui::setting_toggle_row(
                         "##treasure_overlay",
                         "Show Area Chest Counter",
                         "Display a compact mini-overlay on the map with opened/total chests for the current area.",
-                        &tr_ov, false, g_fonts, scale, false)) {
+                        &tr_ov, false, g_fonts, scale, has_picbook)) {
                     g_treasure_overlay.store(tr_ov, std::memory_order_release);
+                    save_settings();
+                }
+            }
+            if (g_game_profile->picbook_instance != 0 &&
+                g_game_profile->picbook_get_books != 0 &&
+                g_game_profile->monster_get_id != 0) {
+                bool bs_ov = g_bestiary_overlay.load(std::memory_order_relaxed);
+                if (crystal_ui::setting_toggle_row(
+                        "##bestiary_overlay",
+                        "Show Area Bestiary Counter",
+                        "Display discovered/total Bestiary monsters for the current area on the map mini-overlay.",
+                        &bs_ov, false, g_fonts, scale, false)) {
+                    g_bestiary_overlay.store(bs_ov, std::memory_order_release);
                     save_settings();
                 }
             }
@@ -1134,6 +1157,18 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::TextColored(crystal_ui::kTextDim, "%s", crystal_fs_mods_dir());
         ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine();
+        if (crystal_ui::secondary_button("Open Folder##mods", ImVec2(0, 0))) {
+            const char* dir = crystal_fs_mods_dir();
+            if (dir && dir[0]) {
+                pid_t pid = fork();
+                if (pid == 0) {
+                    char* const argv[] = {(char*)"xdg-open", (char*)dir, nullptr};
+                    execvp("xdg-open", argv);
+                    _exit(127);
+                }
+            }
+        }
+        ImGui::SameLine();
         if (crystal_ui::secondary_button("Refresh##mods", ImVec2(0, 0))) {
             crystal_fs_reload_mods();
         }
@@ -1144,9 +1179,17 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         } else {
             for (int i = 0; i < count; i++) {
                 bool en = crystal_fs_mod_enabled(i);
+                const uint64_t hits = crystal_fs_mod_hit_count(i);
                 char id_buf[32];
+                char desc_buf[64];
                 snprintf(id_buf, sizeof id_buf, "##mod_%d", i);
-                if (crystal_ui::setting_toggle_row(id_buf, crystal_fs_mod_name(i), nullptr,
+                const char* mod_desc = nullptr;
+                if (hits > 0) {
+                    snprintf(desc_buf, sizeof desc_buf, "%llu file%s loaded this session",
+                             (unsigned long long)hits, hits == 1 ? "" : "s");
+                    mod_desc = desc_buf;
+                }
+                if (crystal_ui::setting_toggle_row(id_buf, crystal_fs_mod_name(i), mod_desc,
                                                    &en, false, g_fonts, scale, i + 1 < count)) {
                     crystal_fs_mod_set_enabled(i, en);
                 }
@@ -1310,6 +1353,11 @@ bool crystal_menu_treasure_overlay(void) {
     return g_treasure_overlay.load(std::memory_order_relaxed);
 }
 
+bool crystal_menu_bestiary_overlay(void) {
+    load_settings_once();
+    return g_bestiary_overlay.load(std::memory_order_relaxed);
+}
+
 float crystal_menu_exp_mult(void) {
     load_settings_once();
     return g_exp_mult.load(std::memory_order_relaxed);
@@ -1363,6 +1411,20 @@ void crystal_treasure_set_snapshot(const CrystalTreasureSnapshot* snap) {
 void crystal_treasure_clear(void) {
     std::lock_guard lock(g_treasure_mu);
     g_treasure_snap = {};
+}
+
+void crystal_bestiary_set_snapshot(const CrystalBestiarySnapshot* snap) {
+    std::lock_guard lock(g_bestiary_mu);
+    if (!snap) {
+        g_bestiary_snap = {};
+        return;
+    }
+    g_bestiary_snap = *snap;
+}
+
+void crystal_bestiary_clear(void) {
+    std::lock_guard lock(g_bestiary_mu);
+    g_bestiary_snap = {};
 }
 
 void crystal_set_in_battle(bool in_battle) {
@@ -1665,17 +1727,28 @@ void draw_swkbd_ui(VkExtent2D extent) {
 
 void draw_treasure_badge(VkExtent2D extent) {
     CrystalTreasureSnapshot snap;
+    CrystalBestiarySnapshot bsnap;
+    const bool show_tr = g_treasure_overlay.load(std::memory_order_relaxed);
+    const bool show_bs = g_bestiary_overlay.load(std::memory_order_relaxed);
     {
         std::lock_guard lock(g_treasure_mu);
         snap = g_treasure_snap;
     }
-    if (!snap.valid) return;
+    {
+        std::lock_guard lock(g_bestiary_mu);
+        bsnap = g_bestiary_snap;
+    }
+    const bool tr_ok = show_tr && snap.valid;
+    const bool bs_ok = show_bs && bsnap.valid && bsnap.total > 0;
+    if (!tr_ok && !bs_ok) return;
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
     ImGui::SetNextWindowPos(ImVec2(pad, pad), ImGuiCond_Always, ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowBgAlpha(0.72f);
-    const bool all_done = (snap.chests_opened >= snap.chests_total) &&
-                          (snap.hidden_opened >= snap.hidden_total);
+    const bool tr_done = !tr_ok || ((snap.chests_opened >= snap.chests_total) &&
+                                    (snap.hidden_opened >= snap.hidden_total));
+    const bool bs_done = !bs_ok || (bsnap.found >= bsnap.total);
+    const bool all_done = tr_done && bs_done;
     ImVec4 border_col = all_done ? ImVec4(0.35f, 0.85f, 0.45f, 0.80f)
                                  : ImVec4(0.95f, 0.76f, 0.34f, 0.75f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.82f));
@@ -1687,20 +1760,29 @@ void draw_treasure_badge(VkExtent2D extent) {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
-        if (snap.area_name[0]) {
-            ImGui::TextColored(ImVec4(0.86f, 0.89f, 0.94f, 0.95f), "%s", snap.area_name);
+        const char* area_name = (tr_ok && snap.area_name[0]) ? snap.area_name
+                              : (bs_ok && bsnap.area_name[0]) ? bsnap.area_name
+                              : "";
+        if (area_name[0]) {
+            ImGui::TextColored(ImVec4(0.86f, 0.89f, 0.94f, 0.95f), "%s", area_name);
         }
-        if (snap.chests_total > 0) {
+        if (tr_ok && snap.chests_total > 0) {
             bool done = snap.chests_opened >= snap.chests_total;
             ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
                                     : ImVec4(0.95f, 0.78f, 0.36f, 1.0f),
                                "Chests: %d/%d", snap.chests_opened, snap.chests_total);
         }
-        if (snap.hidden_total > 0) {
+        if (tr_ok && snap.hidden_total > 0) {
             bool done = snap.hidden_opened >= snap.hidden_total;
             ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
                                     : ImVec4(0.70f, 0.84f, 0.98f, 1.0f),
                                "Hidden: %d/%d", snap.hidden_opened, snap.hidden_total);
+        }
+        if (bs_ok) {
+            bool done = bsnap.found >= bsnap.total;
+            ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
+                                    : ImVec4(0.76f, 0.68f, 0.98f, 1.0f),
+                               "Bestiary: %d/%d", bsnap.found, bsnap.total);
         }
     }
     ImGui::End();
@@ -1910,11 +1992,15 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         has_atb = g_atb_count > 0;
     }
     bool has_treasure = false;
-    if (!menu_open && !swkbd_open &&
-        g_treasure_overlay.load(std::memory_order_relaxed) &&
-        !g_in_battle.load(std::memory_order_relaxed)) {
-        std::lock_guard lock(g_treasure_mu);
-        has_treasure = g_treasure_snap.valid != 0;
+    if (!menu_open && !swkbd_open && !g_in_battle.load(std::memory_order_relaxed)) {
+        if (g_treasure_overlay.load(std::memory_order_relaxed)) {
+            std::lock_guard lock(g_treasure_mu);
+            if (g_treasure_snap.valid) has_treasure = true;
+        }
+        if (!has_treasure && g_bestiary_overlay.load(std::memory_order_relaxed)) {
+            std::lock_guard lock(g_bestiary_mu);
+            if (g_bestiary_snap.valid && g_bestiary_snap.total > 0) has_treasure = true;
+        }
     }
     if (!menu_open && !swkbd_open && turbo <= 1 && !has_atb && !has_treasure) {
         // Keep queue empty while closed

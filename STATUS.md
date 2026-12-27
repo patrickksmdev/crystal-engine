@@ -129,6 +129,19 @@ Engine unificada de recompilação estática x86-64 Linux para a coleção *Fina
   - Vídeo/Áudio/Turbo global ficam em `$CRYSTAL_DATA/crystal_settings.ini`; todos os mods/overlays/multiplicadores ficam isolados em `$CRYSTAL_DATA/crystal_settings_<game_id>.ini` (migrando automaticamente na 1ª leitura se o arquivo por jogo ainda não existir).
 - [x] **`Skip Intro Logos` (FF I–VI, `F1 → Mods` → `TURBO MODE`, desligado por padrão, global):**
   - Hook em `Last.UI.SplashController::InitializePlaySplash` nos 6 jogos zerando `SplashLogoDatas->isEnableImage` (`+0x18`) e `isFade` (`+0x19`) diretamente (pois o IL2CPP faz inline da leitura dos campos). Pula a exibição e espera das logos da Square Enix/copyright sem alterar `SetupOptimizedMasterData()` nem a transição para a tela de título.
+- [x] **Mini-overlay de contador de baús por área (FF I–VI, `F1 → Mods` → `UI OVERLAYS` → `Show Area Chest Counter`, desligado por padrão, commit `3f66e47`):**
+  - Dados estáticos em `runtime/src/treasure_data.h` gerados por `tools/gen_treasure_data.py` a partir de `treasure_box.csv` e `area.csv` do `master_assets_all.bundle` (FF1: 249, FF2: 234, FF3: 431, FF4: 400, FF5: 280, FF6: 271; `type=1` baús e `type=2` itens escondidos).
+  - Hooks em `UserDataManager::get_CurrentAreaId` (throttle 250 ms) e `UserDataManager::UpdateOpenChestCount` (atualização imediata), lendo as flags reais do save via `MapUIManager::GetTreasureFlag(flag)` (sem arquivo separado).
+  - Resolve o nome localizado da área via `MasterManager::GetData<Area>` (`area_get_data_mi_slot`) + `MessageManager::GetMessage()` com cache de até 96 áreas.
+  - Mini-overlay discreto no canto superior esquerdo fora da batalha (`Chests: X/Y` e `Hidden: X/Y` quando houver itens escondidos; fica verde ao completar). Card `BATTLE UI OVERLAYS` renomeado para **`UI OVERLAYS`** e removidas tags `Restart` de `TURBO MODE`, `REWARD MULTIPLIERS` e `UI OVERLAYS`. Validado in-game.
+- [x] **LayeredFS por jogo (`runtime/src/hle_nn_fs.c`, `runtime/src/nnsdk/nvn/menu.cpp`):**
+  - `disabled_mods.txt` isolado por jogo (`<g_mods_dir>/disabled_mods.txt`, com fallback de leitura do legado `$NIER_DATA/disabled_mods.txt`).
+  - Criação recursiva de diretórios (`mkdir_p`) para `saves/<game_id>` e `mods/<game_id>`, e proteção contra path traversal (`..`) em `resolve_rom_path`.
+  - Contador de arquivos carregados por mod (`hit_count`) e botão `Open Folder` (`xdg-open`) no card `LAYEREDFS MODS` do menu `F1`.
+- [x] **Mini-overlay de Bestiário por área (FF I–VI, `F1 → Mods` → `UI OVERLAYS` → `Show Area Bestiary Counter`, desligado por padrão):**
+  - Dados estáticos em `runtime/src/bestiary_data.h` gerados por `tools/gen_bestiary_data.py` a partir de `picture_book.csv` e `habitat_point.csv` do `master_assets_all.bundle`.
+  - Reaproveita `PictureBookClient::GetPictureBooks` via `ff_bestiary_collect_released()` e atualiza em `ff_udm_area_id_hook` (throttle 500 ms) e `ff_udm_update_chest_hook` (imediato), com invalidação ao sair de batalha (`ff_scanned_clear`).
+  - Exibe `Bestiary: X/Y` no mesmo mini-overlay dos baús (roxo enquanto falta monstro, verde ao completar). Mapa-múndi (`area_id = 0 → 1`) habilitado apenas para FF1/FF2/FF3; FF4/FF5/FF6 ficam restritos a áreas individuais até migração futura para `CurrentMapId` + encontros dos bundles `map_*`. Validado in-game no Templo do Vento do FF5 (`7/7`).
 
 ## Comandos úteis
 ```bash

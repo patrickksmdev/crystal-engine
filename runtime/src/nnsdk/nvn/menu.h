@@ -74,8 +74,9 @@ enum {
     CRYSTAL_ST_REFLECT   = 18,
     CRYSTAL_ST_REGEN     = 19,
     CRYSTAL_ST_BLINK     = 20,
-    CRYSTAL_ST_DEBUFF_OTHER = 21,
-    CRYSTAL_ST_BUFF_OTHER   = 22,
+    CRYSTAL_ST_FLOAT     = 21,
+    CRYSTAL_ST_DEBUFF_OTHER = 22,
+    CRYSTAL_ST_BUFF_OTHER   = 23,
 };
 typedef struct {
     float ratio;      // 0.0f .. 1.0f

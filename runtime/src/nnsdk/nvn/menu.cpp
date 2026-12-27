@@ -1836,7 +1836,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     ImU32 bg = IM_COL32(14, 16, 26, 225);
     ImU32 fg = IM_COL32(235, 235, 240, 255);
     ImU32 rim = IM_COL32(110, 120, 145, 210);
-    bool is_buff = (kind >= CRYSTAL_ST_HASTE && kind <= CRYSTAL_ST_BLINK) || kind == CRYSTAL_ST_BUFF_OTHER;
+    bool is_buff = (kind >= CRYSTAL_ST_HASTE && kind <= CRYSTAL_ST_FLOAT) || kind == CRYSTAL_ST_BUFF_OTHER;
     switch (kind) {
     case CRYSTAL_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
     case CRYSTAL_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
@@ -1858,6 +1858,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     case CRYSTAL_ST_REFLECT:   fg = IM_COL32(212, 248, 255, 255); rim = IM_COL32(125, 212, 240, 240); break;
     case CRYSTAL_ST_REGEN:     fg = IM_COL32(79, 240, 139, 255);  rim = IM_COL32(52, 195, 105, 240); break;
     case CRYSTAL_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
+    case CRYSTAL_ST_FLOAT:     fg = IM_COL32(125, 225, 255, 255); rim = IM_COL32(82, 185, 230, 240); break;
     default:
         fg = is_buff ? IM_COL32(90, 235, 155, 255) : IM_COL32(255, 108, 92, 255);
         rim = fg;
@@ -1946,6 +1947,11 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     case CRYSTAL_ST_BLINK:
         dl->AddCircle(ImVec2(cx - s * 0.25f, cy), s * 0.45f, rim, 10, t * 0.9f);
         dl->AddCircleFilled(ImVec2(cx + s * 0.25f, cy), s * 0.42f, fg, 10);
+        break;
+    case CRYSTAL_ST_FLOAT:
+        // Hovering triangle/chevron above a flat ground line.
+        dl->AddTriangleFilled(ImVec2(cx, cy - s * 0.72f), ImVec2(cx + s * 0.58f, cy + s * 0.08f), ImVec2(cx - s * 0.58f, cy + s * 0.08f), fg);
+        dl->AddLine(ImVec2(cx - s * 0.62f, cy + s * 0.52f), ImVec2(cx + s * 0.62f, cy + s * 0.52f), fg, t);
         break;
     case CRYSTAL_ST_MINI:
         dl->AddCircle(ImVec2(cx, cy), s * 0.68f, rim, 10, t * 0.8f);

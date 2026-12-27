@@ -934,7 +934,7 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     case 7:   return CRYSTAL_ST_SLEEP;
     case 8:   return CRYSTAL_ST_PARALYSIS;
     case 517: return CRYSTAL_ST_STOP;
-    case 409: return CRYSTAL_ST_SLOW;
+    case 409: return CRYSTAL_ST_FLOAT;
     case 11:  return CRYSTAL_ST_PETRIFY;
     case 12:  return CRYSTAL_ST_CONFUSE;
     case 410: return CRYSTAL_ST_BERSERK;
@@ -943,8 +943,8 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     case 32:  return CRYSTAL_ST_OLD;
     case 34:  return CRYSTAL_ST_ZOMBIE;
     case 15:  return CRYSTAL_ST_HASTE;
-    case 412: return CRYSTAL_ST_PROTECT;
-    case 19:  return CRYSTAL_ST_SHELL;
+    case 19:  return CRYSTAL_ST_PROTECT;
+    case 412: return CRYSTAL_ST_SHELL;
     case 413: return CRYSTAL_ST_REFLECT;
     case 25:  return CRYSTAL_ST_REGEN;
     case 14:  return CRYSTAL_ST_BLINK;

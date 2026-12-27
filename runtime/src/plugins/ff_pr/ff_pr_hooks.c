@@ -882,6 +882,67 @@ static void ff_stolen_add(uint64_t unit) {
     }
 }
 
+static int ff_check_unit_stolen(Cpu *c, uint64_t unit, int32_t monster_id) {
+    if (g_game_profile && unit >= 0x10000ull && monster_id > 0) {
+        const char *gid = g_game_profile->id;
+        // FF5/FF6 key stolen state by (enemy_idx + monster_id * 100).
+        if (strcmp(gid, "ff5") == 0 || strcmp(gid, "ff6") == 0) {
+            const int is_ff5 = (gid[2] == '5');
+            const uint64_t get_mgr_addr  = is_ff5 ? 0x71030f57f0ull : 0x7102efaef0ull;
+            const uint64_t dict_off      = is_ff5 ? 0xa0ull         : 0xc8ull;
+            const uint64_t idx_off       = is_ff5 ? 0x70ull         : 0x68ull;
+            const uint64_t check_fn_addr = is_ff5 ? 0x7102a8cac0ull : 0x7102997d60ull;
+            GuestFn get_mgr = ff_resolve_addr(get_mgr_addr);
+            GuestFn check_fn = ff_resolve_addr(check_fn_addr);
+            if (get_mgr && check_fn) {
+                Cpu tmp = *c;
+                tmp.x[0] = 0; tmp.x[1] = 0; tmp.pc = get_mgr_addr;
+                get_mgr(&tmp);
+                uint64_t mgr = tmp.x[0];
+                uint64_t dict = (mgr >= 0x10000ull) ? LD64(mgr + dict_off) : 0;
+                if (dict >= 0x10000ull) {
+                    int32_t eidx = (int32_t)LD32(unit + idx_off);
+                    int32_t key = eidx + monster_id * 100;
+                    tmp.x[0] = dict;
+                    tmp.x[1] = (uint64_t)(uint32_t)key;
+                    tmp.x[2] = 1u;
+                    tmp.x[3] = 0;
+                    tmp.pc = check_fn_addr;
+                    check_fn(&tmp);
+                    return (int)(tmp.x[0] & 1u);
+                }
+            }
+        }
+        // FF3/FF4 key stolen state by MonsterMaster* directly.
+        if (strcmp(gid, "ff3") == 0 || strcmp(gid, "ff4") == 0) {
+            const int is_ff3 = (gid[2] == '3');
+            const uint64_t get_mgr_addr  = is_ff3 ? 0x7102c64a30ull : 0x7102bdfd10ull;
+            const uint64_t dict_off      = is_ff3 ? 0xa0ull         : 0xa8ull;
+            const uint64_t master_off    = is_ff3 ? 0x40ull         : 0x48ull;
+            const uint64_t check_fn_addr = is_ff3 ? 0x7102b86730ull : 0x7102def290ull;
+            uint64_t master = LD64(unit + master_off);
+            GuestFn get_mgr = ff_resolve_addr(get_mgr_addr);
+            GuestFn check_fn = ff_resolve_addr(check_fn_addr);
+            if (master >= 0x10000ull && get_mgr && check_fn) {
+                Cpu tmp = *c;
+                tmp.x[0] = 0; tmp.x[1] = 0; tmp.pc = get_mgr_addr;
+                get_mgr(&tmp);
+                uint64_t mgr = tmp.x[0];
+                uint64_t dict = (mgr >= 0x10000ull) ? LD64(mgr + dict_off) : 0;
+                if (dict >= 0x10000ull) {
+                    tmp.x[0] = dict;
+                    tmp.x[1] = master;
+                    tmp.x[2] = 0;
+                    tmp.pc = check_fn_addr;
+                    check_fn(&tmp);
+                    return (int)(tmp.x[0] & 1u);
+                }
+            }
+        }
+    }
+    return ff_stolen_contains(unit);
+}
+
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
     g_bestiary_synced = 0;
@@ -1526,7 +1587,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
-        out[out_n].stolen = (uint8_t)(ff_stolen_contains(unit) ? 1 : 0);
+        out[out_n].stolen = (uint8_t)(ff_check_unit_stolen(c, unit, out[out_n].monster_id) ? 1 : 0);
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
@@ -1833,7 +1894,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].steal_id[0] = 0;
         out[out_n].steal_id[1] = 0;
         out[out_n].steal_text[0] = '\0';
-        out[out_n].stolen = (uint8_t)(ff_stolen_contains(unit) ? 1 : 0);
+        out[out_n].stolen = (uint8_t)(ff_check_unit_stolen(c, unit, out[out_n].monster_id) ? 1 : 0);
         out[out_n].drop_count = 0;
         out[out_n].drop_rate = 0;
         for (int di = 0; di < 4; di++) out[out_n].drop_text[di][0] = '\0';
@@ -2036,11 +2097,13 @@ __attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_h
 
 // Global Always Steal (100%) hooks (FF3 - FF6)
 static __thread int g_in_steal = 0;
+static __thread int g_steal_missed = 0;
 
 static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->steal_item_fn == addr) {
+        uint64_t raw_x0 = c->x[0], raw_x1 = c->x[1], raw_x2 = c->x[2], raw_x3 = c->x[3];
         if (prism_menu_steal_100()) {
             // Static signature: (bool isSuccess, caster, target) -> x0 is 0 or 1.
             // Instance signature: (this, bool isSuccess, caster, target) -> x0 is ptr, x1 is 0 or 1.
@@ -2050,19 +2113,20 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
                 c->x[1] = 1u;
             }
         }
-        uint64_t steal_ok = 0;
-        uint64_t steal_target = 0;
-        if (c->x[0] <= 1u) {
-            steal_ok = c->x[0];
-            steal_target = c->x[2];
-        } else if (c->x[1] <= 1u) {
-            steal_ok = c->x[1];
-            steal_target = c->x[3];
-        }
+        uint64_t steal_target = (raw_x3 >= 0x10000ull) ? raw_x3 : raw_x2;
         g_in_steal++;
+        g_steal_missed = 0;
         orig(c);
         g_in_steal--;
-        if (steal_ok && steal_target >= 0x10000ull) {
+        int ok = 0;
+        if (raw_x0 <= 1u) {
+            ok = (prism_menu_steal_100() || raw_x0 != 0);
+        } else if (raw_x1 <= 1u) {
+            ok = (prism_menu_steal_100() || raw_x1 != 0);
+        } else {
+            ok = !g_steal_missed;
+        }
+        if (ok && steal_target >= 0x10000ull) {
             ff_stolen_add(steal_target);
         }
         return;
@@ -2073,9 +2137,13 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
 static void ff_steal_ismiss_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_in_steal > 0 && g_game_profile &&
-        strcmp(g_game_profile->id, game_id) == 0 && prism_menu_steal_100()) {
-        c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
+    if (g_in_steal > 0 && g_game_profile && strcmp(g_game_profile->id, game_id) == 0) {
+        if (prism_menu_steal_100()) {
+            c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
+            return;
+        }
+        orig(c);
+        if (c->x[0] != 0) g_steal_missed = 1;
         return;
     }
     orig(c);

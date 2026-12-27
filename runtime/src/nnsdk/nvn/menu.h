@@ -25,6 +25,7 @@ float crystal_menu_fsr_sharpness(void);
 int crystal_menu_turbo_factor(void);
 int crystal_menu_turbo_pad_bind(void);
 int crystal_menu_pad_bind(void);
+int crystal_menu_screenshot_pad_bind(void);
 void crystal_menu_set_turbo_held(bool held);
 void crystal_menu_toggle_turbo(void);
 bool crystal_menu_ff5_master_passives(void);

@@ -34,6 +34,9 @@ static void call_guest(Cpu *c, uint64_t addr) {
 const char *g_game_dir = "../game";
 char **g_launch_argv = NULL;
 
+extern void crystal_meta_session_start(void);
+extern void crystal_meta_session_flush(void);
+
 int main(int argc, char **argv) {
     g_launch_argv = argv;
     bool force_launcher = false;
@@ -213,6 +216,8 @@ int main(int argc, char **argv) {
     dispatch_init();
 
     loader_load(exefs);
+    crystal_meta_session_start();
+    atexit(crystal_meta_session_flush);
 
     Cpu cpu;
     memset(&cpu, 0, sizeof cpu);

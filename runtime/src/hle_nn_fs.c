@@ -593,7 +593,8 @@ static void backup_saves_rotating(void) {
     bool has_files = false;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || !strcmp(de->d_name, "backups")) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
+            !strcmp(de->d_name, "backups") || !strcmp(de->d_name, "meta.ini")) {
             continue;
         }
         char sp[1400];
@@ -630,7 +631,8 @@ static void backup_saves_rotating(void) {
     }
     int copied = 0;
     while ((de = readdir(d)) != NULL) {
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || !strcmp(de->d_name, "backups")) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
+            !strcmp(de->d_name, "backups") || !strcmp(de->d_name, "meta.ini")) {
             continue;
         }
         char sp[1400];
@@ -678,8 +680,57 @@ static void backup_saves_rotating(void) {
     pthread_mutex_unlock(&g_backup_mu);
 }
 
+static pthread_mutex_t g_meta_mu = PTHREAD_MUTEX_INITIALIZER;
+static time_t g_session_last_flush = 0;
+
+void crystal_meta_session_flush(void) {
+    if (!g_game_profile || !g_game_profile->id || !g_game_profile->id[0]) return;
+    pthread_mutex_lock(&g_meta_mu);
+    if (g_session_last_flush == 0) {
+        pthread_mutex_unlock(&g_meta_mu);
+        return;
+    }
+    time_t now = time(NULL);
+    uint64_t delta = (now > g_session_last_flush) ? (uint64_t)(now - g_session_last_flush) : 0;
+    g_session_last_flush = now;
+
+    char saves_dir[1088];
+    get_saves_dir(saves_dir, sizeof saves_dir);
+    char path[1152];
+    snprintf(path, sizeof path, "%s/meta.ini", saves_dir);
+
+    uint64_t total_sec = 0;
+    FILE *rf = fopen(path, "rb");
+    if (rf) {
+        char line[256];
+        while (fgets(line, sizeof line, rf)) {
+            if (strncmp(line, "playtime_sec=", 13) == 0) {
+                total_sec = strtoull(line + 13, NULL, 10);
+                break;
+            }
+        }
+        fclose(rf);
+    }
+    total_sec += delta;
+
+    FILE *wf = fopen(path, "wb");
+    if (wf) {
+        fprintf(wf, "playtime_sec=%llu\n", (unsigned long long)total_sec);
+        fprintf(wf, "last_played=%lld\n", (long long)now);
+        fclose(wf);
+    }
+    pthread_mutex_unlock(&g_meta_mu);
+}
+
+void crystal_meta_session_start(void) {
+    pthread_mutex_lock(&g_meta_mu);
+    g_session_last_flush = time(NULL);
+    pthread_mutex_unlock(&g_meta_mu);
+}
+
 HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) {
     backup_saves_rotating();
+    crystal_meta_session_flush();
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {

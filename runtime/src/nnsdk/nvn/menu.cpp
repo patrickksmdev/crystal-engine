@@ -877,6 +877,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                               &sharp_pct, 0.0f, 100.0f, "%.0f%%", false, scale, &sharp_changed);
         if (sharp_changed) {
             float stops = std::clamp(1.0f - (sharp_pct / 100.0f), 0.0f, 1.0f);
+            g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
             g_fsr_sharpness.store(stops, std::memory_order_release);
             save_settings();
         }

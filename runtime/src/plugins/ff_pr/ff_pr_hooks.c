@@ -903,7 +903,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     crystal_set_in_battle(true);
     if ((!crystal_menu_enemy_atb() && !crystal_menu_enemy_hp() &&
          !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() &&
-         !crystal_menu_enemy_blue()) || !atb_this) return;
+         !crystal_menu_enemy_blue() && !crystal_menu_debug_overlay()) || !atb_this) return;
 
     uint64_t dict = LD64(atb_this + g_game_profile->atb_dict_off);
     if (!dict) {
@@ -1082,6 +1082,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].screen_y = 1.0f - (sy / cam_h);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
+        out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);
         out[out_n].weak_mask = weak_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
@@ -1275,7 +1276,7 @@ static void ff_turn_status_clear_hook(Cpu *c, uint64_t addr) {
 }
 
 static void ff_turn_update_hp_snapshot(Cpu *c) {
-    if (!g_turn_status_info || (!crystal_menu_enemy_hp() && !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot())) return;
+    if (!g_turn_status_info || (!crystal_menu_enemy_hp() && !crystal_menu_enemy_weak() && !crystal_menu_enemy_loot() && !crystal_menu_debug_overlay())) return;
     uint64_t list = LD64(g_turn_status_info + 0x18);  // List<BattleEnemyData>
     if (!list) {
         crystal_enemy_atb_clear();
@@ -1424,6 +1425,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].screen_y = 1.0f - (sy / cam_h);
         out[out_n].hp = cur_hp;
         out[out_n].max_hp = max_hp;
+        out[out_n].monster_id = ff_get_enemy_monster_id(c, unit);
         out[out_n].weak_mask = weak_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
@@ -1928,7 +1930,7 @@ static const BestiaryEntry *ff_bestiary_areas_table(int *out_count) {
 }
 
 static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
-    if (!crystal_menu_bestiary_overlay() || !g_game_profile || udm < 0x10000ull) {
+    if ((!crystal_menu_bestiary_overlay() && !crystal_menu_debug_overlay()) || !g_game_profile || udm < 0x10000ull) {
         if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1) {
             g_bestiary_last_area = -1;
             g_bestiary_last_map = -1;
@@ -2017,6 +2019,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     CrystalBestiarySnapshot snap;
     memset(&snap, 0, sizeof(snap));
     snap.area_id = area_id;
+    snap.map_id = map_id;
     snap.found = found;
     snap.total = total;
     ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));

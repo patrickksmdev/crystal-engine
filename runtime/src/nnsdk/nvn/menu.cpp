@@ -1596,7 +1596,8 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const int turbo = (menu_open || swkbd_open) ? 1 : crystal_menu_turbo_factor();
     const bool has_atb = !menu_open && !swkbd_open && ff_pr::ui::has_enemy_overlay();
     const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(g_in_battle.load(std::memory_order_relaxed));
-    if (!menu_open && !swkbd_open && turbo <= 1 && !has_atb && !has_treasure) {
+    const bool has_debug = !menu_open && !swkbd_open && ff_pr::ui::has_debug_overlay();
+    if (!menu_open && !swkbd_open && turbo <= 1 && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -1645,6 +1646,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         if (turbo > 1) draw_turbo_badge(extent, turbo);
         if (has_treasure) ff_pr::ui::draw_treasure_badge(extent);
         if (has_atb) ff_pr::ui::draw_enemy_overlays(extent);
+        if (has_debug) ff_pr::ui::draw_debug_overlay(extent, g_in_battle.load(std::memory_order_relaxed));
     }
 
     ImGui::Render();

@@ -43,6 +43,7 @@ bool crystal_menu_enemy_status(void);
 bool crystal_menu_skip_logos(void);
 bool crystal_menu_treasure_overlay(void);
 bool crystal_menu_bestiary_overlay(void);
+bool crystal_menu_debug_overlay(void);
 float crystal_menu_exp_mult(void);
 float crystal_menu_gil_mult(void);
 float crystal_menu_abp_mult(void);
@@ -86,6 +87,7 @@ typedef struct {
     float screen_y;   // normalized 0.0f .. 1.0f (top to bottom)
     int32_t hp;       // current HP
     int32_t max_hp;   // max HP
+    int32_t monster_id; // monster ID (0 if unavailable)
     uint32_t weak_mask; // bitmask of weak Last.Defaine.AttributeType values
     int32_t steal_id[2]; // StealContentId1/2 (0 = none)
     char steal_text[64]; // resolved localized steal name(s)
@@ -113,6 +115,7 @@ typedef struct {
 
 typedef struct {
     int32_t area_id;
+    int32_t map_id;
     int32_t found;
     int32_t total;
     char area_name[64];

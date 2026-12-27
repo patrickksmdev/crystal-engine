@@ -40,6 +40,7 @@ std::atomic<float> g_abp_mult{1.0f};             // FF5/FF6: ABP/AP multiplier (
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
 std::atomic<bool> g_bestiary_overlay{false};     // FF1-FF6: show area bestiary counter mini-overlay
+std::atomic<bool> g_debug_overlay{false};        // Modder/Debug info overlay (AreaId, MapId, Monsters, FPS)
 
 std::mutex g_treasure_mu;
 CrystalTreasureSnapshot g_treasure_snap{};
@@ -245,6 +246,8 @@ void load_setting(const std::string& key, const char* val) {
         g_treasure_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "bestiary_overlay") {
         g_bestiary_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "debug_overlay") {
+        g_debug_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "drop_100") {
         g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "steal_100") {
@@ -277,6 +280,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "debug_overlay=%d\n", g_debug_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "exp_mult=%.2f\n", g_exp_mult.load(std::memory_order_relaxed));
@@ -626,8 +630,19 @@ void draw_mods_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (*s
                     "##bestiary_overlay",
                     "Show Area Bestiary Counter",
                     "Display discovered/total Bestiary monsters for the current area on the map mini-overlay.",
-                    &bs_ov, false, fonts, scale, false)) {
+                    &bs_ov, false, fonts, scale, true)) {
                 g_bestiary_overlay.store(bs_ov, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+        }
+        {
+            bool dbg_ov = g_debug_overlay.load(std::memory_order_relaxed);
+            if (crystal_ui::setting_toggle_row(
+                    "##debug_overlay",
+                    "Show Modder / Debug Overlay",
+                    "Display AreaId, MapId, active monster IDs, and FPS / frame-time in the bottom-left corner.",
+                    &dbg_ov, false, fonts, scale, false)) {
+                g_debug_overlay.store(dbg_ov, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -707,6 +722,67 @@ bool has_enemy_overlay() {
     }
     std::lock_guard lock(g_atb_mu);
     return g_atb_count > 0;
+}
+
+bool has_debug_overlay() {
+    return g_debug_overlay.load(std::memory_order_relaxed);
+}
+
+void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
+    if (!g_debug_overlay.load(std::memory_order_relaxed)) return;
+    CrystalTreasureSnapshot tr{};
+    CrystalBestiarySnapshot bs{};
+    CrystalEnemyAtbEntry enemies[CRYSTAL_MAX_ENEMY_ATB];
+    int enemy_n = 0;
+    {
+        std::lock_guard lock(g_treasure_mu);
+        tr = g_treasure_snap;
+    }
+    {
+        std::lock_guard lock(g_bestiary_mu);
+        bs = g_bestiary_snap;
+    }
+    if (in_battle) {
+        std::lock_guard lock(g_atb_mu);
+        enemy_n = g_atb_count;
+        if (enemy_n > 0) memcpy(enemies, g_atb_entries, (size_t)enemy_n * sizeof(CrystalEnemyAtbEntry));
+    }
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    const float pad = 16.0f * scale;
+    ImGui::SetNextWindowPos(ImVec2(pad, (float)extent.height - pad), ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.75f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.06f, 0.09f, 0.84f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.72f, 0.98f, 0.70f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 7.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 6.0f * scale));
+    if (ImGui::Begin("##crystal_debug_overlay", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
+        const ImGuiIO& io = ImGui::GetIO();
+        const float fps = io.Framerate;
+        const float ms = (fps > 0.01f) ? (1000.0f / fps) : 0.0f;
+        const int32_t area_id = tr.valid ? tr.area_id : (bs.valid ? bs.area_id : -1);
+        const int32_t map_id = bs.valid ? bs.map_id : -1;
+        const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "?";
+        ImGui::TextColored(ImVec4(0.55f, 0.86f, 1.0f, 1.0f), "%s  |  %.1f FPS (%.1f ms)", gid, fps, ms);
+        ImGui::TextColored(ImVec4(0.88f, 0.91f, 0.95f, 0.95f),
+                           "Area: %d  |  Map: %d  |  Battle: %s",
+                           area_id, map_id, in_battle ? "YES" : "NO");
+        if (in_battle && enemy_n > 0) {
+            char mline[192];
+            int pos = snprintf(mline, sizeof(mline), "Monsters:");
+            for (int i = 0; i < enemy_n && pos < (int)sizeof(mline) - 16; i++) {
+                pos += snprintf(mline + pos, sizeof(mline) - (size_t)pos, "%s%d",
+                                i == 0 ? " " : ", ", enemies[i].monster_id);
+            }
+            ImGui::TextColored(ImVec4(0.95f, 0.82f, 0.48f, 1.0f), "%s", mline);
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
 }
 
 void draw_treasure_badge(VkExtent2D extent) {
@@ -1042,6 +1118,11 @@ bool crystal_menu_treasure_overlay(void) {
 bool crystal_menu_bestiary_overlay(void) {
     crystal_menu_ensure_settings_loaded();
     return g_bestiary_overlay.load(std::memory_order_relaxed);
+}
+
+bool crystal_menu_debug_overlay(void) {
+    crystal_menu_ensure_settings_loaded();
+    return g_debug_overlay.load(std::memory_order_relaxed);
 }
 
 float crystal_menu_exp_mult(void) {

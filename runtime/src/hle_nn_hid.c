@@ -77,10 +77,12 @@ extern void hle_vi_toggle_fullscreen(void);
 extern bool crystal_menu_is_open(void);
 extern void crystal_menu_toggle(void);
 extern int crystal_menu_turbo_pad_bind(void);
+extern int crystal_menu_auto_turbo_pad_bind(void);
 extern int crystal_menu_pad_bind(void);
 extern int crystal_menu_screenshot_pad_bind(void);
 extern void crystal_menu_set_turbo_held(bool held);
 extern void crystal_menu_toggle_turbo(void);
+extern void crystal_menu_toggle_auto_turbo(void);
 extern void crystal_menu_close(void);
 extern void crystal_menu_push_event(const void *sdl_event);
 
@@ -345,12 +347,15 @@ static void hid_poll_locked(void) {
     /* Controller menu hotkey, Turbo hotkey, and Screenshot hotkey are configurable in F1 */
     static int prev_pad_menu = 0;
     static int prev_pad_turbo = 0;
+    static int prev_pad_auto_turbo = 0;
     static int prev_pad_shot = 0;
     int pad_menu = 0;
     int pad_turbo = 0;
+    int pad_auto_turbo = 0;
     int pad_shot = 0;
     int menu_bind = crystal_menu_pad_bind();
     int turbo_bind = crystal_menu_turbo_pad_bind();
+    int auto_turbo_bind = crystal_menu_auto_turbo_pad_bind();
     int shot_bind = crystal_menu_screenshot_pad_bind();
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         int back = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK);
@@ -368,6 +373,13 @@ static void hid_poll_locked(void) {
             case 4: pad_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK); break;
             default: pad_turbo = 0; break;
         }
+        switch (auto_turbo_bind) {
+            case 1: pad_auto_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER); break;
+            case 2: pad_auto_turbo = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER); break;
+            case 3: pad_auto_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSTICK); break;
+            case 4: pad_auto_turbo = SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK); break;
+            default: pad_auto_turbo = 0; break;
+        }
         switch (shot_bind) {
             case 1: pad_shot = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y); break;
             case 2: pad_shot = back && SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X); break;
@@ -382,11 +394,15 @@ static void hid_poll_locked(void) {
     if (pad_turbo && !prev_pad_turbo && !crystal_menu_is_open()) {
         crystal_menu_toggle_turbo();
     }
+    if (pad_auto_turbo && !prev_pad_auto_turbo && !crystal_menu_is_open()) {
+        crystal_menu_toggle_auto_turbo();
+    }
     if (pad_shot && !prev_pad_shot) {
         crystal_request_screenshot();
     }
     prev_pad_menu = pad_menu;
     prev_pad_turbo = pad_turbo;
+    prev_pad_auto_turbo = pad_auto_turbo;
     prev_pad_shot = pad_shot;
 
     if (crystal_menu_is_open()) {
@@ -486,6 +502,15 @@ static void hid_poll_locked(void) {
 
     if (pad_turbo) {
         switch (turbo_bind) {
+            case 1: btns &= ~((1ull << 11) | (1ull << 7)); break; /* Back + R */
+            case 2: btns &= ~((1ull << 11) | (1ull << 6)); break; /* Back + L */
+            case 3: btns &= ~(1ull << 4); break;                  /* L3 */
+            case 4: btns &= ~(1ull << 5); break;                  /* R3 */
+            default: break;
+        }
+    }
+    if (pad_auto_turbo) {
+        switch (auto_turbo_bind) {
             case 1: btns &= ~((1ull << 11) | (1ull << 7)); break; /* Back + R */
             case 2: btns &= ~((1ull << 11) | (1ull << 6)); break; /* Back + L */
             case 3: btns &= ~(1ull << 4); break;                  /* L3 */

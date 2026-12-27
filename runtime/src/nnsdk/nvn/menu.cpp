@@ -82,6 +82,7 @@ std::atomic<float> g_fsr_sharpness{0.25f};  // RCAS attenuation in stops (0.0 = 
 std::atomic<int> g_turbo_speed{2};          // configured map/general turbo multiplier (2..4)
 std::atomic<int> g_turbo_battle_speed{2};   // configured battle turbo multiplier (2..4)
 std::atomic<int> g_turbo_pad_bind{1};       // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
+std::atomic<int> g_auto_turbo_pad_bind{0};  // 0=Off, 1=Back+R, 2=Back+L, 3=L3, 4=R3
 std::atomic<int> g_menu_pad_bind{1};        // 0=Off, 1=Back+Start, 2=Guide, 3=L3+R3
 std::atomic<int> g_screenshot_pad_bind{0};  // 0=Off, 1=Back+Y, 2=Back+X, 3=Back+B, 4=R3
 std::atomic<int> g_button_glyphs{0};        // 0=Auto, 1=Nintendo, 2=Xbox, 3=PlayStation
@@ -243,6 +244,9 @@ void load_settings_once() {
                 } else if (key == "turbo_pad_bind") {
                     int tb = atoi(val);
                     g_turbo_pad_bind.store(std::clamp(tb, 0, 4), std::memory_order_relaxed);
+                } else if (key == "auto_turbo_pad_bind") {
+                    int ab = atoi(val);
+                    g_auto_turbo_pad_bind.store(std::clamp(ab, 0, 4), std::memory_order_relaxed);
                 } else if (key == "menu_pad_bind") {
                     int mb = atoi(val);
                     g_menu_pad_bind.store(std::clamp(mb, 0, 3), std::memory_order_relaxed);
@@ -307,6 +311,7 @@ void save_settings() {
         fprintf(f, "turbo_speed=%d\n", g_turbo_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_battle_speed=%d\n", g_turbo_battle_speed.load(std::memory_order_relaxed));
         fprintf(f, "turbo_pad_bind=%d\n", g_turbo_pad_bind.load(std::memory_order_relaxed));
+        fprintf(f, "auto_turbo_pad_bind=%d\n", g_auto_turbo_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "menu_pad_bind=%d\n", g_menu_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "screenshot_pad_bind=%d\n", g_screenshot_pad_bind.load(std::memory_order_relaxed));
         fprintf(f, "button_glyphs=%d\n", g_button_glyphs.load(std::memory_order_relaxed));
@@ -1026,6 +1031,14 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             save_settings();
         }
 
+        int auto_turbo_bind = std::clamp(g_auto_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+        if (draw_combo_row("##m_auto_turbo_pad", "Auto-Turbo Hotkey",
+                           "Toggle Auto-Turbo in Battle from your controller (masked while active).",
+                           &auto_turbo_bind, pad_labels, 5, false, scale, true)) {
+            g_auto_turbo_pad_bind.store(auto_turbo_bind, std::memory_order_release);
+            save_settings();
+        }
+
         int shot_bind = std::clamp(g_screenshot_pad_bind.load(std::memory_order_relaxed), 0, 4);
         const char* shot_labels[] = {"Disabled", "Back + Y (Minus + Triangle)", "Back + X (Minus + Square)",
                                      "Back + B (Minus + Circle)", "R3 (Right Stick)"};
@@ -1424,6 +1437,11 @@ int crystal_menu_turbo_pad_bind(void) {
     return std::clamp(g_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
 }
 
+int crystal_menu_auto_turbo_pad_bind(void) {
+    load_settings_once();
+    return std::clamp(g_auto_turbo_pad_bind.load(std::memory_order_relaxed), 0, 4);
+}
+
 int crystal_menu_pad_bind(void) {
     load_settings_once();
     return std::clamp(g_menu_pad_bind.load(std::memory_order_relaxed), 0, 3);
@@ -1451,6 +1469,13 @@ void crystal_menu_toggle_turbo(void) {
     bool next = !g_turbo_toggle.load(std::memory_order_relaxed);
     g_turbo_toggle.store(next, std::memory_order_release);
     NVN_LOG("[turbo] %s (x%d)\n", next ? "ON" : "OFF", crystal_menu_turbo_factor());
+}
+
+void crystal_menu_toggle_auto_turbo(void) {
+    bool next = !g_auto_turbo_battle.load(std::memory_order_relaxed);
+    g_auto_turbo_battle.store(next, std::memory_order_release);
+    save_settings();
+    NVN_LOG("[auto-turbo] %s\n", next ? "ON" : "OFF");
 }
 
 uint64_t crystal_game_ticks(uint64_t real_ticks) {

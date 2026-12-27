@@ -620,40 +620,6 @@ void draw_cheats_tab_cards(const crystal_ui::UiFonts& fonts, float scale, void (
     ImGui::BeginChild("##card_reward_mults", ImVec2(0, 0),
                       ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
     draw_section_label("CHEATS", fonts, scale, false);
-    static const float kMultSteps[] = {0.0f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
-    static const char* kMultLabels[] = {"0x", "0.5x", "1x", "2x", "4x", "8x"};
-    auto mult_row = [&](const char* id, const char* title, const char* desc,
-                        std::atomic<float>& target, bool divider) {
-        float cur = target.load(std::memory_order_relaxed);
-        int idx = 2;  // default 1x
-        for (int i = 0; i < 6; i++) {
-            if (std::fabs(cur - kMultSteps[i]) < 0.05f) {
-                idx = i;
-                break;
-            }
-        }
-        const float avail_w = ImGui::GetContentRegionAvail().x;
-        const float ctrl_w = 110.0f * scale;
-        crystal_ui::draw_setting_label_col(title, desc, false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
-        ImGui::SameLine(avail_w - ctrl_w);
-        ImGui::SetNextItemWidth(ctrl_w);
-        if (ImGui::Combo(id, &idx, kMultLabels, 6)) {
-            target.store(kMultSteps[std::clamp(idx, 0, 5)], std::memory_order_release);
-            if (save_fn) save_fn();
-        }
-        if (divider) ImGui::Separator();
-    };
-    mult_row("##exp_mult", "EXP Multiplier",
-             "Multiply post-battle EXP (use 0x for low-level challenge).", g_exp_mult, true);
-    mult_row("##gil_mult", "Gil Multiplier",
-             "Multiply post-battle Gil rewards.", g_gil_mult, true);
-    if (strcmp(g_game_profile->id, "ff5") == 0) {
-        mult_row("##abp_mult", "ABP Multiplier",
-                 "Multiply post-battle ABP rewards.", g_abp_mult, true);
-    } else if (strcmp(g_game_profile->id, "ff6") == 0) {
-        mult_row("##abp_mult", "Magic AP Multiplier",
-                 "Multiply post-battle Magic AP rewards.", g_abp_mult, true);
-    }
     {
         static const float kEncSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
         static const char* kEncLabels[] = {"0.5x", "1x", "2x", "4x"};

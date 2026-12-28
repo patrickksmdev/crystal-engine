@@ -113,6 +113,7 @@ std::atomic<float> g_post_contrast{1.0f};
 std::atomic<float> g_post_gamma{1.0f};
 std::atomic<bool> g_skip_logos{false};           // FF1-FF6: skip Square Enix / copyright splash logos
 std::atomic<bool> g_in_battle{false};            // set by game-thread BattleProgressATB hooks
+std::atomic<int64_t> g_last_battle_tick_ms{0};   // steady_clock ms of last battle update tick
 std::mutex g_vclock_mu;
 uint64_t g_vclock_last_real = 0;
 uint64_t g_vclock_virt = 0;
@@ -1478,7 +1479,15 @@ bool prism_menu_skip_logos(void) {
     return g_skip_logos.load(std::memory_order_relaxed);
 }
 
+static int64_t steady_now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
 void prism_set_in_battle(bool in_battle) {
+    if (in_battle) {
+        g_last_battle_tick_ms.store(steady_now_ms(), std::memory_order_release);
+    }
     bool prev = g_in_battle.exchange(in_battle, std::memory_order_acq_rel);
     if (!prev && in_battle) {
         // Entering battle: start ON only if Auto-Turbo is enabled.
@@ -1869,8 +1878,17 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const bool menu_open = g_open.load(std::memory_order_acquire);
     const int turbo = (menu_open || swkbd_open) ? 1 : prism_menu_turbo_factor();
     const bool has_toast = !menu_open && !swkbd_open && has_active_toast();
-    const bool has_atb = !menu_open && !swkbd_open && ff_pr::ui::has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(g_in_battle.load(std::memory_order_relaxed));
+    bool in_battle = g_in_battle.load(std::memory_order_relaxed);
+    if (in_battle && !menu_open && !swkbd_open) {
+        const int64_t last_ms = g_last_battle_tick_ms.load(std::memory_order_acquire);
+        if (last_ms > 0 && (steady_now_ms() - last_ms) > 800) {
+            g_in_battle.store(false, std::memory_order_release);
+            prism_enemy_atb_clear();
+            in_battle = false;
+        }
+    }
+    const bool has_atb = !menu_open && !swkbd_open && in_battle && ff_pr::ui::has_enemy_overlay();
+    const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && ff_pr::ui::has_debug_overlay();
     if (!menu_open && !swkbd_open && turbo <= 1 && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
@@ -1922,7 +1940,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         if (has_toast) draw_toast(extent, turbo > 1);
         if (has_treasure) ff_pr::ui::draw_treasure_badge(extent);
         if (has_atb) ff_pr::ui::draw_enemy_overlays(extent);
-        if (has_debug) ff_pr::ui::draw_debug_overlay(extent, g_in_battle.load(std::memory_order_relaxed));
+        if (has_debug) ff_pr::ui::draw_debug_overlay(extent, in_battle);
     }
 
     ImGui::Render();

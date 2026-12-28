@@ -695,6 +695,16 @@ static int ff_is_enemy_unit(uint64_t unit_ptr) {
     return strcmp(name, "BattleEnemyData") == 0;
 }
 
+static int ff_is_player_unit(uint64_t unit_ptr) {
+    if (!unit_ptr) return 0;
+    uint64_t klass = LD64(unit_ptr);
+    if (!klass) return 0;
+    uint64_t name_ptr = LD64(klass + 0x10);
+    if (!name_ptr) return 0;
+    const char *name = (const char *)(uintptr_t)name_ptr;
+    return strcmp(name, "BattlePlayerData") == 0;
+}
+
 static const char *ff_obj_class_name(uint64_t obj) {
     if (obj < 0x7100000000ull || obj >= 0x7400000000ull || (obj & 7ull) != 0) return NULL;
     uint64_t klass = LD64(obj);
@@ -1395,6 +1405,8 @@ static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons
     return out_n;
 }
 
+static int g_saw_party_alive = 0;
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -1405,10 +1417,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     if (strcmp(g_game_profile->id, "ff5") == 0) {
         ff5_run_live_refresh(c);
     }
-    prism_set_in_battle(true);
-    if ((!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
-         !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
-         !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) || !atb_this) return;
+    if (!atb_this) return;
 
     uint64_t dict = LD64(atb_this + ff_pr_active_profile()->atb_dict_off);
     if (!dict) {
@@ -1421,6 +1430,36 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         prism_enemy_atb_clear();
         return;
     }
+
+    // Detect party wipeout (Game Over / Continue screen) where the game may
+    // keep BattleProgressATB alive or remove dead party members without
+    // calling Clear() immediately.
+    int party_alive = 0;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
+        if ((int32_t)LD32(ent + 0x00) < 0) continue;
+        uint64_t unit = LD64(ent + 0x08);
+        if (!unit || !ff_is_player_unit(unit)) continue;
+        uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
+        uint64_t param = info ? LD64(info + 0x10) : 0;
+        if (!param) continue;
+        int32_t cur_hp = (int32_t)LD32(param + 0x14);
+        int32_t max_hp = (int32_t)LD32(param + 0x1c);
+        if (max_hp <= 0) continue;
+        if (cur_hp > 0) party_alive++;
+    }
+    if (party_alive > 0) {
+        g_saw_party_alive = 1;
+    } else if (g_saw_party_alive) {
+        prism_set_in_battle(false);
+        prism_enemy_atb_clear();
+        return;
+    }
+
+    prism_set_in_battle(true);
+    if (!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
+        !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
+        !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) return;
 
     GuestFn cam_get_all = ff_resolve_addr(ff_pr_active_profile()->cam_get_main);
     GuestFn cam_w2s     = ff_resolve_addr(ff_pr_active_profile()->cam_world_to_screen);
@@ -1755,6 +1794,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->atb_clear == addr) {
+        g_saw_party_alive = 0;
         ff_scanned_clear();
         prism_set_in_battle(false);
         prism_enemy_atb_clear();

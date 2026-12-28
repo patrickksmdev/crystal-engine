@@ -20,7 +20,7 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - **Host (`prism-recomp`):**
   - Rebranded from `crystal-engine` / `crystal_engine` to **`Prism Recomp`** / **`prism_recomp`** (`PRISM_DATA`, `PRISM_GAME_LIB`, `libprism_game.so`, `prism_settings.ini`, `PrismRecomp-x86_64.AppImage`).
   - **Per-`build_id` profiles (`runtime/src/game_profile.{h,c}`):** all 6 games registered with real `build_id`s and Boehm GC addresses (`gc_push_current_stack`, `gc_heap_lo_ptr`, `gc_heap_hi_ptr`, `gc_mark_fn`) extracted automatically via the same 24-byte signature.
-  - **Multi-game Launcher (`--launcher`, `runtime/src/launcher.cpp`):** lists all 6 games with status (`READY`, `LIFTED`, `DUMPED`, `MISSING`), `build_id` validation, **PLAY** button, full background build pipeline (including 2-pass `fix_jumptables.py`), save backups/export/import, diagnostics export, and optional async update check.
+  - **Multi-game Launcher (`--launcher`, `runtime/src/launcher.cpp`):** lists all 6 games with status (`READY`, `UNBUILT`, `DUMPED`, `MISSING`), `build_id` validation, **PLAY** button, full background build pipeline (including 2-pass `fix_jumptables.py`), save backups/export/import, diagnostics export, and optional async update check.
   - **Overlay menu `F1` (`runtime/src/nnsdk/nvn/menu.{h,cpp}`):** `PRISM RECOMP` with 5 tabs (`Video | Audio | Input | Mods | Cheats`) and full controller navigation.
 - **FF I–VI:** all 6 games boot and run in-game (`6/6 PASS` in headless smoke test).
   - **FF VI (`0100AA001415E000`, `v393216`, `1.2.1`):** `subsdk0` (`19,984` funcs, `95` chunks), `main` (`260,938` funcs, `753` chunks), jump tables `6,203 / 6,273 (98.9%)`.

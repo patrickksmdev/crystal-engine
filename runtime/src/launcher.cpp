@@ -1898,7 +1898,7 @@ bool echo_run_launcher(const char* initial_game_dir, const char* reason,
                               : g.dumped ? ImVec4(0.45f, 0.72f, 0.98f, 1.0f)
                               : ImVec4(0.55f, 0.58f, 0.64f, 1.0f);
             const char* badge = (g.compiled && g.dumped) ? "READY"
-                              : g.generated ? "LIFTED"
+                              : g.generated ? "UNBUILT"
                               : g.dumped ? "DUMPED"
                               : "MISSING";
 

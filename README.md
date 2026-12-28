@@ -25,7 +25,7 @@
 
 - **Unified multi-game architecture:** One host binary (`prism_recomp`) loads any per-game recompiled library (`libprism_game.so`) dynamically via `dlopen`.
 - **Automatic `build_id` profiling:** [`runtime/src/game_profile.c`](runtime/src/game_profile.c) automatically identifies each game from its `main` NSO header and activates per-build hooks (such as multi-threaded Boehm GC stack/register marking).
-- **Built-in multi-game Launcher (`--launcher`):** Dear ImGui + Vulkan launcher displaying live status for all 6 games (`READY`, `LIFTED`, `DUMPED`, `MISSING`), configurable `Games Directory` and `Data Directory`, and a one-click background build pipeline (`gen.py` → 2-pass `fix_jumptables.py` → `eh_instrument.py` → parallel `clang` link).
+- **Built-in multi-game Launcher (`--launcher`):** Dear ImGui + Vulkan launcher displaying live status for all 6 games (`READY`, `UNBUILT`, `DUMPED`, `MISSING`), configurable `Games Directory` and `Data Directory`, and a one-click background build pipeline (`gen.py` → 2-pass `fix_jumptables.py` → `eh_instrument.py` → parallel `clang` link).
 - **NVN-over-Vulkan renderer:** Powered by the Eden shader recompiler, dynamic `vkCmdSetDepthBias` (`nvnCommandBufferSetPolygonOffsetClamp`), FSR 1 RCAS sharpening, and native **60 FPS** presentation.
 - **Unity IL2CPP & C++ Exceptions:** Full Itanium C++ ABI exception unwinder based on `.eh_frame` + `.gcc_except_table` (LSDA) with trampoline landing-pad resolution, plus HLE implementations for `nn::pl` shared fonts, `nn::swkbd`, `nn::hid` controller events, `nn::os` threads/semaphores, and `nn::mem::StandardAllocator`.
 - **Per-game isolated saves:** Saves are stored in `$PRISM_DATA/saves/<game_id>/` so games sharing identical hashed save filenames never overwrite each other.

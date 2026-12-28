@@ -51,6 +51,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x7102a3e860ull,
         .ability_data_list_off = 0x78u,
         .ability_item_owned_off = 0u,
+        .fg_get_data_fn = 0x7102d71060ull,
+        .fg_get_data_mi_slot = 0x71050447f0ull,
     },
     {
         .id = "ff2",
@@ -101,6 +103,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x7102f9fe30ull,
         .ability_data_list_off = 0x78u,
         .ability_item_owned_off = 0u,
+        .param_undead_off = 0x168u,
+        .fg_get_data_fn = 0x7102d78c70ull,
+        .fg_get_data_mi_slot = 0x7105077120ull,
     },
     {
         .id = "ff3",
@@ -154,6 +159,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .ability_data_list_off = 0u,
         .ability_item_owned_off = 0u,
         .param_undead_off = 0x150u,
+        .fg_get_data_fn = 0x710309b450ull,
+        .fg_get_data_mi_slot = 0x71051363a0ull,
     },
     {
         .id = "ff4",
@@ -209,6 +216,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x7102df37f0ull,
         .ability_data_list_off = 0x70u,
         .ability_item_owned_off = 0u,
+        .param_undead_off = 0x168u,
+        .fg_get_data_fn = 0x7102c7a730ull,
+        .fg_get_data_mi_slot = 0x71050b9318ull,
     },
     {
         .id = "ff5",
@@ -328,6 +338,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .target_reset = 0x710299d340ull,
         .ability_data_list_off = 0x80u,
         .param_undead_off = 0x158u,
+        .fg_get_data_fn = 0x7102f7c120ull,
+        .fg_get_data_mi_slot = 0x71056a4bf0ull,
     },
 };
 

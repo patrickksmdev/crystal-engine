@@ -3032,6 +3032,40 @@ __attribute__((visibility("default"))) void f_71031fc770(Cpu *c) { ff_enc_lot_pa
 __attribute__((visibility("default"))) void f_7102f10410(Cpu *c) { ff_enc_lot_party_hook(c, 0x7102f10410ull, "ff5"); }
 __attribute__((visibility("default"))) void f_71032cf320(Cpu *c) { ff_enc_lot_party_hook(c, 0x71032cf320ull, "ff6"); }
 
+// Last.Battle.BattlePopPlug::Calculation (FF1-FF6)
+// PreeMptiveState: -1=Non, 0=Normal, 1=PreeMptive, 2=BackAttack, 3=EnemyPreeMptive, 4=EnemySideAttack, 5=SideAttack
+static void ff_battle_pop_calc_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    orig(c);
+    int mode = prism_menu_battle_start_mode();
+    if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0 || mode <= 0) {
+        return;
+    }
+    int32_t state = (int32_t)c->x[0];
+    int32_t next = state;
+    if (mode == 1 && (state == 2 || state == 3 || state == 4)) {
+        next = 0;  // Normal
+    } else if (mode == 2 && state != 1) {
+        next = 1;  // PreeMptive (first strike)
+    }
+    if (next != state) {
+        LOG("[battle-start] %s mode=%d state %d -> %d\n", game_id, mode, state, next);
+        c->x[0] = (uint32_t)next;
+        if (self >= 0x10000ull && self <= 0x7fffffffffull && !(self & 7ull)) {
+            ST32(self + 0x14ull, (uint32_t)next);
+        }
+    }
+}
+
+__attribute__((visibility("default"))) void f_7102da1eb0(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7102da1eb0ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102b7e150(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7102b7e150ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102c65a90(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7102c65a90ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102be0d00(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7102be0d00ull, "ff4"); }
+__attribute__((visibility("default"))) void f_71030f6980(Cpu *c) { ff_battle_pop_calc_hook(c, 0x71030f6980ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7103324310(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7103324310ull, "ff6"); }
+
 // ---------------------------------------------------------------------------
 // Contextual Enemy Weakness Indicator (prototype: FF6)
 // Tracks the elemental attribute of the currently highlighted/targeted skill

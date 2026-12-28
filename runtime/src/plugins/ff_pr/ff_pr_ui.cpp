@@ -44,6 +44,7 @@ std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable B
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
 std::atomic<int> g_rare_enc_mode{0};             // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
+std::atomic<int> g_battle_start_mode{0};         // FF1-FF6: 0=Normal, 1=No Ambush, 2=Always Preemptive
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
@@ -302,6 +303,8 @@ void load_setting(const std::string& key, const char* val) {
         g_enc_mult.store(std::clamp((float)atof(val), 0.5f, 4.0f), std::memory_order_relaxed);
     } else if (key == "rare_enc_only") {
         g_rare_enc_mode.store(std::clamp(atoi(val), 0, 2), std::memory_order_relaxed);
+    } else if (key == "no_ambush") {
+        g_battle_start_mode.store(std::clamp(atoi(val), 0, 2), std::memory_order_relaxed);
     }
 }
 
@@ -330,6 +333,7 @@ void save_settings(FILE* f) {
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
     fprintf(f, "rare_enc_only=%d\n", g_rare_enc_mode.load(std::memory_order_relaxed));
+    fprintf(f, "no_ambush=%d\n", g_battle_start_mode.load(std::memory_order_relaxed));
 }
 
 void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
@@ -704,6 +708,23 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
         ImGui::SetNextItemWidth(ctrl_w);
         if (ImGui::Combo("##rare_enc_mode", &rmode, kRareEncLabels, 3)) {
             g_rare_enc_mode.store(std::clamp(rmode, 0, 2), std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        ImGui::Separator();
+    }
+    {
+        static const char* kBattleStartLabels[] = {"Normal", "No Ambush", "Preemptive"};
+        int bmode = std::clamp(g_battle_start_mode.load(std::memory_order_relaxed), 0, 2);
+        const float avail_w = ImGui::GetContentRegionAvail().x;
+        const float ctrl_w = std::min(150.0f * scale, avail_w * 0.42f);
+        prism_ui::draw_setting_label_col(
+            "Battle Start",
+            "Normal = vanilla; No Ambush = block enemy Back Attack/Ambush/Pincer; Preemptive = always strike first (FF I - VI).",
+            false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+        ImGui::SameLine(avail_w - ctrl_w);
+        ImGui::SetNextItemWidth(ctrl_w);
+        if (ImGui::Combo("##battle_start_mode", &bmode, kBattleStartLabels, 3)) {
+            g_battle_start_mode.store(std::clamp(bmode, 0, 2), std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::Separator();
@@ -1536,6 +1557,11 @@ float prism_menu_enc_mult(void) {
 int prism_menu_rare_enc_mode(void) {
     prism_menu_ensure_settings_loaded();
     return std::clamp(g_rare_enc_mode.load(std::memory_order_relaxed), 0, 2);
+}
+
+int prism_menu_battle_start_mode(void) {
+    prism_menu_ensure_settings_loaded();
+    return std::clamp(g_battle_start_mode.load(std::memory_order_relaxed), 0, 2);
 }
 
 bool prism_menu_enemy_loot(void) {

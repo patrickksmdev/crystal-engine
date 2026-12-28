@@ -44,9 +44,9 @@ See [STATUS.md](STATUS.md) for detailed bring-up logs and milestones.
 | Final Fantasy I | `01000EA014150000` | `1.2.0` (`v196608`) | `6b0bd4f481c4114952b2702defc18bcd` | Running in-game |
 | Final Fantasy II | `01006B7014156000` | `1.2.0` (`v196608`) | `c3e3f12d5c46367da151be3710fe2b84` | Running in-game |
 | Final Fantasy III | `01002E2014158000` | `1.2.0` (`v196608`) | `a2fd98846a80b5918dab52822ad807ae` | Running in-game (`swkbd` OK) |
-| Final Fantasy IV | `01004B301415A000` | `1.2.0` (`v262144`) | `820f132913929855e52b88c24d6aef22` | Playable (Baron Castle) |
-| Final Fantasy V | `0100AA201415C000` | `1.2.0` (`v327680`) | `398e519cea82a9bd850888b1b04fccbc` | Playable (up to Karnak Castle) |
-| Final Fantasy VI | `0100AA001415E000` | `1.2.1` (`v393216`) | `e77331aa7883b5886f853491d38d61ef` | Playable (Narshe / World Map) |
+| Final Fantasy IV | `01004B301415A000` | `1.2.0` (`v262144`) | `820f132913929855e52b88c24d6aef22` | Tested up to Baron Castle |
+| Final Fantasy V | `0100AA201415C000` | `1.2.0` (`v327680`) | `398e519cea82a9bd850888b1b04fccbc` | Tested up to Karnak Castle |
+| Final Fantasy VI | `0100AA001415E000` | `1.2.1` (`v393216`) | `e77331aa7883b5886f853491d38d61ef` | Tested up to Narshe / World Map |
 
 ## Requirements (Linux x86-64)
 

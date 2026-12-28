@@ -42,3 +42,8 @@ PRISM_GAME_LIB=./games/ff5/libprism_game.so ./build/prism_recomp --game ../games
 - When changing `runtime/` or `tools/` code, rebuild `prism_recomp` and verify with the headless smoke test when applicable.
 - For in-game UI/hook changes, note clearly which games were verified in-game vs. only compiled/smoke-tested.
 - Do not commit or push changes unless explicitly asked.
+
+## Local Hook Discovery (`Il2CppDumper`)
+- When finding new IL2CPP method addresses, enums, or field offsets, prefer `../Il2CppDumper` over guesswork in `generated/*.c`.
+- Run with `dotnet --roll-forward Major ../Il2CppDumper/Il2CppDumper/bin/Release/net6.0/Il2CppDumper.dll <exefs/main> <global-metadata.dat> ../data/il2cpp/<game_id>` (keep dumps outside git).
+- If a game dump is not generated yet in `../data/il2cpp/<game_id>/`, ask the user to run it (or map matching functions in `generated/*.c` only when signatures are unambiguous).

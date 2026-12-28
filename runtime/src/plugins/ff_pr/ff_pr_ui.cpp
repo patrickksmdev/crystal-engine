@@ -95,6 +95,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     case PRISM_ST_CONFUSE:   fg = IM_COL32(255, 110, 199, 255); rim = IM_COL32(205, 70, 150, 230); break;
     case PRISM_ST_BERSERK:   fg = IM_COL32(255, 78, 78, 255);   rim = IM_COL32(210, 48, 48, 230); break;
     case PRISM_ST_TOAD:      fg = IM_COL32(95, 225, 185, 255);  rim = IM_COL32(60, 170, 140, 230); break;
+    case PRISM_ST_KAPPA:     fg = IM_COL32(115, 215, 110, 255); rim = IM_COL32(72, 165, 68, 230); break;
     case PRISM_ST_MINI:      fg = IM_COL32(255, 155, 195, 255); rim = IM_COL32(205, 108, 150, 230); break;
     case PRISM_ST_OLD:       fg = IM_COL32(210, 170, 125, 255); rim = IM_COL32(160, 120, 80, 230); break;
     case PRISM_ST_ZOMBIE:    fg = IM_COL32(160, 205, 95, 255);  rim = IM_COL32(115, 155, 62, 230); break;
@@ -236,6 +237,21 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddCircleFilled(ImVec2(cx - s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         dl->AddCircleFilled(ImVec2(cx + s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         break;
+    case PRISM_ST_KAPPA: {
+        // Kappa/Imp head silhouette with signature flat dish on top + small beak
+        dl->AddCircleFilled(ImVec2(cx, cy + s * 0.12f), s * 0.46f, fg, 12);
+        dl->AddEllipseFilled(ImVec2(cx, cy - s * 0.34f), ImVec2(s * 0.48f, s * 0.18f), fg, 0.0f, 12);
+        dl->AddEllipseFilled(ImVec2(cx, cy - s * 0.34f), ImVec2(s * 0.30f, s * 0.09f), bg, 0.0f, 10);
+        dl->AddCircleFilled(ImVec2(cx - s * 0.18f, cy + s * 0.04f), s * 0.10f, bg, 8);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.18f, cy + s * 0.04f), s * 0.10f, bg, 8);
+        ImVec2 beak[3] = {
+            ImVec2(cx, cy + s * 0.16f),
+            ImVec2(cx + s * 0.18f, cy + s * 0.34f),
+            ImVec2(cx - s * 0.18f, cy + s * 0.34f),
+        };
+        dl->AddConvexPolyFilled(beak, 3, IM_COL32(240, 210, 90, 255));
+        break;
+    }
     case PRISM_ST_OLD: {
         // Walking cane (curved top hook + vertical shaft)
         const float ct = std::max(1.3f, r * 0.23f);
@@ -662,6 +678,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     {PRISM_ST_CONFUSE,   "Confuse"},
                     {PRISM_ST_BERSERK,   "Berserk"},
                     {PRISM_ST_TOAD,      "Toad"},
+                    {PRISM_ST_KAPPA,     "Kappa / Imp"},
                     {PRISM_ST_MINI,      "Mini"},
                     {PRISM_ST_OLD,       "Old"},
                     {PRISM_ST_ZOMBIE,    "Zombie"},

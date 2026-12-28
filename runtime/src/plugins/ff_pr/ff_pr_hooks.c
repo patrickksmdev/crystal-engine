@@ -1446,6 +1446,7 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     case 410: return PRISM_ST_BERSERK;
     case 401: return PRISM_ST_MINI;      // Child / Mini
     case 402: return PRISM_ST_TOAD;      // Frog / Toad
+    case 601: return PRISM_ST_KAPPA;     // Kappa / Imp (FF6)
     case 32:  return PRISM_ST_OLD;
     case 34:  return PRISM_ST_ZOMBIE;
     case 15:  return PRISM_ST_HASTE;

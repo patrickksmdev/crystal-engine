@@ -57,6 +57,7 @@ bool prism_menu_debug_overlay(void);
 float prism_menu_enc_mult(void);
 int prism_menu_rare_enc_mode(void);  // 0=Off, 1=Rare Pool, 2=Rarest Only
 int prism_menu_battle_start_mode(void);  // 0=Normal, 1=No Ambush, 2=Always Preemptive
+bool prism_menu_always_run(void);
 bool prism_menu_drop_100(void);
 int prism_menu_rare_drop_mode(void);  // 0=Off, 1=Rare Pool, 2=Rarest Only
 bool prism_menu_steal_100(void);

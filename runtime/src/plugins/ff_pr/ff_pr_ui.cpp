@@ -45,6 +45,7 @@ std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster 
 std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
 std::atomic<int> g_rare_enc_mode{0};             // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
 std::atomic<int> g_battle_start_mode{0};         // FF1-FF6: 0=Normal, 1=No Ambush, 2=Always Preemptive
+std::atomic<bool> g_always_run{false};           // FF1-FF6: force 100% flee roll (respects unrunnable fights)
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
@@ -305,6 +306,8 @@ void load_setting(const std::string& key, const char* val) {
         g_rare_enc_mode.store(std::clamp(atoi(val), 0, 2), std::memory_order_relaxed);
     } else if (key == "no_ambush") {
         g_battle_start_mode.store(std::clamp(atoi(val), 0, 2), std::memory_order_relaxed);
+    } else if (key == "always_run") {
+        g_always_run.store(atoi(val) != 0, std::memory_order_relaxed);
     }
 }
 
@@ -334,6 +337,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
     fprintf(f, "rare_enc_only=%d\n", g_rare_enc_mode.load(std::memory_order_relaxed));
     fprintf(f, "no_ambush=%d\n", g_battle_start_mode.load(std::memory_order_relaxed));
+    fprintf(f, "always_run=%d\n", g_always_run.load(std::memory_order_relaxed) ? 1 : 0);
 }
 
 void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
@@ -728,6 +732,17 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         ImGui::Separator();
+    }
+    {
+        bool always_run = g_always_run.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##always_run",
+                "Always Run (100% Flee)",
+                "Guarantee escape roll succeeds in runnable battles (boss/scripted unrunnable flags respected; FF I - VI).",
+                &always_run, false, fonts, scale, true)) {
+            g_always_run.store(always_run, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
     }
     bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
     if (prism_ui::setting_toggle_row(
@@ -1562,6 +1577,11 @@ int prism_menu_rare_enc_mode(void) {
 int prism_menu_battle_start_mode(void) {
     prism_menu_ensure_settings_loaded();
     return std::clamp(g_battle_start_mode.load(std::memory_order_relaxed), 0, 2);
+}
+
+bool prism_menu_always_run(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_always_run.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_enemy_loot(void) {

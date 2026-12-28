@@ -3066,6 +3066,35 @@ __attribute__((visibility("default"))) void f_7102be0d00(Cpu *c) { ff_battle_pop
 __attribute__((visibility("default"))) void f_71030f6980(Cpu *c) { ff_battle_pop_calc_hook(c, 0x71030f6980ull, "ff5"); }
 __attribute__((visibility("default"))) void f_7103324310(Cpu *c) { ff_battle_pop_calc_hook(c, 0x7103324310ull, "ff6"); }
 
+// Last.Battle.Function.BattleFucntion16*::GetIsEscape(int randValue) (FF1-FF6)
+// Forces randValue = 9999 (guaranteed pass: escapeRoll <= escapeThreshold) while letting
+// native boss / not_escape / unrunnable checks remain intact.
+static void ff_get_is_escape_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const bool active = g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && prism_menu_always_run();
+    if (active) {
+        c->x[1] = 9999u;
+    }
+    orig(c);
+    if (active) {
+        LOG("[always-run] %s GetIsEscape -> %u\n", game_id, (uint32_t)(c->x[0] & 1u));
+    }
+}
+
+__attribute__((visibility("default"))) void f_7102d31db0(Cpu *c) { ff_get_is_escape_hook(c, 0x7102d31db0ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102d33b50(Cpu *c) { ff_get_is_escape_hook(c, 0x7102d33b50ull, "ff1"); }
+__attribute__((visibility("default"))) void f_7102b02620(Cpu *c) { ff_get_is_escape_hook(c, 0x7102b02620ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102b04390(Cpu *c) { ff_get_is_escape_hook(c, 0x7102b04390ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102cd9050(Cpu *c) { ff_get_is_escape_hook(c, 0x7102cd9050ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102cdb070(Cpu *c) { ff_get_is_escape_hook(c, 0x7102cdb070ull, "ff3"); }
+__attribute__((visibility("default"))) void f_7102ace140(Cpu *c) { ff_get_is_escape_hook(c, 0x7102ace140ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102ad0720(Cpu *c) { ff_get_is_escape_hook(c, 0x7102ad0720ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102f9e290(Cpu *c) { ff_get_is_escape_hook(c, 0x7102f9e290ull, "ff5"); }
+__attribute__((visibility("default"))) void f_7102fa0330(Cpu *c) { ff_get_is_escape_hook(c, 0x7102fa0330ull, "ff5"); }
+__attribute__((visibility("default"))) void f_71031f8a80(Cpu *c) { ff_get_is_escape_hook(c, 0x71031f8a80ull, "ff6"); }
+__attribute__((visibility("default"))) void f_71031fb530(Cpu *c) { ff_get_is_escape_hook(c, 0x71031fb530ull, "ff6"); }
+
 // ---------------------------------------------------------------------------
 // Contextual Enemy Weakness Indicator (prototype: FF6)
 // Tracks the elemental attribute of the currently highlighted/targeted skill

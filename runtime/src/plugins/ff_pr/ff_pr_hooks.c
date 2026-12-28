@@ -722,7 +722,8 @@ static int ff_is_unit_removed(uint64_t unit_ptr) {
 static const char *ff_obj_class_name(uint64_t obj);
 
 static uint64_t ff_find_anim_state_ctrl(uint64_t entity) {
-    if (!entity || !g_game_profile) return 0;
+    if (entity < 0x7100000000ull || entity >= 0x7400000000ull || (entity & 7ull) != 0 ||
+        !g_game_profile) return 0;
     static const char *s_game = NULL;
     static uint32_t s_cached_off = 0;
     const char *gid = g_game_profile->id ? g_game_profile->id : "";

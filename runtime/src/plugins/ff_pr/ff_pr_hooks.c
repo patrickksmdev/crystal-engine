@@ -674,6 +674,22 @@ void f_7102b0ced0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand4
     ff5_change_cmd_hook(c, "f_7102b0ced0", 4);
 }
 
+__attribute__((visibility("default")))
+void f_7102d6d5e0(Cpu *c) {  // StatusDetailsController::GetCommandInsertInfo(jobId) -> (insertIdx, slotCount)
+    static GuestFn orig = NULL;
+    if (!orig) orig = ff5_resolve_orig("f_7102d6d5e0");
+    if (!orig) return;
+    uint32_t job_id = (uint32_t)c->x[0];
+    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
+        prism_menu_ff5_free_commands() && job_id != 22u) {
+        // With Free Command Slots, all 3 non-Attack slots come from ch+0x70
+        // (same layout as Freelancer): item1 = insert_index = 1, item2 = 2.
+        c->x[0] = 1ull | (2ull << 32);
+        return;
+    }
+    orig(c);
+}
+
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
 // ---------------------------------------------------------------------------

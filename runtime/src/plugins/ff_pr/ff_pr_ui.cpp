@@ -41,6 +41,7 @@ std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/dr
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<bool> g_rare_drop_only{false};       // FF1-FF6: always select rarest non-empty drop slot
+std::atomic<bool> g_rare_enc_only{false};        // FF1-FF6: always select rarest encounter slot in monster_set
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
 std::atomic<bool> g_treasure_overlay{false};     // FF1-FF6: show area chest counter mini-overlay
@@ -268,6 +269,8 @@ void load_setting(const std::string& key, const char* val) {
         g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enc_mult") {
         g_enc_mult.store(std::clamp((float)atof(val), 0.5f, 4.0f), std::memory_order_relaxed);
+    } else if (key == "rare_enc_only") {
+        g_rare_enc_only.store(atoi(val) != 0, std::memory_order_relaxed);
     }
 }
 
@@ -294,6 +297,7 @@ void save_settings(FILE* f) {
     fprintf(f, "rare_drop_only=%d\n", g_rare_drop_only.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
+    fprintf(f, "rare_enc_only=%d\n", g_rare_enc_only.load(std::memory_order_relaxed) ? 1 : 0);
 }
 
 void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)()) {
@@ -638,6 +642,15 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
             if (save_fn) save_fn();
         }
         ImGui::Separator();
+    }
+    bool rare_enc = g_rare_enc_only.load(std::memory_order_relaxed);
+    if (prism_ui::setting_toggle_row(
+            "##rare_enc_only",
+            "Rare Encounters Only",
+            "Always pick the lowest-rate encounter slot in the current area's monster set (FF I - VI; Veldt unaffected).",
+            &rare_enc, false, fonts, scale, true)) {
+        g_rare_enc_only.store(rare_enc, std::memory_order_release);
+        if (save_fn) save_fn();
     }
     bool drop_100 = g_drop_100.load(std::memory_order_relaxed);
     if (prism_ui::setting_toggle_row(
@@ -1432,6 +1445,11 @@ bool prism_menu_enemy_status(void) {
 float prism_menu_enc_mult(void) {
     prism_menu_ensure_settings_loaded();
     return g_enc_mult.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_rare_enc_only(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_rare_enc_only.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_enemy_loot(void) {

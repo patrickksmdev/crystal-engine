@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Rare Encounters Only (`F1 → Cheats`, FF I–VI):** optional per-game toggle that selects the lowest-weight valid slot from the active area's `monster_set` dictionary (falls back to vanilla roll if unavailable; Veldt unaffected).
 - **Compiler Cache Auto-Detection (Launcher):** automatically wraps gamelib compilation with `ccache` or `sccache` when available on `PATH` (no behavior change when absent).
 
 ### Changed

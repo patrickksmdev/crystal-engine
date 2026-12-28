@@ -2840,6 +2840,91 @@ __attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.
 }
 __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_check_hook(c, 0x71032cff40ull, "ff6"); }
 
+static int ff_pick_rarest_party(uint64_t monster_set, int32_t *out_delta, int32_t *out_total) {
+    if (monster_set < 0x10000ull || monster_set > 0x7fffffffffull || (monster_set & 7ull)) return -1;
+    uint64_t dict = LD64(monster_set + 0x20ull);
+    if (dict < 0x10000ull || dict > 0x7fffffffffull || (dict & 7ull)) return -1;
+    uint64_t entries = LD64(dict + 0x18ull);
+    int32_t count = (int32_t)LD32(dict + 0x20ull);
+    if (entries < 0x10000ull || entries > 0x7fffffffffull || (entries & 7ull) || count <= 0) return -1;
+    int32_t arr_len = (int32_t)LD32(entries + 0x18ull);
+    if (arr_len <= 0 || arr_len > 256) return -1;
+    if (count > arr_len) count = arr_len;
+    if (count > 64) count = 64;
+
+    struct { int32_t key; int32_t val; } items[64];
+    int n = 0;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t e = entries + 0x20ull + (uint64_t)i * 16ull;
+        int32_t hash = (int32_t)LD32(e + 0x00ull);
+        int32_t key  = (int32_t)LD32(e + 0x08ull);
+        int32_t val  = (int32_t)LD32(e + 0x0cull);
+        if (hash >= 0 && key > 0 && val > 0) {
+            items[n].key = key;
+            items[n].val = val;
+            n++;
+        }
+    }
+    if (n <= 0) return -1;
+
+    for (int i = 1; i < n; i++) {
+        int32_t tk = items[i].key, tv = items[i].val;
+        int j = i - 1;
+        while (j >= 0 && items[j].key > tk) {
+            items[j + 1] = items[j];
+            j--;
+        }
+        items[j + 1].key = tk;
+        items[j + 1].val = tv;
+    }
+
+    int32_t prev = 0;
+    int32_t best_delta = 0x7fffffff;
+    int32_t best_val = -1;
+    for (int i = 0; i < n; i++) {
+        int32_t delta = items[i].key - prev;
+        prev = items[i].key;
+        if (delta > 0 && delta <= best_delta) {
+            best_delta = delta;
+            best_val = items[i].val;
+        }
+    }
+    if (out_delta) *out_delta = best_delta;
+    if (out_total) *out_total = prev;
+    return best_val;
+}
+
+static void ff_enc_lot_party_hook(Cpu *c, uint64_t addr, const char *game_id) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0 || !prism_menu_rare_enc_only()) {
+        orig(c);
+        return;
+    }
+    uint64_t monster_set = c->x[0];
+    int32_t delta = 0, total = 0;
+    int32_t picked = ff_pick_rarest_party(monster_set, &delta, &total);
+    if (picked > 0) {
+        static uint64_t s_last_set = 0;
+        static int32_t s_last_picked = -1;
+        if (monster_set != s_last_set || picked != s_last_picked) {
+            s_last_set = monster_set;
+            s_last_picked = picked;
+            LOG("[rare-enc] %s forced party_id=%d (weight=%d/%d)\n", game_id, picked, delta, total);
+        }
+        c->x[0] = (uint32_t)picked;
+        return;
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7103018a00(Cpu *c) { ff_enc_lot_party_hook(c, 0x7103018a00ull, "ff1"); }
+__attribute__((visibility("default"))) void f_710313e810(Cpu *c) { ff_enc_lot_party_hook(c, 0x710313e810ull, "ff2"); }
+__attribute__((visibility("default"))) void f_7102e524f0(Cpu *c) { ff_enc_lot_party_hook(c, 0x7102e524f0ull, "ff3"); }
+__attribute__((visibility("default"))) void f_71031fc770(Cpu *c) { ff_enc_lot_party_hook(c, 0x71031fc770ull, "ff4"); }
+__attribute__((visibility("default"))) void f_7102f10410(Cpu *c) { ff_enc_lot_party_hook(c, 0x7102f10410ull, "ff5"); }
+__attribute__((visibility("default"))) void f_71032cf320(Cpu *c) { ff_enc_lot_party_hook(c, 0x71032cf320ull, "ff6"); }
+
 // ---------------------------------------------------------------------------
 // Contextual Enemy Weakness Indicator (prototype: FF6)
 // Tracks the elemental attribute of the currently highlighted/targeted skill

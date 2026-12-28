@@ -847,103 +847,6 @@ static uint64_t ff_find_sprite_renderer(uint64_t entity) {
     return 0;
 }
 
-static uint64_t ff_resolve_icall_str(Cpu *c, const char *name) {
-    if (!c || !name || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall) return 0;
-    GuestFn resolve = ff_resolve_addr(ff_pr_active_profile()->il2cpp_resolve_icall);
-    if (!resolve) return 0;
-    size_t len = strlen(name) + 1;
-    if (len > 128) return 0;
-    Cpu sv = *c;
-    uint64_t str_addr = (c->sp - ((uint64_t)len + 16ull)) & ~15ull;
-    c->sp = str_addr - 16ull;
-    memcpy((void *)(uintptr_t)str_addr, name, len);
-    c->x[0] = str_addr;
-    c->x[1] = 0;
-    c->pc = ff_pr_active_profile()->il2cpp_resolve_icall;
-    resolve(c);
-    uint64_t fn = c->x[0];
-    *c = sv;
-    return fn;
-}
-
-// Hide overlays on enemies that fled/disappeared (HP stays > 0, but Unity
-// deactivates the GameObject or disables its SpriteRenderer).
-static int ff_is_entity_visible(Cpu *c, uint64_t entity) {
-    if (!entity || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall) return 1;
-    static const char *s_vis_game = NULL;
-    static int s_resolved = 0;
-    static uint64_t s_get_go = 0;
-    static uint64_t s_active_hier = 0;
-    static uint64_t s_ren_enabled = 0;
-    static uint64_t s_force_off = 0;
-    const char *gid = g_game_profile->id ? g_game_profile->id : "";
-    if (s_vis_game != gid) {
-        s_vis_game = gid;
-        s_resolved = 0;
-        s_get_go = 0;
-        s_active_hier = 0;
-        s_ren_enabled = 0;
-        s_force_off = 0;
-    }
-    if (!s_resolved) {
-        s_resolved = 1;
-        s_get_go = ff_resolve_icall_str(c, "UnityEngine.Component::get_gameObject");
-        s_active_hier = ff_resolve_icall_str(c, "UnityEngine.GameObject::get_activeInHierarchy");
-        s_ren_enabled = ff_resolve_icall_str(c, "UnityEngine.Renderer::get_enabled");
-        s_force_off = ff_resolve_icall_str(c, "UnityEngine.Renderer::get_forceRenderingOff");
-    }
-    if (s_get_go && s_active_hier) {
-        GuestFn get_go = ff_resolve_addr(s_get_go);
-        if (!get_go) get_go = dispatch_lookup(s_get_go);
-        GuestFn active_hier = ff_resolve_addr(s_active_hier);
-        if (!active_hier) active_hier = dispatch_lookup(s_active_hier);
-        if (get_go && active_hier) {
-            Cpu sv = *c;
-            c->x[0] = entity; c->x[1] = 0; c->pc = s_get_go;
-            get_go(c);
-            uint64_t go = c->x[0];
-            *c = sv;
-            if (!go) return 0;
-            sv = *c;
-            c->x[0] = go; c->x[1] = 0; c->pc = s_active_hier;
-            active_hier(c);
-            uint64_t active = c->x[0] & 1;
-            *c = sv;
-            if (!active) return 0;
-        }
-    }
-    if (s_ren_enabled || s_force_off) {
-        uint64_t sr = ff_find_sprite_renderer(entity);
-        if (sr) {
-            if (s_ren_enabled) {
-                GuestFn ren_enabled = ff_resolve_addr(s_ren_enabled);
-                if (!ren_enabled) ren_enabled = dispatch_lookup(s_ren_enabled);
-                if (ren_enabled) {
-                    Cpu sv = *c;
-                    c->x[0] = sr; c->x[1] = 0; c->pc = s_ren_enabled;
-                    ren_enabled(c);
-                    uint64_t enabled = c->x[0] & 1;
-                    *c = sv;
-                    if (!enabled) return 0;
-                }
-            }
-            if (s_force_off) {
-                GuestFn force_off = ff_resolve_addr(s_force_off);
-                if (!force_off) force_off = dispatch_lookup(s_force_off);
-                if (force_off) {
-                    Cpu sv = *c;
-                    c->x[0] = sr; c->x[1] = 0; c->pc = s_force_off;
-                    force_off(c);
-                    uint64_t off = c->x[0] & 1;
-                    *c = sv;
-                    if (off) return 0;
-                }
-            }
-        }
-    }
-    return 1;
-}
-
 static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_cam,
                                        GuestFn cam_w2s, float cam_h, float fallback_foot_y) {
     if (!entity || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall ||
@@ -1700,7 +1603,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (param && cur_hp <= 0) continue;  // skip dead enemies
         uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
-        if (!entity || ff_is_enemy_escaped(entity) || !ff_is_entity_visible(c, entity)) continue;
+        if (!entity || ff_is_enemy_escaped(entity)) continue;
 
         c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);
@@ -2076,7 +1979,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (!param || cur_hp <= 0 || max_hp <= 0) continue;
         uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
-        if (!entity || ff_is_enemy_escaped(entity) || !ff_is_entity_visible(c, entity)) continue;
+        if (!entity || ff_is_enemy_escaped(entity)) continue;
 
         c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);

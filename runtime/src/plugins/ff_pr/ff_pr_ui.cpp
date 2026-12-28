@@ -160,13 +160,32 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddLine(ImVec2(cx - s * 0.25f, cy - s * 0.35f), ImVec2(cx + s * 0.22f, cy + s * 0.35f), bg, t * 0.9f);
         break;
     }
-    case PRISM_ST_CONFUSE:
-        dl->AddCircle(ImVec2(cx, cy), s * 0.58f, fg, 12, t);
-        dl->AddCircleFilled(ImVec2(cx + s * 0.18f, cy - s * 0.18f), s * 0.22f, fg, 8);
+    case PRISM_ST_CONFUSE: {
+        // Question mark (?) drawn as vector stroke + dot for crisp readability at any scale
+        const float qt = std::max(1.3f, r * 0.24f);
+        dl->PathArcTo(ImVec2(cx, cy - s * 0.28f), s * 0.34f, -3.14159f * 0.95f, 3.14159f * 0.28f, 10);
+        dl->PathStroke(fg, ImDrawFlags_None, qt);
+        dl->AddLine(ImVec2(cx + s * 0.22f, cy - s * 0.02f), ImVec2(cx, cy + s * 0.20f), fg, qt);
+        dl->AddLine(ImVec2(cx, cy + s * 0.20f), ImVec2(cx, cy + s * 0.34f), fg, qt);
+        dl->AddCircleFilled(ImVec2(cx, cy + s * 0.64f), std::max(1.1f, qt * 0.62f), fg, 8);
         break;
-    case PRISM_ST_BERSERK:
-        dl->AddTriangleFilled(ImVec2(cx, cy - s * 0.78f), ImVec2(cx + s * 0.68f, cy + s * 0.62f), ImVec2(cx - s * 0.68f, cy + s * 0.62f), fg);
+    }
+    case PRISM_ST_BERSERK: {
+        // Anger-vein mark (💢): 4 curved outward-facing corners inside the circle
+        const float bt = std::max(1.25f, r * 0.22f);
+        const float d = s * 0.48f;
+        const float arc_r = s * 0.34f;
+        const float pi = 3.14159265f;
+        dl->PathArcTo(ImVec2(cx - d, cy - d), arc_r, 0.0f, pi * 0.5f, 6);
+        dl->PathStroke(fg, ImDrawFlags_None, bt);
+        dl->PathArcTo(ImVec2(cx + d, cy - d), arc_r, pi * 0.5f, pi, 6);
+        dl->PathStroke(fg, ImDrawFlags_None, bt);
+        dl->PathArcTo(ImVec2(cx + d, cy + d), arc_r, pi, pi * 1.5f, 6);
+        dl->PathStroke(fg, ImDrawFlags_None, bt);
+        dl->PathArcTo(ImVec2(cx - d, cy + d), arc_r, pi * 1.5f, pi * 2.0f, 6);
+        dl->PathStroke(fg, ImDrawFlags_None, bt);
         break;
+    }
     case PRISM_ST_PROTECT: {
         ImVec2 pts[5] = {
             ImVec2(cx - s * 0.60f, cy - s * 0.62f),
@@ -219,6 +238,23 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddCircleFilled(ImVec2(cx - s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         dl->AddCircleFilled(ImVec2(cx + s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         break;
+    case PRISM_ST_OLD: {
+        // Walking cane (curved top hook + vertical shaft)
+        const float ct = std::max(1.3f, r * 0.23f);
+        dl->PathArcTo(ImVec2(cx + s * 0.05f, cy - s * 0.34f), s * 0.28f, -3.14159f, 0.0f, 8);
+        dl->PathStroke(fg, ImDrawFlags_None, ct);
+        dl->AddLine(ImVec2(cx + s * 0.33f, cy - s * 0.34f), ImVec2(cx + s * 0.33f, cy + s * 0.62f), fg, ct);
+        dl->AddLine(ImVec2(cx - s * 0.23f, cy - s * 0.34f), ImVec2(cx - s * 0.23f, cy - s * 0.12f), fg, ct);
+        break;
+    }
+    case PRISM_ST_ZOMBIE: {
+        // Simple skull (cranium + jaw + two dark eye sockets)
+        dl->AddCircleFilled(ImVec2(cx, cy - s * 0.12f), s * 0.50f, fg, 12);
+        dl->AddRectFilled(ImVec2(cx - s * 0.30f, cy + s * 0.18f), ImVec2(cx + s * 0.30f, cy + s * 0.56f), fg, s * 0.10f);
+        dl->AddCircleFilled(ImVec2(cx - s * 0.19f, cy - s * 0.12f), s * 0.14f, bg, 8);
+        dl->AddCircleFilled(ImVec2(cx + s * 0.19f, cy - s * 0.12f), s * 0.14f, bg, 8);
+        break;
+    }
     case PRISM_ST_INVISIBLE:
         // Dashed hollow circle representing a faded/vanished body.
         for (int k = 0; k < 6; k++) {
@@ -245,6 +281,109 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     default:
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.42f, fg, 10);
         break;
+    }
+}
+
+void draw_element_icon(ImDrawList* dl, float icx, float icy, float icon_r, int elem, ImU32 acol, float scale) {
+    dl->AddCircleFilled(ImVec2(icx, icy), icon_r, (acol & 0x00FFFFFFu) | 0x44000000u, 16);
+    dl->AddCircle(ImVec2(icx, icy), icon_r, acol, 16, 1.1f * scale);
+    switch (elem) {
+        case 0: { // Flame
+            ImVec2 outer[4] = {
+                ImVec2(icx, icy - icon_r * 0.68f),
+                ImVec2(icx + icon_r * 0.50f, icy + icon_r * 0.16f),
+                ImVec2(icx, icy + icon_r * 0.64f),
+                ImVec2(icx - icon_r * 0.50f, icy + icon_r * 0.16f),
+            };
+            dl->AddConvexPolyFilled(outer, 4, acol);
+            ImVec2 inner[3] = {
+                ImVec2(icx, icy - icon_r * 0.12f),
+                ImVec2(icx + icon_r * 0.22f, icy + icon_r * 0.36f),
+                ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.36f),
+            };
+            dl->AddConvexPolyFilled(inner, 3, IM_COL32(255, 238, 175, 245));
+            break;
+        }
+        case 1: { // Ice / Cold crystal
+            float arm = icon_r * 0.62f;
+            float d = arm * 0.707f;
+            dl->AddLine(ImVec2(icx, icy - arm), ImVec2(icx, icy + arm), acol, 1.3f * scale);
+            dl->AddLine(ImVec2(icx - arm, icy), ImVec2(icx + arm, icy), acol, 1.3f * scale);
+            dl->AddLine(ImVec2(icx - d, icy - d), ImVec2(icx + d, icy + d), acol, 1.1f * scale);
+            dl->AddLine(ImVec2(icx - d, icy + d), ImVec2(icx + d, icy - d), acol, 1.1f * scale);
+            break;
+        }
+        case 2: { // Thunder bolt
+            ImVec2 p1(icx + icon_r * 0.16f, icy - icon_r * 0.70f);
+            ImVec2 p2(icx - icon_r * 0.42f, icy + icon_r * 0.08f);
+            ImVec2 p3(icx + icon_r * 0.08f, icy + icon_r * 0.08f);
+            ImVec2 p4(icx - icon_r * 0.18f, icy + icon_r * 0.72f);
+            dl->AddLine(p1, p2, acol, 1.6f * scale);
+            dl->AddLine(p2, p3, acol, 1.6f * scale);
+            dl->AddLine(p3, p4, acol, 1.6f * scale);
+            break;
+        }
+        case 3: { // Earth / Ground peak
+            ImVec2 tri[3] = {
+                ImVec2(icx, icy - icon_r * 0.56f),
+                ImVec2(icx + icon_r * 0.60f, icy + icon_r * 0.48f),
+                ImVec2(icx - icon_r * 0.60f, icy + icon_r * 0.48f),
+            };
+            dl->AddConvexPolyFilled(tri, 3, acol);
+            break;
+        }
+        case 4: { // Water droplet
+            ImVec2 top[3] = {
+                ImVec2(icx, icy - icon_r * 0.66f),
+                ImVec2(icx + icon_r * 0.46f, icy + icon_r * 0.10f),
+                ImVec2(icx - icon_r * 0.46f, icy + icon_r * 0.10f),
+            };
+            dl->AddConvexPolyFilled(top, 3, acol);
+            dl->AddCircleFilled(ImVec2(icx, icy + icon_r * 0.18f), icon_r * 0.42f, acol, 12);
+            break;
+        }
+        case 5: { // Poison bubbles
+            dl->AddCircleFilled(ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.18f), icon_r * 0.30f, acol, 10);
+            dl->AddCircleFilled(ImVec2(icx + icon_r * 0.26f, icy - icon_r * 0.06f), icon_r * 0.24f, acol, 10);
+            dl->AddCircleFilled(ImVec2(icx - icon_r * 0.06f, icy - icon_r * 0.36f), icon_r * 0.16f, acol, 8);
+            break;
+        }
+        case 6: { // Holy 4-point star
+            ImVec2 v[4] = {
+                ImVec2(icx, icy - icon_r * 0.70f),
+                ImVec2(icx + icon_r * 0.22f, icy),
+                ImVec2(icx, icy + icon_r * 0.70f),
+                ImVec2(icx - icon_r * 0.22f, icy),
+            };
+            ImVec2 h[4] = {
+                ImVec2(icx, icy - icon_r * 0.22f),
+                ImVec2(icx + icon_r * 0.70f, icy),
+                ImVec2(icx, icy + icon_r * 0.22f),
+                ImVec2(icx - icon_r * 0.70f, icy),
+            };
+            dl->AddConvexPolyFilled(v, 4, acol);
+            dl->AddConvexPolyFilled(h, 4, acol);
+            break;
+        }
+        case 7: { // Wind lines
+            dl->AddLine(ImVec2(icx - icon_r * 0.56f, icy - icon_r * 0.22f),
+                        ImVec2(icx + icon_r * 0.44f, icy - icon_r * 0.22f), acol, 1.3f * scale);
+            dl->AddLine(ImVec2(icx - icon_r * 0.44f, icy + icon_r * 0.12f),
+                        ImVec2(icx + icon_r * 0.56f, icy + icon_r * 0.12f), acol, 1.3f * scale);
+            dl->AddLine(ImVec2(icx - icon_r * 0.26f, icy + icon_r * 0.42f),
+                        ImVec2(icx + icon_r * 0.26f, icy + icon_r * 0.42f), acol, 1.1f * scale);
+            break;
+        }
+        default: {
+            ImVec2 pts[4] = {
+                ImVec2(icx, icy - icon_r * 0.56f),
+                ImVec2(icx + icon_r * 0.50f, icy),
+                ImVec2(icx, icy + icon_r * 0.56f),
+                ImVec2(icx - icon_r * 0.50f, icy),
+            };
+            dl->AddConvexPolyFilled(pts, 4, acol);
+            break;
+        }
     }
 }
 
@@ -498,10 +637,142 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     "##enemy_status",
                     "Show Enemy Status Icons",
                     "Display active buff and debuff vector icons beneath enemies in battle (FF I - VI).",
-                    &enemy_status, false, fonts, scale,
-                    (ff_pr_active_profile()->master_get_data_fn != 0) || has_libra || has_blue)) {
+                    &enemy_status, false, fonts, scale, false)) {
                 g_enemy_status.store(enemy_status, std::memory_order_release);
                 if (save_fn) save_fn();
+            }
+            if (prism_ui::secondary_button("Icon Legend##open_legend", ImVec2(140.0f * scale, 26.0f * scale))) {
+                ImGui::OpenPopup("Icon Legend##status_legend_modal");
+            }
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(520.0f * scale, 0.0f), ImGuiCond_Always);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f * scale, 18.0f * scale));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * scale);
+            if (ImGui::BeginPopupModal("Icon Legend##status_legend_modal", nullptr,
+                                       ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                           ImGuiWindowFlags_NoScrollbar)) {
+                struct LegendEntry { uint8_t kind; const char* name; };
+                static const LegendEntry kDebuffs[] = {
+                    {PRISM_ST_POISON,    "Poison"},
+                    {PRISM_ST_BLIND,     "Blind"},
+                    {PRISM_ST_SILENCE,   "Silence"},
+                    {PRISM_ST_SLEEP,     "Sleep"},
+                    {PRISM_ST_PARALYSIS, "Paralysis"},
+                    {PRISM_ST_STOP,      "Stop"},
+                    {PRISM_ST_SLOW,      "Slow"},
+                    {PRISM_ST_PETRIFY,   "Petrify"},
+                    {PRISM_ST_CONFUSE,   "Confuse"},
+                    {PRISM_ST_BERSERK,   "Berserk"},
+                    {PRISM_ST_TOAD,      "Toad"},
+                    {PRISM_ST_MINI,      "Mini"},
+                    {PRISM_ST_OLD,       "Old"},
+                    {PRISM_ST_ZOMBIE,    "Zombie"},
+                };
+                static const LegendEntry kBuffs[] = {
+                    {PRISM_ST_HASTE,     "Haste"},
+                    {PRISM_ST_PROTECT,   "Protect"},
+                    {PRISM_ST_SHELL,     "Shell"},
+                    {PRISM_ST_REFLECT,   "Reflect"},
+                    {PRISM_ST_REGEN,     "Regen"},
+                    {PRISM_ST_BLINK,     "Blink"},
+                    {PRISM_ST_FLOAT,     "Float"},
+                    {PRISM_ST_INVISIBLE, "Invisible"},
+                    {PRISM_ST_RERAISE,   "Reraise"},
+                };
+                auto draw_grid = [&](const char* hdr, const LegendEntry* items, int n) {
+                    prism_ui::push_bold(fonts);
+                    ImGui::SetWindowFontScale(0.86f);
+                    ImGui::TextColored(prism_ui::kAccent, "%s", hdr);
+                    ImGui::SetWindowFontScale(1.0f);
+                    prism_ui::pop_bold(fonts);
+                    ImGui::Dummy(ImVec2(0.0f, 3.0f * scale));
+                    if (ImGui::BeginTable(hdr, 3, ImGuiTableFlags_SizingStretchSame)) {
+                        const float icon_r = 9.0f * scale;
+                        ImDrawList* dl = ImGui::GetWindowDrawList();
+                        for (int i = 0; i < n; i++) {
+                            ImGui::TableNextColumn();
+                            ImVec2 p = ImGui::GetCursorScreenPos();
+                            float row_h = std::max(icon_r * 2.0f + 4.0f * scale, ImGui::GetTextLineHeight());
+                            draw_status_icon(dl, p.x + icon_r, p.y + row_h * 0.5f, icon_r, items[i].kind);
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + icon_r * 2.0f + 8.0f * scale);
+                            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (row_h - ImGui::GetTextLineHeight()) * 0.5f);
+                            ImGui::TextUnformatted(items[i].name);
+                            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale));
+                        }
+                        ImGui::EndTable();
+                    }
+                };
+                draw_grid("DEBUFFS", kDebuffs, (int)(sizeof(kDebuffs) / sizeof(kDebuffs[0])));
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                prism_ui::draw_row_divider(0.22f);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                draw_grid("BUFFS", kBuffs, (int)(sizeof(kBuffs) / sizeof(kBuffs[0])));
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                prism_ui::draw_row_divider(0.22f);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+
+                struct ElemEntry { int elem; const char* name; ImU32 col; };
+                static const ElemEntry kElems[] = {
+                    {0, "Fire",    IM_COL32(255, 105,  60, 255)},
+                    {1, "Ice",     IM_COL32(105, 215, 255, 255)},
+                    {2, "Thunder", IM_COL32(255, 225,  65, 255)},
+                    {3, "Earth",   IM_COL32(205, 150,  85, 255)},
+                    {4, "Water",   IM_COL32( 75, 165, 255, 255)},
+                    {5, "Poison",  IM_COL32(185, 110, 255, 255)},
+                    {6, "Holy",    IM_COL32(255, 248, 200, 255)},
+                    {7, "Wind",    IM_COL32(120, 240, 160, 255)},
+                };
+                prism_ui::push_bold(fonts);
+                ImGui::SetWindowFontScale(0.86f);
+                ImGui::TextColored(prism_ui::kAccent, "ELEMENTS");
+                ImGui::SetWindowFontScale(1.0f);
+                prism_ui::pop_bold(fonts);
+                ImGui::Dummy(ImVec2(0.0f, 3.0f * scale));
+                if (ImGui::BeginTable("ELEMENTS", 4, ImGuiTableFlags_SizingStretchSame)) {
+                    const float icon_r = 8.0f * scale;
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    for (int i = 0; i < (int)(sizeof(kElems) / sizeof(kElems[0])); i++) {
+                        ImGui::TableNextColumn();
+                        ImVec2 p = ImGui::GetCursorScreenPos();
+                        float row_h = std::max(icon_r * 2.0f + 4.0f * scale, ImGui::GetTextLineHeight());
+                        draw_element_icon(dl, p.x + icon_r, p.y + row_h * 0.5f, icon_r, kElems[i].elem, kElems[i].col, scale);
+                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + icon_r * 2.0f + 7.0f * scale);
+                        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (row_h - ImGui::GetTextLineHeight()) * 0.5f);
+                        ImGui::TextUnformatted(kElems[i].name);
+                        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale));
+                    }
+                    ImGui::EndTable();
+                }
+
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                prism_ui::draw_row_divider(0.22f);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                prism_ui::push_bold(fonts);
+                ImGui::SetWindowFontScale(0.86f);
+                ImGui::TextColored(prism_ui::kAccent, "AFFINITY BADGES");
+                ImGui::SetWindowFontScale(1.0f);
+                prism_ui::pop_bold(fonts);
+                ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+                prism_ui::draw_badge("Weak",     IM_COL32(28, 12, 16, 228), IM_COL32(255, 195, 175, 255), scale, 0.88f);
+                ImGui::SameLine(0.0f, 8.0f * scale);
+                prism_ui::draw_badge("Resisted", IM_COL32(14, 28, 48, 228), IM_COL32(165, 212, 255, 255), scale, 0.88f);
+                ImGui::SameLine(0.0f, 8.0f * scale);
+                prism_ui::draw_badge("Null",     IM_COL32(26, 22, 34, 228), IM_COL32(215, 200, 240, 255), scale, 0.88f);
+                ImGui::SameLine(0.0f, 8.0f * scale);
+                prism_ui::draw_badge("Absorb",   IM_COL32(12, 34, 22, 228), IM_COL32(145, 240, 175, 255), scale, 0.88f);
+
+                ImGui::Dummy(ImVec2(0.0f, 10.0f * scale));
+                if (prism_ui::secondary_button("Close (Esc)##close_legend", ImVec2(-1.0f, 32.0f * scale)) ||
+                    ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+            ImGui::PopStyleVar(2);
+            if ((ff_pr_active_profile()->master_get_data_fn != 0) || has_libra || has_blue) {
+                ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+                prism_ui::draw_row_divider(0.18f);
+                ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
             }
         }
         if (ff_pr_active_profile()->master_get_data_fn != 0) {
@@ -1233,106 +1504,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 }
                 const float icx = bx + px + icon_r;
                 const float icy = by + badge_h * 0.5f;
-                dl->AddCircleFilled(ImVec2(icx, icy), icon_r, (acol & 0x00FFFFFFu) | 0x44000000u, 16);
-                dl->AddCircle(ImVec2(icx, icy), icon_r, acol, 16, 1.1f * scale);
-                switch (elem) {
-                    case 0: { // Flame
-                        ImVec2 outer[4] = {
-                            ImVec2(icx, icy - icon_r * 0.68f),
-                            ImVec2(icx + icon_r * 0.50f, icy + icon_r * 0.16f),
-                            ImVec2(icx, icy + icon_r * 0.64f),
-                            ImVec2(icx - icon_r * 0.50f, icy + icon_r * 0.16f),
-                        };
-                        dl->AddConvexPolyFilled(outer, 4, acol);
-                        ImVec2 inner[3] = {
-                            ImVec2(icx, icy - icon_r * 0.12f),
-                            ImVec2(icx + icon_r * 0.22f, icy + icon_r * 0.36f),
-                            ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.36f),
-                        };
-                        dl->AddConvexPolyFilled(inner, 3, IM_COL32(255, 238, 175, 245));
-                        break;
-                    }
-                    case 1: { // Ice / Cold crystal
-                        float arm = icon_r * 0.62f;
-                        float d = arm * 0.707f;
-                        dl->AddLine(ImVec2(icx, icy - arm), ImVec2(icx, icy + arm), acol, 1.3f * scale);
-                        dl->AddLine(ImVec2(icx - arm, icy), ImVec2(icx + arm, icy), acol, 1.3f * scale);
-                        dl->AddLine(ImVec2(icx - d, icy - d), ImVec2(icx + d, icy + d), acol, 1.1f * scale);
-                        dl->AddLine(ImVec2(icx - d, icy + d), ImVec2(icx + d, icy - d), acol, 1.1f * scale);
-                        break;
-                    }
-                    case 2: { // Thunder bolt
-                        ImVec2 p1(icx + icon_r * 0.16f, icy - icon_r * 0.70f);
-                        ImVec2 p2(icx - icon_r * 0.42f, icy + icon_r * 0.08f);
-                        ImVec2 p3(icx + icon_r * 0.08f, icy + icon_r * 0.08f);
-                        ImVec2 p4(icx - icon_r * 0.18f, icy + icon_r * 0.72f);
-                        dl->AddLine(p1, p2, acol, 1.6f * scale);
-                        dl->AddLine(p2, p3, acol, 1.6f * scale);
-                        dl->AddLine(p3, p4, acol, 1.6f * scale);
-                        break;
-                    }
-                    case 3: { // Earth / Ground peak
-                        ImVec2 tri[3] = {
-                            ImVec2(icx, icy - icon_r * 0.56f),
-                            ImVec2(icx + icon_r * 0.60f, icy + icon_r * 0.48f),
-                            ImVec2(icx - icon_r * 0.60f, icy + icon_r * 0.48f),
-                        };
-                        dl->AddConvexPolyFilled(tri, 3, acol);
-                        break;
-                    }
-                    case 4: { // Water droplet
-                        ImVec2 top[3] = {
-                            ImVec2(icx, icy - icon_r * 0.66f),
-                            ImVec2(icx + icon_r * 0.46f, icy + icon_r * 0.10f),
-                            ImVec2(icx - icon_r * 0.46f, icy + icon_r * 0.10f),
-                        };
-                        dl->AddConvexPolyFilled(top, 3, acol);
-                        dl->AddCircleFilled(ImVec2(icx, icy + icon_r * 0.18f), icon_r * 0.42f, acol, 12);
-                        break;
-                    }
-                    case 5: { // Poison bubbles
-                        dl->AddCircleFilled(ImVec2(icx - icon_r * 0.22f, icy + icon_r * 0.18f), icon_r * 0.30f, acol, 10);
-                        dl->AddCircleFilled(ImVec2(icx + icon_r * 0.26f, icy - icon_r * 0.06f), icon_r * 0.24f, acol, 10);
-                        dl->AddCircleFilled(ImVec2(icx - icon_r * 0.06f, icy - icon_r * 0.36f), icon_r * 0.16f, acol, 8);
-                        break;
-                    }
-                    case 6: { // Holy 4-point star (two convex diamonds)
-                        ImVec2 v[4] = {
-                            ImVec2(icx, icy - icon_r * 0.70f),
-                            ImVec2(icx + icon_r * 0.22f, icy),
-                            ImVec2(icx, icy + icon_r * 0.70f),
-                            ImVec2(icx - icon_r * 0.22f, icy),
-                        };
-                        ImVec2 h[4] = {
-                            ImVec2(icx, icy - icon_r * 0.22f),
-                            ImVec2(icx + icon_r * 0.70f, icy),
-                            ImVec2(icx, icy + icon_r * 0.22f),
-                            ImVec2(icx - icon_r * 0.70f, icy),
-                        };
-                        dl->AddConvexPolyFilled(v, 4, acol);
-                        dl->AddConvexPolyFilled(h, 4, acol);
-                        break;
-                    }
-                    case 7: { // Wind lines
-                        dl->AddLine(ImVec2(icx - icon_r * 0.56f, icy - icon_r * 0.22f),
-                                    ImVec2(icx + icon_r * 0.44f, icy - icon_r * 0.22f), acol, 1.3f * scale);
-                        dl->AddLine(ImVec2(icx - icon_r * 0.44f, icy + icon_r * 0.12f),
-                                    ImVec2(icx + icon_r * 0.56f, icy + icon_r * 0.12f), acol, 1.3f * scale);
-                        dl->AddLine(ImVec2(icx - icon_r * 0.26f, icy + icon_r * 0.42f),
-                                    ImVec2(icx + icon_r * 0.26f, icy + icon_r * 0.42f), acol, 1.1f * scale);
-                        break;
-                    }
-                    default: {
-                        ImVec2 pts[4] = {
-                            ImVec2(icx, icy - icon_r * 0.56f),
-                            ImVec2(icx + icon_r * 0.50f, icy),
-                            ImVec2(icx, icy + icon_r * 0.56f),
-                            ImVec2(icx - icon_r * 0.50f, icy),
-                        };
-                        dl->AddConvexPolyFilled(pts, 4, acol);
-                        break;
-                    }
-                }
+                draw_element_icon(dl, icx, icy, icon_r, elem, acol, scale);
                 dl->AddText(font, wfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
                             IM_COL32(255, 240, 232, 255), wtxt);
                 cur_y = std::max(cur_y, by) + badge_h + 2.0f * scale;

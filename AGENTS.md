@@ -3,7 +3,7 @@
 Guidelines and invariants for AI coding agents working in this repository.
 
 ## Project Context
-- **Repository:** `/games/crystal-recomp/crystal-recomp` (**Prism Recomp** / `prism-recomp`)
+- **Repository:** `crystal-recomp` (**Prism Recomp** / `prism-recomp`)
 - **Goal:** Unified static recompilation host (x86-64 Linux) for *Final Fantasy I–VI Pixel Remaster* (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
 - **Host binary:** `build/prism_recomp` (zero game code)
 - **Plugin boundary:** Game-specific hooks, offsets, and generated lookup tables belong in `runtime/src/plugins/ff_pr/`, not in generic host code (`runtime/src/game_profile.{h,c}`, `runtime/src/nnsdk/nvn/menu.cpp`, etc.).
@@ -26,17 +26,17 @@ Keep each file strictly scoped to one role to prevent drift:
 ## Build & Verification
 ```bash
 # Build host binary
-cmake --build /games/crystal-recomp/crystal-recomp/build --target prism_recomp -j$(nproc)
+cmake --build build --target prism_recomp -j$(nproc)
 
 # Headless smoke test (all 6 games)
-python3 /games/crystal-recomp/crystal-recomp/tools/smoke_test.py --duration 10
+python3 tools/smoke_test.py --duration 10
 
 # Launch multi-game UI
-cd /games/crystal-recomp/crystal-recomp && ./build/prism_recomp --launcher
+./build/prism_recomp --launcher
 
-# Run FF VI / FF V directly
-cd /games/crystal-recomp/crystal-recomp && ./build/prism_recomp --game /games/crystal-recomp/games/ff6
-cd /games/crystal-recomp/crystal-recomp && PRISM_GAME_LIB=/games/crystal-recomp/crystal-recomp/games/ff5/libprism_game.so ./build/prism_recomp --game /games/crystal-recomp/games/ff5
+# Run FF VI / FF V directly (adjust game dump path as needed)
+./build/prism_recomp --game ../games/ff6
+PRISM_GAME_LIB=./games/ff5/libprism_game.so ./build/prism_recomp --game ../games/ff5
 ```
 
 - When changing `runtime/` or `tools/` code, rebuild `prism_recomp` and verify with the headless smoke test when applicable.

@@ -59,6 +59,7 @@ static const EhSite *eh_find_site(uint64_t pc) {
 }
 
 static _Thread_local uint64_t g_last_throw_exc = 0;
+static _Thread_local uint64_t g_last_throw_obj = 0;
 static _Thread_local void *g_last_throw_bt[24];
 static _Thread_local int g_last_throw_bt_n = 0;
 
@@ -90,8 +91,10 @@ static void eh_format_il2cpp_exc(uint64_t exc, const char **out_class, char *out
 }
 
 static void eh_log_exc(uint64_t exc, bool is_new_throw) {
-    if (is_new_throw) {
+    uint64_t obj = (exc >= 0x10000ull && !(exc & 7ull)) ? *(uint64_t *)(uintptr_t)exc : 0;
+    if (is_new_throw && (obj == 0 || obj != g_last_throw_obj)) {
         g_last_throw_exc = exc;
+        g_last_throw_obj = obj;
         g_last_throw_bt_n = backtrace(g_last_throw_bt, 24);
     }
     static int log_cnt = 0;
@@ -127,7 +130,8 @@ static void eh_raise(uint64_t exc, uint64_t tinfo, bool skip_top, bool is_new_th
     eh_format_il2cpp_exc(exc, &kname, msg, sizeof(msg));
     LOG("[eh] FATAL exception class=%s msg=\"%s\" exc=0x%llx tinfo=0x%llx\n",
         kname, msg, (unsigned long long)exc, (unsigned long long)tinfo);
-    if (g_last_throw_exc == exc && g_last_throw_bt_n > 0) {
+    uint64_t obj = (exc >= 0x10000ull && !(exc & 7ull)) ? *(uint64_t *)(uintptr_t)exc : 0;
+    if ((g_last_throw_exc == exc || (obj != 0 && obj == g_last_throw_obj)) && g_last_throw_bt_n > 0) {
         char **syms = backtrace_symbols(g_last_throw_bt, g_last_throw_bt_n);
         if (syms) {
             LOG("[eh] original throw backtrace:\n");

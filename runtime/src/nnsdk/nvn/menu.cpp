@@ -1689,8 +1689,20 @@ int prism_swkbd_prompt(const char* initial, char* out, size_t out_cap) {
                 // Requeue so ImGui renders one frame with MouseDown=true before release.
                 SDL_PushEvent(&ev);
                 break;
+            } else if (ev.type == SDL_CONTROLLERBUTTONDOWN) {
+                prism_menu_push_event(&ev);
+                saw_mouse_down = true;
+            } else if (ev.type == SDL_CONTROLLERBUTTONUP && saw_mouse_down) {
+                // Keep press visible to ImGui for at least one frame before release.
+                SDL_PushEvent(&ev);
+                break;
             } else if (ev.type == SDL_MOUSEMOTION || ev.type == SDL_MOUSEBUTTONUP ||
-                       ev.type == SDL_MOUSEWHEEL || ev.type == SDL_WINDOWEVENT) {
+                       ev.type == SDL_MOUSEWHEEL || ev.type == SDL_WINDOWEVENT ||
+                       ev.type == SDL_CONTROLLERBUTTONUP ||
+                       ev.type == SDL_CONTROLLERAXISMOTION ||
+                       ev.type == SDL_CONTROLLERDEVICEADDED ||
+                       ev.type == SDL_CONTROLLERDEVICEREMOVED ||
+                       ev.type == SDL_CONTROLLERDEVICEREMAPPED) {
                 prism_menu_push_event(&ev);
             }
         }
@@ -1870,6 +1882,24 @@ void draw_swkbd_ui(VkExtent2D extent) {
     ImGui::Separator();
     ImGui::Spacing();
 
+    const int swkbd_frame = g_swkbd_frames.load(std::memory_order_acquire);
+    if (swkbd_frame >= 4) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) {
+            g_swkbd_done = true;
+            g_swkbd_accepted = true;
+            g_swkbd_cv.notify_all();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            g_swkbd_done = true;
+            g_swkbd_accepted = false;
+            g_swkbd_cv.notify_all();
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false)) {
+            size_t len = strlen(g_swkbd_buf);
+            while (len > 0 && ((unsigned char)g_swkbd_buf[len - 1] & 0xC0) == 0x80) len--;
+            if (len > 0) len--;
+            g_swkbd_buf[len] = '\0';
+        }
+    }
+
     float act_w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
     if (ImGui::Button("Cancel (Esc)", ImVec2(act_w, 40.0f * scale))) {
         g_swkbd_done = true;
@@ -1879,6 +1909,11 @@ void draw_swkbd_ui(VkExtent2D extent) {
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.52f, 0.22f, 1.00f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.84f, 0.65f, 0.28f, 1.00f));
+    if (g_swkbd_focus_input) {
+        ImGui::SetKeyboardFocusHere();
+        if (GImGui) GImGui->NavCursorVisible = true;
+        g_swkbd_focus_input = false;
+    }
     if (ImGui::Button("OK (Enter)", ImVec2(act_w, 40.0f * scale))) {
         g_swkbd_done = true;
         g_swkbd_accepted = true;

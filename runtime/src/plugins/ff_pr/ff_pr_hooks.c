@@ -3220,4 +3220,76 @@ __attribute__((visibility("default"))) void f_71030a0060(Cpu *c) { ff_battle_cmd
 __attribute__((visibility("default"))) void f_710299c120(Cpu *c) { ff_target_set_ability_hook(c, 0x710299c120ull); }      // FF6 BattleTargetSelectController::set_TargetAbility
 __attribute__((visibility("default"))) void f_710299d340(Cpu *c) { ff_target_reset_hook(c, 0x710299d340ull); }            // FF6 BattleTargetSelectController::Reset
 
+// ---------------------------------------------------------------------------
+// FF3 default character names (Luneth, Arc, Refia, Ingus)
+//
+// Hooks Last.Management.KeyboardManager::ShowKeyboard(
+//     string descriptionValue,  // x1
+//     string defaultValue,      // x2
+//     int    charMax,           // w3
+//     int    characterId,       // w4
+//     Action<string> doneCb,    // x5
+//     Action cancelCb           // x6
+// )
+// Only fills defaultValue when it is null/empty, so reopening the keyboard
+// preserves whatever custom name the player already typed.
+// ---------------------------------------------------------------------------
+typedef struct __attribute__((aligned(8))) {
+    uint64_t klass;
+    uint64_t monitor;
+    int32_t  length;
+    uint16_t chars[16];
+} Ff3StaticIl2CppStr;
+
+static Ff3StaticIl2CppStr g_ff3_default_name_strs[4];
+
+static uint64_t ff3_build_default_name_str(uint64_t str_klass, int slot, const char *ascii) {
+    if (slot < 0 || slot >= 4 || !ascii || str_klass < 0x10000ull || (str_klass & 7ull) != 0)
+        return 0;
+    Ff3StaticIl2CppStr *s = &g_ff3_default_name_strs[slot];
+    int len = 0;
+    while (ascii[len] && len < 15) {
+        s->chars[len] = (uint16_t)(unsigned char)ascii[len];
+        len++;
+    }
+    s->chars[len] = 0;
+    s->klass = str_klass;
+    s->monitor = 0;
+    s->length = len;
+    return (uint64_t)(uintptr_t)s;
+}
+
+__attribute__((visibility("default"))) void f_71029e15f0(Cpu *c) {
+    GuestFn orig = ff5_resolve_orig("f_71029e15f0");
+    if (orig && g_game_profile && strcmp(g_game_profile->id, "ff3") == 0) {
+        static const char *const kFf3Names[4] = { "Luneth", "Arc", "Refia", "Ingus" };
+        int32_t char_id = (int32_t)c->x[4];
+        uint64_t desc_str = c->x[1];
+        uint64_t def_str = c->x[2];
+        int32_t orig_len = -1;
+        uint64_t str_klass = 0;
+
+        if (def_str >= 0x10000ull && (def_str & 7ull) == 0) {
+            str_klass = LD64(def_str);
+            orig_len = (int32_t)LD32(def_str + 0x10);
+        } else if (desc_str >= 0x10000ull && (desc_str & 7ull) == 0) {
+            str_klass = LD64(desc_str);
+            orig_len = 0;
+        }
+
+        if (char_id >= 1 && char_id <= 4 && orig_len <= 0 && str_klass >= 0x10000ull) {
+            int slot = char_id - 1;
+            uint64_t repl = ff3_build_default_name_str(str_klass, slot, kFf3Names[slot]);
+            if (repl) {
+                c->x[2] = repl;
+                LOG("[ff3-name] ShowKeyboard characterId=%d orig_len=%d -> \"%s\"\n",
+                    char_id, orig_len, kFf3Names[slot]);
+            }
+        } else {
+            LOG("[ff3-name] ShowKeyboard characterId=%d orig_len=%d (kept)\n",
+                char_id, orig_len);
+        }
+    }
+    if (orig) orig(c);
+}
 

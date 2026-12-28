@@ -1413,8 +1413,8 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
 
 static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     switch (ctype) {
-    case 9:   return PRISM_ST_POISON;
-    case 10:  return PRISM_ST_BLIND;
+    case 9:   return PRISM_ST_BLIND;
+    case 10:  return PRISM_ST_POISON;
     case 6:   return PRISM_ST_SILENCE;
     case 7:   return PRISM_ST_SLEEP;
     case 8:   return PRISM_ST_PARALYSIS;
@@ -1433,11 +1433,13 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     case 413: return PRISM_ST_REFLECT;
     case 25:  return PRISM_ST_REGEN;
     case 14:  return PRISM_ST_BLINK;
-    default:
-        if (sys_type == 1) return PRISM_ST_DEBUFF_OTHER;
-        if (sys_type == 2) return PRISM_ST_BUFF_OTHER;
-        return PRISM_ST_NONE;
+    case 419: if (sys_type == 2) return PRISM_ST_INVISIBLE; break;
+    case 604: return PRISM_ST_INVISIBLE;
+    default: break;
     }
+    if (sys_type == 1) return PRISM_ST_DEBUFF_OTHER;
+    if (sys_type == 2) return PRISM_ST_BUFF_OTHER;
+    return PRISM_ST_NONE;
 }
 
 static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons, uint8_t max_out) {

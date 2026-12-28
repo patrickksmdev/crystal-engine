@@ -76,7 +76,8 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     ImU32 bg = IM_COL32(14, 16, 26, 225);
     ImU32 fg = IM_COL32(235, 235, 240, 255);
     ImU32 rim = IM_COL32(110, 120, 145, 210);
-    bool is_buff = (kind >= PRISM_ST_HASTE && kind <= PRISM_ST_FLOAT) || kind == PRISM_ST_BUFF_OTHER;
+    bool is_buff = (kind >= PRISM_ST_HASTE && kind <= PRISM_ST_FLOAT) ||
+                   kind == PRISM_ST_BUFF_OTHER || kind == PRISM_ST_INVISIBLE;
     switch (kind) {
     case PRISM_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
     case PRISM_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
@@ -99,6 +100,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     case PRISM_ST_REGEN:     fg = IM_COL32(79, 240, 139, 255);  rim = IM_COL32(52, 195, 105, 240); break;
     case PRISM_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
     case PRISM_ST_FLOAT:     fg = IM_COL32(125, 225, 255, 255); rim = IM_COL32(82, 185, 230, 240); break;
+    case PRISM_ST_INVISIBLE: fg = IM_COL32(205, 225, 250, 220); rim = IM_COL32(130, 165, 215, 220); break;
     default:
         fg = is_buff ? IM_COL32(90, 235, 155, 255) : IM_COL32(255, 108, 92, 255);
         rim = fg;
@@ -210,6 +212,16 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         dl->AddCircleFilled(ImVec2(cx, cy + s * 0.14f), s * 0.56f, fg, 12);
         dl->AddCircleFilled(ImVec2(cx - s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
         dl->AddCircleFilled(ImVec2(cx + s * 0.26f, cy - s * 0.30f), s * 0.22f, bg, 8);
+        break;
+    case PRISM_ST_INVISIBLE:
+        // Dashed hollow circle representing a faded/vanished body.
+        for (int k = 0; k < 6; k++) {
+            const float a0 = (float)k * (6.2831853f / 6.0f);
+            const float a1 = a0 + 0.62f;
+            dl->PathArcTo(ImVec2(cx, cy), s * 0.68f, a0, a1, 4);
+            dl->PathStroke(fg, ImDrawFlags_None, t * 0.95f);
+        }
+        dl->AddCircle(ImVec2(cx, cy), s * 0.26f, rim, 10, t * 0.7f);
         break;
     default:
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.42f, fg, 10);

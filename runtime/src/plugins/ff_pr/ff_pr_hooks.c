@@ -682,9 +682,10 @@ void f_7102d6d5e0(Cpu *c) {  // StatusDetailsController::GetCommandInsertInfo(jo
     uint32_t job_id = (uint32_t)c->x[0];
     if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
         prism_menu_ff5_free_commands() && job_id != 22u) {
-        // With Free Command Slots, all 3 non-Attack slots come from ch+0x70
-        // (same layout as Freelancer): item1 = insert_index = 1, item2 = 2.
-        c->x[0] = 1ull | (2ull << 32);
+        // With Free Command Slots, all 3 non-Attack slots come from ch+0x70:
+        // item1 = insert_index = 1, item2 = 3 so RemoveRange(1, 3 + Count - 4)
+        // removes everything after Attack (including the trailing Item).
+        c->x[0] = 1ull | (3ull << 32);
         return;
     }
     orig(c);

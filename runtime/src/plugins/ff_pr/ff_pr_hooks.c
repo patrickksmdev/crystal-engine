@@ -2317,8 +2317,8 @@ static void ff_drop_lot_hook(Cpu *c, uint64_t addr) {
     uint64_t monster = c->x[1];
     orig(c);
     const bool force_drop = prism_menu_drop_100();
-    const bool rare_only = prism_menu_rare_drop_only();
-    if (!g_game_profile || ff_pr_active_profile()->drop_lot_item != addr || (!force_drop && !rare_only)) {
+    const int rare_mode = prism_menu_rare_drop_mode();
+    if (!g_game_profile || ff_pr_active_profile()->drop_lot_item != addr || (!force_drop && rare_mode <= 0)) {
         return;
     }
     uint64_t res = c->x[0];
@@ -2327,16 +2327,26 @@ static void ff_drop_lot_hook(Cpu *c, uint64_t addr) {
     if (!force_drop && cur_id == 0) return;
     uint64_t arr = LD64(monster + 0x18);
     if (arr < 0x10000ull || (uint32_t)LD32(arr + 0x18) < 0x38u) return;
-    if (rare_only) {
+    if (rare_mode > 0) {
         // Higher DropContentId1..8 slot indices hold rarer drops.
-        for (int s = 7; s >= 0; s--) {
+        int32_t pick_ids[2] = {0, 0};
+        int32_t pick_vals[2] = {1, 1};
+        int pick_n = 0;
+        const int max_picks = (rare_mode == 1) ? 2 : 1;
+        for (int s = 7; s >= 0 && pick_n < max_picks; s--) {
             int32_t id = (int32_t)LD32(arr + 0xc0 + (uint64_t)s * 8);
             int32_t val = (int32_t)LD32(arr + 0xc4 + (uint64_t)s * 8);
-            if (id > 0) {
-                ST32(res + 0x10, (uint32_t)id);
-                ST32(res + 0x14, (uint32_t)(val > 0 ? val : 1));
-                break;
-            }
+            if (id <= 0) continue;
+            if (pick_n > 0 && pick_ids[0] == id) continue;
+            pick_ids[pick_n] = id;
+            pick_vals[pick_n] = (val > 0) ? val : 1;
+            pick_n++;
+        }
+        if (pick_n > 0) {
+            static uint32_t s_drop_rr = 0;
+            int idx = (pick_n == 1) ? 0 : (int)((s_drop_rr++) % (uint32_t)pick_n);
+            ST32(res + 0x10, (uint32_t)pick_ids[idx]);
+            ST32(res + 0x14, (uint32_t)pick_vals[idx]);
         }
         return;
     }

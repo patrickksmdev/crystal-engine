@@ -42,7 +42,7 @@ std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/dr
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
-std::atomic<bool> g_rare_drop_only{false};       // FF1-FF6: always select rarest non-empty drop slot
+std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
 std::atomic<int> g_rare_enc_mode{0};             // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
 std::atomic<bool> g_steal_100{false};            // FF3-FF6: force 100% steal success rate
 std::atomic<float> g_enc_mult{1.0f};             // FF1-FF6: random encounter rate (0.5x .. 4.0x)
@@ -295,7 +295,7 @@ void load_setting(const std::string& key, const char* val) {
     } else if (key == "drop_100") {
         g_drop_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "rare_drop_only") {
-        g_rare_drop_only.store(atoi(val) != 0, std::memory_order_relaxed);
+        g_rare_drop_mode.store(std::clamp(atoi(val), 0, 2), std::memory_order_relaxed);
     } else if (key == "steal_100") {
         g_steal_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enc_mult") {
@@ -326,7 +326,7 @@ void save_settings(FILE* f) {
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "debug_overlay=%d\n", g_debug_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "drop_100=%d\n", g_drop_100.load(std::memory_order_relaxed) ? 1 : 0);
-    fprintf(f, "rare_drop_only=%d\n", g_rare_drop_only.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "rare_drop_only=%d\n", g_rare_drop_mode.load(std::memory_order_relaxed));
     fprintf(f, "steal_100=%d\n", g_steal_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enc_mult=%.2f\n", g_enc_mult.load(std::memory_order_relaxed));
     fprintf(f, "rare_enc_only=%d\n", g_rare_enc_mode.load(std::memory_order_relaxed));
@@ -717,14 +717,22 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
         g_drop_100.store(drop_100, std::memory_order_release);
         if (save_fn) save_fn();
     }
-    bool rare_drop = g_rare_drop_only.load(std::memory_order_relaxed);
-    if (prism_ui::setting_toggle_row(
-            "##rare_drop_only",
-            "Rare Drop Only",
-            "When an item drops, always pick the rarest non-empty slot from the monster's drop table (FF I - VI).",
-            &rare_drop, false, fonts, scale, ff_pr_active_profile()->steal_item_fn != 0)) {
-        g_rare_drop_only.store(rare_drop, std::memory_order_release);
-        if (save_fn) save_fn();
+    {
+        static const char* kRareDropLabels[] = {"Off", "Rare Pool", "Rarest Only"};
+        int dmode = std::clamp(g_rare_drop_mode.load(std::memory_order_relaxed), 0, 2);
+        const float avail_w = ImGui::GetContentRegionAvail().x;
+        const float ctrl_w = std::min(150.0f * scale, avail_w * 0.42f);
+        prism_ui::draw_setting_label_col(
+            "Rare Drops",
+            "Off = normal; Rare Pool = cycle top 2 distinct rare drop slots; Rarest Only = lock rarest slot (FF I - VI).",
+            false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+        ImGui::SameLine(avail_w - ctrl_w);
+        ImGui::SetNextItemWidth(ctrl_w);
+        if (ImGui::Combo("##rare_drop_mode", &dmode, kRareDropLabels, 3)) {
+            g_rare_drop_mode.store(std::clamp(dmode, 0, 2), std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        if (ff_pr_active_profile()->steal_item_fn != 0) ImGui::Separator();
     }
     if (ff_pr_active_profile()->steal_item_fn != 0) {
         bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
@@ -1560,9 +1568,9 @@ bool prism_menu_drop_100(void) {
     return g_drop_100.load(std::memory_order_relaxed);
 }
 
-bool prism_menu_rare_drop_only(void) {
+int prism_menu_rare_drop_mode(void) {
     prism_menu_ensure_settings_loaded();
-    return g_rare_drop_only.load(std::memory_order_relaxed);
+    return std::clamp(g_rare_drop_mode.load(std::memory_order_relaxed), 0, 2);
 }
 
 bool prism_menu_steal_100(void) {

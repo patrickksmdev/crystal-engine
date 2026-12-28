@@ -1431,18 +1431,21 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
 
 static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     switch (ctype) {
+    case 4:   return PRISM_ST_NONE;      // Dying / Near Fatal (HP bar already turns red)
     case 9:   return PRISM_ST_BLIND;
     case 10:  return PRISM_ST_POISON;
     case 6:   return PRISM_ST_SILENCE;
     case 7:   return PRISM_ST_SLEEP;
     case 8:   return PRISM_ST_PARALYSIS;
+    case 16:  return PRISM_ST_SLOW;
+    case 17:
     case 517: return PRISM_ST_STOP;
     case 409: return PRISM_ST_FLOAT;
     case 11:  return PRISM_ST_PETRIFY;
     case 12:  return PRISM_ST_CONFUSE;
     case 410: return PRISM_ST_BERSERK;
-    case 401: return PRISM_ST_TOAD;
-    case 402: return PRISM_ST_MINI;
+    case 401: return PRISM_ST_MINI;      // Child / Mini
+    case 402: return PRISM_ST_TOAD;      // Frog / Toad
     case 32:  return PRISM_ST_OLD;
     case 34:  return PRISM_ST_ZOMBIE;
     case 15:  return PRISM_ST_HASTE;

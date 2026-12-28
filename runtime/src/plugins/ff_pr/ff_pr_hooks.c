@@ -1335,7 +1335,11 @@ static uint32_t ff_get_learned_blue_mask(void) {
     const int32_t *ab_ids = is_ff6 ? k_ff6_blue_ab_ids : k_ff5_blue_ab_ids;
     const int ab_cnt = is_ff6 ? (int)(sizeof(k_ff6_blue_ab_ids) / sizeof(k_ff6_blue_ab_ids[0]))
                               : (int)(sizeof(k_ff5_blue_ab_ids) / sizeof(k_ff5_blue_ab_ids[0]));
-    const uint32_t ab_list_off = is_ff6 ? 0x70u : 0x68u;
+    // Read OwnedCharacterData.OwnedAbilityList (List<OwnedAbility>) -> saveData.abilityId:
+    //   FF5: OwnedAbilityList = +0x20 (AdditionOrderOwnedAbilityIds @ +0x48 stores contentId,
+    //        which numerically collides with Blue Magic abilityIds 383..412!)
+    //   FF6: ownedAbilityList = +0x10
+    const uint32_t ab_list_off = is_ff6 ? 0x10u : 0x20u;
     uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
     if (ch_list < 0x10000ull) return 0;
     uint64_t ch_items = LD64(ch_list + 0x10);
@@ -1351,7 +1355,11 @@ static uint32_t ff_get_learned_blue_mask(void) {
         int32_t n = (int32_t)LD32(ab_list + 0x18);
         if (ab_items < 0x10000ull || n <= 0 || n > 512) continue;
         for (int32_t ai = 0; ai < n; ai++) {
-            int32_t aid = (int32_t)LD32(ab_items + 0x20 + (uint64_t)ai * 4);
+            uint64_t oa = LD64(ab_items + 0x20 + (uint64_t)ai * 8);
+            if (oa < 0x10000ull || oa >= 0x8000000000ull) continue;
+            uint64_t sd = LD64(oa + 0x20);
+            if (sd < 0x10000ull || sd >= 0x8000000000ull) continue;
+            int32_t aid = (int32_t)LD32(sd + 0x10);
             for (int bi = 0; bi < ab_cnt; bi++) {
                 if (ab_ids[bi] == aid) {
                     learned |= (1u << (uint32_t)bi);

@@ -1552,6 +1552,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         uint32_t resist_mask = 0;
         uint32_t immune_mask = 0;
         uint32_t absorb_mask = 0;
+        uint64_t cond_resist_mask = 0;
         if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
@@ -1592,6 +1593,38 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                 }
             }
         }
+        if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
+            uint64_t vt = LD64(param);
+            uint64_t rcvoff = ff_pr_active_profile()->weak_vtable_off + 0x10u;
+            uint64_t fn_ptr = vt ? LD64(vt + rcvoff) : 0;
+            uint64_t mi_ptr = vt ? LD64(vt + rcvoff + 8) : 0;
+            if (fn_ptr >= 0x10000ull) {
+                GuestFn fn = ff_resolve_addr(fn_ptr);
+                if (!fn) fn = dispatch_lookup(fn_ptr);
+                if (fn) {
+                    Cpu sv2 = *c;
+                    c->x[0] = param; c->x[1] = mi_ptr; c->pc = fn_ptr;
+                    fn(c);
+                    uint64_t rdict = c->x[0];
+                    *c = sv2;
+                    if (rdict >= 0x10000ull) {
+                        uint64_t ritems = LD64(rdict + 0x18);
+                        int32_t rcnt = (int32_t)LD32(rdict + 0x20);
+                        if (ritems >= 0x10000ull && rcnt > 0 && rcnt < 128) {
+                            for (int32_t ri = 0; ri < rcnt; ri++) {
+                                uint64_t ent = ritems + 0x20 + (uint64_t)ri * 16;
+                                if ((int32_t)LD32(ent + 0x00) < 0) continue;
+                                int32_t cond_id = (int32_t)LD32(ent + 0x08);
+                                int32_t rtype = (int32_t)LD32(ent + 0x0c);
+                                if (rtype != 0 && cond_id >= 1 && cond_id < 64) {
+                                    cond_resist_mask |= (1ull << (uint32_t)cond_id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (prism_menu_enemy_weak() && scanned && param &&
             ff_pr_active_profile()->param_undead_off &&
             LD8(param + ff_pr_active_profile()->param_undead_off)) {
@@ -1610,6 +1643,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].resist_mask = resist_mask;
         out[out_n].immune_mask = immune_mask;
         out[out_n].absorb_mask = absorb_mask;
+        out[out_n].cond_resist_mask = cond_resist_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
         if (prism_menu_enemy_status() && param) {
@@ -2651,15 +2685,27 @@ __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_
 // the selected skill matches an enemy's weakness.
 // ---------------------------------------------------------------------------
 static uint32_t g_ff_selected_attr_mask = 0;
+static uint64_t g_ff_selected_cond_mask = 0;
 
 uint32_t ff_pr_get_selected_attr_mask(void) {
     return __atomic_load_n(&g_ff_selected_attr_mask, __ATOMIC_RELAXED);
+}
+
+uint64_t ff_pr_get_selected_cond_mask(void) {
+    return __atomic_load_n(&g_ff_selected_cond_mask, __ATOMIC_RELAXED);
 }
 
 static void ff_set_selected_mask(uint32_t mask, const char *src) {
     uint32_t prev = __atomic_exchange_n(&g_ff_selected_attr_mask, mask, __ATOMIC_RELAXED);
     if (prev != mask) {
         fprintf(stderr, "[ff_pr] weak-select (%s): mask=0x%x\n", src, mask);
+    }
+}
+
+static void ff_set_selected_cond_mask(uint64_t mask, const char *src) {
+    uint64_t prev = __atomic_exchange_n(&g_ff_selected_cond_mask, mask, __ATOMIC_RELAXED);
+    if (prev != mask) {
+        fprintf(stderr, "[ff_pr] cond-select (%s): mask=0x%llx\n", src, (unsigned long long)mask);
     }
 }
 
@@ -2714,7 +2760,67 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
             }
         }
         uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
-        ff_set_selected_mask(ff_read_ability_weak_mask(ability), "desc");
+        uint32_t mask = ff_read_ability_weak_mask(ability);
+        uint64_t cmask = 0u;
+        if (ff_is_guest_ptr(ability) && prof->fg_get_data_fn && prof->fg_get_data_mi_slot) {
+            uint64_t arr = LD64(ability + 0x18ull);
+            uint32_t len = ff_is_guest_ptr(arr) ? LD32(arr + 0x18u) : 0;
+            if (len > 29u) {
+                int32_t sys_id = (int32_t)LD32(arr + 0x3cu);
+                int32_t bf_grp = (int32_t)LD32(arr + 0x94u);
+                // Only inspect non-Recovery, non-Support skills (debuffs/status attacks)
+                if (sys_id != 1 && sys_id != 2 && bf_grp > 0) {
+                    GuestFn get_inst = ff_resolve_addr(prof->master_get_inst_fn);
+                    GuestFn get_data = ff_resolve_addr(prof->fg_get_data_fn);
+                    uint64_t inst_mi_p = LD64(prof->master_get_inst_mi_slot);
+                    uint64_t inst_mi = ff_is_guest_ptr(inst_mi_p) ? LD64(inst_mi_p) : 0;
+                    uint64_t fg_mi_p = LD64(prof->fg_get_data_mi_slot);
+                    uint64_t fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
+                    if (!ff_is_guest_ptr(fg_mi) && prof->il2cpp_init_meta_fn) {
+                        GuestFn init_meta = ff_resolve_addr(prof->il2cpp_init_meta_fn);
+                        if (init_meta) {
+                            Cpu sv0 = *c;
+                            c->x[0] = prof->fg_get_data_mi_slot; c->pc = prof->il2cpp_init_meta_fn;
+                            init_meta(c);
+                            *c = sv0;
+                            fg_mi_p = LD64(prof->fg_get_data_mi_slot);
+                            fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
+                        }
+                    }
+                    if (get_inst && get_data && ff_is_guest_ptr(inst_mi) && ff_is_guest_ptr(fg_mi)) {
+                        Cpu sv = *c;
+                        c->x[0] = inst_mi; c->pc = prof->master_get_inst_fn;
+                        get_inst(c);
+                        uint64_t mgr = c->x[0];
+                        *c = sv;
+                        if (ff_is_guest_ptr(mgr)) {
+                            c->x[0] = mgr; c->x[1] = (uint64_t)(uint32_t)bf_grp; c->x[2] = fg_mi;
+                            c->pc = prof->fg_get_data_fn;
+                            get_data(c);
+                            uint64_t fg = c->x[0];
+                            *c = sv;
+                            if (ff_is_guest_ptr(fg)) {
+                                uint64_t farr = LD64(fg + 0x18ull);
+                                uint32_t flen = ff_is_guest_ptr(farr) ? LD32(farr + 0x18u) : 0;
+                                if (flen >= 13u) {
+                                    // function_id == 9 means "Add Condition" (val1 = ConditionId)
+                                    static const uint32_t kOff[3][2] = {{0x24u, 0x28u}, {0x34u, 0x38u}, {0x44u, 0x48u}};
+                                    for (int k = 0; k < 3; k++) {
+                                        int32_t fid = (int32_t)LD32(farr + kOff[k][0]);
+                                        int32_t cid = (int32_t)LD32(farr + kOff[k][1]);
+                                        if (fid == 9 && cid >= 1 && cid < 64) {
+                                            cmask |= (1ull << (uint32_t)cid);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ff_set_selected_mask(mask, "desc");
+        ff_set_selected_cond_mask(cmask, "desc");
     }
     orig(c);
 }
@@ -2734,6 +2840,7 @@ static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->battle_cmd_normal_init == addr) {
         ff_set_selected_mask(0u, "cmd_init");
+        ff_set_selected_cond_mask(0u, "cmd_init");
     }
     orig(c);
 }
@@ -2760,6 +2867,7 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->target_reset == addr) {
         ff_set_selected_mask(0u, "target_reset");
+        ff_set_selected_cond_mask(0u, "target_reset");
     }
     orig(c);
 }

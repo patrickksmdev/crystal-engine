@@ -90,6 +90,8 @@ typedef struct FfPrProfile {
     uint32_t ability_data_list_off;        // List<T>* field offset on ability controller
     uint32_t ability_item_owned_off;       // 0 if List<OwnedAbility>, else offset to OwnedAbility* inside element
     uint32_t param_undead_off;             // CharacterParameterBase::undead bool offset (0 if N/A)
+    uint64_t fg_get_data_fn;               // MasterManager::GetData<FunctionGroup>(int)
+    uint64_t fg_get_data_mi_slot;          // GOT slot -> MethodInfo* for GetData<FunctionGroup>
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

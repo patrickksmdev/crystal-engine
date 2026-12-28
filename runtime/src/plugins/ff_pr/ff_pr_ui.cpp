@@ -20,6 +20,7 @@
 extern "C" void prism_menu_ensure_settings_loaded(void);
 extern "C" void prism_ff5_request_live_refresh(void);
 extern "C" uint32_t ff_pr_get_selected_attr_mask(void);
+extern "C" uint64_t ff_pr_get_selected_cond_mask(void);
 
 namespace {
 
@@ -853,6 +854,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
     const bool has_skill_weak = g_game_profile && ff_pr_active_profile() &&
                                 ff_pr_active_profile()->ability_set_desc != 0;
     const uint32_t sel_attr_mask = has_skill_weak ? ff_pr_get_selected_attr_mask() : 0u;
+    const uint64_t sel_cond_mask = has_skill_weak ? ff_pr_get_selected_cond_mask() : 0u;
     const bool show_status = g_enemy_status.load(std::memory_order_relaxed) &&
                              g_game_profile && ff_pr_active_profile()->weak_vtable_off >= 0x20u;
     const bool show_loot = g_enemy_loot.load(std::memory_order_relaxed) &&
@@ -1026,6 +1028,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
             uint32_t hit_resist = e.resist_mask & sel_attr_mask;
             uint32_t hit_immune = e.immune_mask & sel_attr_mask;
             uint32_t hit_absorb = e.absorb_mask & sel_attr_mask;
+            uint64_t hit_cond_r = e.cond_resist_mask & sel_cond_mask;
             if (hit_weak != 0) {
                 uint32_t matched = hit_weak;
                 int attr_id = 0;
@@ -1197,10 +1200,10 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 dl->AddText(font, wfs, ImVec2(icx + icon_r + icon_gap, by + (badge_h - ts.y) * 0.5f),
                             IM_COL32(255, 240, 232, 255), wtxt);
                 cur_y = std::max(cur_y, by) + badge_h + 2.0f * scale;
-            } else if (hit_absorb != 0 || hit_immune != 0 || hit_resist != 0) {
+            } else if (hit_absorb != 0 || hit_immune != 0 || hit_resist != 0 || hit_cond_r != 0) {
                 // Resonance-style resistance badge: shield icon + label
                 const bool is_absorb = (hit_absorb != 0);
-                const bool is_immune = (!is_absorb && hit_immune != 0);
+                const bool is_immune = (!is_absorb && (hit_immune != 0 || hit_cond_r != 0));
                 const char* rtxt = is_absorb ? "Absorb" : (is_immune ? "Null" : "Resisted");
                 const ImU32 bg_col = is_absorb ? IM_COL32(12, 34, 22, 228)
                                    : is_immune ? IM_COL32(26, 22, 34, 228)

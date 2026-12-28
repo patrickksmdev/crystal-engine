@@ -271,6 +271,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .ability_data_list_off = 0x80u,
         .ability_item_owned_off = 0x18u,
         .param_undead_off = 0x150u,
+        .fg_get_data_fn = 0x71031d2130ull,
+        .fg_get_data_mi_slot = 0x71053aa498ull,
     },
     {
         .id = "ff6",

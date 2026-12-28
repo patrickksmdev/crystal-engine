@@ -3166,6 +3166,8 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
     if (prof) {
         extern void prism_menu_notify_shop_menu_open(void);
         if (prof->title_menu_update == addr) {
+            extern void prism_menu_set_load_game_open(bool open);
+            prism_menu_set_load_game_open(false);
             prism_menu_notify_shop_menu_open();
         } else if (prof->save_window_update == addr && ff_is_guest_ptr(c->x[0])) {
             if (LD8(c->x[0] + 0x20u) != 0u) {

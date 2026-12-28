@@ -27,3 +27,6 @@ shader_cache/
 *.log
 *.ini
 *.AppImage
+
+# Local scratchpad
+TODO.md

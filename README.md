@@ -30,14 +30,14 @@
 - **Unity IL2CPP & C++ Exceptions:** Full Itanium C++ ABI exception unwinder based on `.eh_frame` + `.gcc_except_table` (LSDA) with trampoline landing-pad resolution, plus HLE implementations for `nn::pl` shared fonts, `nn::swkbd`, `nn::hid` controller events, `nn::os` threads/semaphores, and `nn::mem::StandardAllocator`.
 - **Per-game isolated saves:** Saves are stored in `$PRISM_DATA/saves/<game_id>/` so games sharing identical hashed save filenames never overwrite each other.
 - **In-game settings overlay (`F1`):** Clean Dear ImGui sidebar with **Video**, **Audio**, **Input**, **Mods**, and **Cheats** tabs. Global settings are saved to `$PRISM_DATA/prism_settings.ini`, while per-game mod/shader settings are isolated in `$PRISM_DATA/prism_settings_<game_id>.ini`.
-- **Optional opt-in mods & battle QoL (`F1 → Mods`):** Turbo + Auto-Turbo in Battle, Skip Intro Logos, EXP/Gil/ABP multipliers (`0x`–`8x`), Always Drop (100%) / Always Steal (100%), Enemy HP/ATB bars, Weaknesses, localized Drop/Steal items with exact global drop %, Require Libra (Scan) + Bestiary reveal, Blue Magic (FF5) / Lore (FF6) learned/unlearned diamond indicator, and FF5 job/command mods.
+- **Optional opt-in mods & battle QoL (`F1 → Mods`):** Turbo + Auto-Turbo in Battle, Skip Intro Logos, Always Drop (100%) / Always Steal (100%), Rare Drop Only, Enemy HP/ATB bars, Weaknesses, localized Drop/Steal items with exact global drop %, Require Libra (Scan) + Bestiary reveal, Blue Magic (FF5) / Lore (FF6) learned/unlearned diamond indicator, and FF5 job/command mods.
 - **LayeredFS mods:** Place mods under `$PRISM_DATA/mods/<game_id>/<mod_name>/romfs/`.
 
 ## Game Compatibility & Required Updates
 
 > **Important:** Match the exact update version (`build_id`) below for each game so all runtime hooks and mod profiles activate properly.
 
-See [STATUS.md](STATUS.md) for detailed bring-up logs and milestones.
+See [CHANGELOG.md](CHANGELOG.md) for release history and [STATUS.md](STATUS.md) for the technical snapshot (GC hooks, code-gen metrics, and known gaps).
 
 | Game | Title ID | Required Version / Update | Build ID (`main`) | Status |
 | --- | --- | --- | --- | --- |

@@ -40,6 +40,7 @@ std::atomic<bool> g_enemy_weak{false};           // FF1-FF6: show enemy elementa
 std::atomic<bool> g_enemy_status{false};         // FF1-FF6: show enemy active status icons
 std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/drop items
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
+std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<bool> g_rare_drop_only{false};       // FF1-FF6: always select rarest non-empty drop slot
 std::atomic<bool> g_rare_enc_only{false};        // FF1-FF6: always select rarest encounter slot in monster_set
@@ -283,6 +284,8 @@ void load_setting(const std::string& key, const char* val) {
         g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_blue") {
         g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "enemy_missable") {
+        g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
         g_treasure_overlay.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "bestiary_overlay") {
@@ -318,6 +321,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enemy_status=%d\n", g_enemy_status.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "debug_overlay=%d\n", g_debug_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -360,6 +364,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(false, std::memory_order_release);
             g_enemy_loot.store(false, std::memory_order_release);
             g_enemy_blue.store(false, std::memory_order_release);
+            g_enemy_missable.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
             prism_enemy_atb_clear();
@@ -389,12 +394,14 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(has_status, std::memory_order_release);
             g_enemy_loot.store(has_loot, std::memory_order_release);
             g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_enemy_missable.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::SameLine(0.0f, gap);
         if (prism_ui::secondary_button("Completionist##preset", ImVec2(btn_w, btn_h))) {
+            const bool has_missable = strcmp(g_game_profile->id, "ff1") != 0;
             g_enemy_atb.store(has_atb, std::memory_order_release);
             g_enemy_hp.store(true, std::memory_order_release);
             g_enemy_hp_text.store(true, std::memory_order_release);
@@ -404,6 +411,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(has_status, std::memory_order_release);
             g_enemy_loot.store(has_loot, std::memory_order_release);
             g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_enemy_missable.store(has_missable, std::memory_order_release);
             g_treasure_overlay.store(has_treasure, std::memory_order_release);
             g_bestiary_overlay.store(has_bestiary, std::memory_order_release);
             if (save_fn) save_fn();
@@ -535,8 +543,20 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     is_ff6
                         ? "Display a blue/gray diamond icon on enemies that can teach a Strago Lore."
                         : "Display a blue/gray diamond icon on enemies that can teach a Blue Magic spell.",
-                    &enemy_blue, false, fonts, scale, ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
+                    &enemy_blue, false, fonts, scale,
+                    strcmp(g_game_profile->id, "ff1") != 0 || ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
                 g_enemy_blue.store(enemy_blue, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+        }
+        if (strcmp(g_game_profile->id, "ff1") != 0) {
+            bool enemy_missable = g_enemy_missable.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##enemy_missable",
+                    "Show Missable Enemy Indicator",
+                    "Display an amber '!' warning triangle on Bestiary enemies exclusive to missable areas until registered (FF II - VI).",
+                    &enemy_missable, false, fonts, scale, ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
+                g_enemy_missable.store(enemy_missable, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -741,7 +761,8 @@ bool has_enemy_overlay() {
         !g_enemy_weak.load(std::memory_order_relaxed) &&
         !g_enemy_status.load(std::memory_order_relaxed) &&
         !g_enemy_loot.load(std::memory_order_relaxed) &&
-        !g_enemy_blue.load(std::memory_order_relaxed)) {
+        !g_enemy_blue.load(std::memory_order_relaxed) &&
+        !g_enemy_missable.load(std::memory_order_relaxed)) {
         return false;
     }
     std::lock_guard lock(g_atb_mu);
@@ -905,7 +926,10 @@ void draw_enemy_overlays(VkExtent2D extent) {
                            g_game_profile && g_game_profile->id &&
                            (strcmp(g_game_profile->id, "ff5") == 0 ||
                             strcmp(g_game_profile->id, "ff6") == 0);
-    if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue) return;
+    const bool show_missable = g_enemy_missable.load(std::memory_order_relaxed) &&
+                               g_game_profile && g_game_profile->id &&
+                               strcmp(g_game_profile->id, "ff1") != 0;
+    if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue && !show_missable) return;
     PrismEnemyAtbEntry local[PRISM_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1021,7 +1045,7 @@ void draw_enemy_overlays(VkExtent2D extent) {
             dl->AddConvexPolyFilled(pts, 4, fill);
             dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
         }
-        if (g_game_profile && e.monster_id > 0 && !e.in_bestiary &&
+        if (show_missable && e.monster_id > 0 && !e.in_bestiary &&
             ff_is_missable_monster(g_game_profile->id, e.monster_id)) {
             const float r = 6.0f * scale;
             const float ox = cx + bar_w * 0.5f + pad + r + 4.5f * scale;

@@ -33,7 +33,7 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 | Final Fantasy II | `01006B7014156000` | `games/ff2/` | `c3e3f12d5c46367da151be3710fe2b84` | `0x71010f0930` | **Running in-game** |
 | Final Fantasy III | `01002E2014158000` | `games/ff3/` | `a2fd98846a80b5918dab52822ad807ae` | `0x71010f0a20` | **Running in-game (`swkbd` OK)** |
 | Final Fantasy IV | `01004B301415A000` | `games/ff4/` | `820f132913929855e52b88c24d6aef22` | `0x71010f2d00` | **Playable (intro → Baron Castle / world map)** |
-| Final Fantasy V | `0100AA201415C000` | `games/ff5/` | `398e519cea82a9bd850888b1b04fccbc` | `0x71010f20c0` | **Playable (up to Wind Crystal / jobs)** |
+| Final Fantasy V | `0100AA201415C000` | `games/ff5/` | `398e519cea82a9bd850888b1b04fccbc` | `0x71010f20c0` | **Playable (up to Karnak Castle)** |
 | Final Fantasy VI | `0100AA001415E000` | `games/ff6/` | `e77331aa7883b5886f853491d38d61ef` | `0x71010fab80` | **Playable (Narshe exit / world map)** |
 
 ## Key Technical Fixes
@@ -81,7 +81,7 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - [x] Final Fantasy II (running in-game)
 - [x] Final Fantasy III (running in-game + interactive `nn::swkbd` OK)
 - [x] Final Fantasy IV (running in-game — Baron Castle / world map)
-- [x] Final Fantasy V (running in-game — Wind Crystal / jobs)
+- [x] Final Fantasy V (playable — up to Karnak Castle)
 - [x] Final Fantasy VI (playable — Narshe exit / world map)
 
 ### M5 — Polish, QoL & Distribution

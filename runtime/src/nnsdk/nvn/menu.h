@@ -55,7 +55,7 @@ bool prism_menu_treasure_overlay(void);
 bool prism_menu_bestiary_overlay(void);
 bool prism_menu_debug_overlay(void);
 float prism_menu_enc_mult(void);
-bool prism_menu_rare_enc_only(void);
+int prism_menu_rare_enc_mode(void);  // 0=Off, 1=Rare Pool, 2=Rarest Only
 bool prism_menu_drop_100(void);
 bool prism_menu_rare_drop_only(void);
 bool prism_menu_steal_100(void);

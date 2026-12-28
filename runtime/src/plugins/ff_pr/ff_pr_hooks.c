@@ -2893,7 +2893,7 @@ __attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.
 }
 __attribute__((visibility("default"))) void f_71032cff40(Cpu *c) { ff_encounter_check_hook(c, 0x71032cff40ull, "ff6"); }
 
-static int ff_pick_rarest_party(uint64_t monster_set, int32_t *out_delta, int32_t *out_total) {
+static int ff_pick_rarest_party(uint64_t monster_set, int mode, int32_t *out_delta, int32_t *out_total) {
     if (monster_set < 0x10000ull || monster_set > 0x7fffffffffull || (monster_set & 7ull)) return -1;
     uint64_t dict = LD64(monster_set + 0x20ull);
     if (dict < 0x10000ull || dict > 0x7fffffffffull || (dict & 7ull)) return -1;
@@ -2905,7 +2905,7 @@ static int ff_pick_rarest_party(uint64_t monster_set, int32_t *out_delta, int32_
     if (count > arr_len) count = arr_len;
     if (count > 64) count = 64;
 
-    struct { int32_t key; int32_t val; } items[64];
+    struct { int32_t key; int32_t val; int32_t delta; } items[64];
     int n = 0;
     for (int32_t i = 0; i < count; i++) {
         uint64_t e = entries + 0x20ull + (uint64_t)i * 16ull;
@@ -2915,6 +2915,7 @@ static int ff_pick_rarest_party(uint64_t monster_set, int32_t *out_delta, int32_
         if (hash >= 0 && key > 0 && val > 0) {
             items[n].key = key;
             items[n].val = val;
+            items[n].delta = 0;
             n++;
         }
     }
@@ -2932,38 +2933,81 @@ static int ff_pick_rarest_party(uint64_t monster_set, int32_t *out_delta, int32_
     }
 
     int32_t prev = 0;
-    int32_t best_delta = 0x7fffffff;
+    int32_t min_delta = 0x7fffffff;
+    int32_t max_delta = 0;
     int32_t best_val = -1;
     for (int i = 0; i < n; i++) {
         int32_t delta = items[i].key - prev;
         prev = items[i].key;
-        if (delta > 0 && delta <= best_delta) {
-            best_delta = delta;
-            best_val = items[i].val;
+        items[i].delta = delta;
+        if (delta > 0) {
+            if (delta <= min_delta) {
+                min_delta = delta;
+                best_val = items[i].val;
+            }
+            if (delta > max_delta) max_delta = delta;
         }
     }
-    if (out_delta) *out_delta = best_delta;
     if (out_total) *out_total = prev;
-    return best_val;
+    if (mode != 1 || prev <= 0) {
+        // Rarest Only: lock onto the single lowest-weight slot (last on tie).
+        if (out_delta) *out_delta = min_delta;
+        return best_val;
+    }
+
+    // Rare Pool: include the smallest weight tier, plus the 2nd-smallest tier
+    // when it is strictly below max_delta and <= 10% of the total weight.
+    // Cycles round-robin across matching slots so FF4 (62/16) & FF1 (30/40) hit all rare slots.
+    int32_t second_delta = 0x7fffffff;
+    for (int i = 0; i < n; i++) {
+        int32_t d = items[i].delta;
+        if (d > min_delta && d < max_delta && d < second_delta) {
+            second_delta = d;
+        }
+    }
+    int32_t cap_delta = min_delta;
+    if (second_delta < 0x7fffffff && (int64_t)second_delta * 10 <= (int64_t)prev) {
+        cap_delta = second_delta;
+    }
+
+    int pool_idx[64];
+    int pool_n = 0;
+    for (int i = 0; i < n; i++) {
+        if (items[i].delta > 0 && items[i].delta <= cap_delta) {
+            pool_idx[pool_n++] = i;
+        }
+    }
+    if (pool_n <= 0) {
+        if (out_delta) *out_delta = min_delta;
+        return best_val;
+    }
+    static uint32_t s_rr_counter = 0;
+    int pick = pool_idx[(s_rr_counter++) % (uint32_t)pool_n];
+    if (out_delta) *out_delta = items[pick].delta;
+    return items[pick].val;
 }
 
 static void ff_enc_lot_party_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0 || !prism_menu_rare_enc_only()) {
+    int mode = prism_menu_rare_enc_mode();
+    if (!g_game_profile || strcmp(g_game_profile->id, game_id) != 0 || mode <= 0) {
         orig(c);
         return;
     }
     uint64_t monster_set = c->x[0];
     int32_t delta = 0, total = 0;
-    int32_t picked = ff_pick_rarest_party(monster_set, &delta, &total);
+    int32_t picked = ff_pick_rarest_party(monster_set, mode, &delta, &total);
     if (picked > 0) {
         static uint64_t s_last_set = 0;
         static int32_t s_last_picked = -1;
-        if (monster_set != s_last_set || picked != s_last_picked) {
+        static int s_last_mode = -1;
+        if (monster_set != s_last_set || picked != s_last_picked || mode != s_last_mode) {
             s_last_set = monster_set;
             s_last_picked = picked;
-            LOG("[rare-enc] %s forced party_id=%d (weight=%d/%d)\n", game_id, picked, delta, total);
+            s_last_mode = mode;
+            LOG("[rare-enc] %s mode=%d forced party_id=%d (weight=%d/%d)\n",
+                game_id, mode, picked, delta, total);
         }
         c->x[0] = (uint32_t)picked;
         return;

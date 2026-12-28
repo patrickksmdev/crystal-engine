@@ -1434,6 +1434,7 @@ static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     case 25:  return PRISM_ST_REGEN;
     case 14:  return PRISM_ST_BLINK;
     case 419: if (sys_type == 2) return PRISM_ST_INVISIBLE; break;
+    case 602: if (sys_type == 2) return PRISM_ST_RERAISE; break;
     case 604: return PRISM_ST_INVISIBLE;
     default: break;
     }

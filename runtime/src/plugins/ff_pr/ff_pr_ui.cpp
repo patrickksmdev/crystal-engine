@@ -77,7 +77,8 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     ImU32 fg = IM_COL32(235, 235, 240, 255);
     ImU32 rim = IM_COL32(110, 120, 145, 210);
     bool is_buff = (kind >= PRISM_ST_HASTE && kind <= PRISM_ST_FLOAT) ||
-                   kind == PRISM_ST_BUFF_OTHER || kind == PRISM_ST_INVISIBLE;
+                   kind == PRISM_ST_BUFF_OTHER || kind == PRISM_ST_INVISIBLE ||
+                   kind == PRISM_ST_RERAISE;
     switch (kind) {
     case PRISM_ST_POISON:    fg = IM_COL32(120, 236, 70, 255);  rim = IM_COL32(95, 195, 55, 230); break;
     case PRISM_ST_BLIND:     fg = IM_COL32(190, 178, 225, 255); rim = IM_COL32(130, 118, 170, 230); break;
@@ -101,6 +102,7 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
     case PRISM_ST_BLINK:     fg = IM_COL32(152, 228, 255, 255); rim = IM_COL32(95, 182, 225, 240); break;
     case PRISM_ST_FLOAT:     fg = IM_COL32(125, 225, 255, 255); rim = IM_COL32(82, 185, 230, 240); break;
     case PRISM_ST_INVISIBLE: fg = IM_COL32(205, 225, 250, 220); rim = IM_COL32(130, 165, 215, 220); break;
+    case PRISM_ST_RERAISE:   fg = IM_COL32(255, 224, 110, 255); rim = IM_COL32(235, 182, 58, 240); break;
     default:
         fg = is_buff ? IM_COL32(90, 235, 155, 255) : IM_COL32(255, 108, 92, 255);
         rim = fg;
@@ -222,6 +224,19 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
             dl->PathStroke(fg, ImDrawFlags_None, t * 0.95f);
         }
         dl->AddCircle(ImVec2(cx, cy), s * 0.26f, rim, 10, t * 0.7f);
+        break;
+    case PRISM_ST_RERAISE:
+        // Golden halo over a small revival diamond.
+        dl->AddEllipse(ImVec2(cx, cy - s * 0.36f), ImVec2(s * 0.62f, s * 0.22f), fg, 0.0f, 14, t);
+        {
+            ImVec2 dia[4] = {
+                ImVec2(cx, cy - s * 0.02f),
+                ImVec2(cx + s * 0.32f, cy + s * 0.34f),
+                ImVec2(cx, cy + s * 0.70f),
+                ImVec2(cx - s * 0.32f, cy + s * 0.34f),
+            };
+            dl->AddConvexPolyFilled(dia, 4, fg);
+        }
         break;
     default:
         dl->AddCircleFilled(ImVec2(cx, cy), s * 0.42f, fg, 10);

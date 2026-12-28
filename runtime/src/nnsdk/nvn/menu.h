@@ -89,6 +89,7 @@ enum {
     PRISM_ST_DEBUFF_OTHER = 22,
     PRISM_ST_BUFF_OTHER   = 23,
     PRISM_ST_INVISIBLE    = 24,
+    PRISM_ST_RERAISE      = 25,
 };
 typedef struct {
     float ratio;      // 0.0f .. 1.0f

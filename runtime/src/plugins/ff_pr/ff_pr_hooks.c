@@ -2874,6 +2874,8 @@ static uint32_t ff_read_ability_weak_mask(uint64_t ability) {
 static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    extern void prism_menu_set_battle_ability_open(bool open);
+    prism_menu_set_battle_ability_open(true);
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->ability_set_desc == addr && ff_is_guest_ptr(c->x[0])) {
         uint64_t owned = 0;
@@ -2963,6 +2965,8 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
 static void ff_ability_close_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    extern void prism_menu_set_battle_ability_open(bool open);
+    prism_menu_set_battle_ability_open(false);
     // Do NOT clear g_ff_selected_attr_mask here: Close() fires when confirming
     // a skill to transition into enemy target selection, where we want the
     // Weak badge to remain visible. We clear in NormalInit / target Reset.
@@ -2972,6 +2976,8 @@ static void ff_ability_close_hook(Cpu *c, uint64_t addr) {
 static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    extern void prism_menu_set_battle_ability_open(bool open);
+    prism_menu_set_battle_ability_open(false);
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->battle_cmd_normal_init == addr) {
         ff_set_selected_mask(0u, "cmd_init");
@@ -2999,6 +3005,8 @@ static void ff_target_set_ability_hook(Cpu *c, uint64_t addr) {
 static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
+    extern void prism_menu_set_battle_ability_open(bool open);
+    prism_menu_set_battle_ability_open(false);
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->target_reset == addr) {
         ff_set_selected_mask(0u, "target_reset");
@@ -3006,6 +3014,100 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     }
     orig(c);
 }
+
+// ============================================================================
+// Pause Turbo in Menus hooks (FF1-FF6)
+// ============================================================================
+static void ff_menu_mgr_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->menu_mgr_update == addr && prof->menu_main_ctrl_off != 0u && ff_is_guest_ptr(c->x[0])) {
+        extern void prism_menu_set_map_menu_open(bool open);
+        uint64_t main_menu = LD64(c->x[0] + prof->menu_main_ctrl_off);
+        bool is_open = ff_is_guest_ptr(main_menu) && (LD8(main_menu + 0x28u) != 0u);
+        prism_menu_set_map_menu_open(is_open);
+    }
+    orig(c);
+}
+
+static void ff_shop_ctrl_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->shop_ctrl_update == addr && ff_is_guest_ptr(c->x[0])) {
+        extern void prism_menu_notify_shop_menu_open(void);
+        if (LD8(c->x[0] + 0x18u) != 0u) {
+            prism_menu_notify_shop_menu_open();
+        }
+    }
+    orig(c);
+}
+
+static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->title_menu_update == addr) {
+        extern void prism_menu_notify_shop_menu_open(void);
+        prism_menu_notify_shop_menu_open();
+    }
+    orig(c);
+}
+
+static void ff_battle_menu_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && (prof->battle_cmd_update == addr || prof->battle_target_update == addr || prof->battle_item_update == addr)) {
+        extern void prism_menu_notify_battle_menu_active(void);
+        prism_menu_notify_battle_menu_active();
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102b28a30(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7102b28a30ull); }     // FF1 MenuManager::UpdateController
+__attribute__((visibility("default"))) void f_7102b99290(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7102b99290ull); }    // FF1 ShopController::UpdateController
+__attribute__((visibility("default"))) void f_7102d074f0(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102d074f0ull); }  // FF1 BattleCommandSelectController::UpdateController
+__attribute__((visibility("default"))) void f_7102a3fd00(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102a3fd00ull); }  // FF1 BattleTargetSelectController::UpdateController
+__attribute__((visibility("default"))) void f_7102eec6a0(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102eec6a0ull); }  // FF1 BattleItemInfomationController::UpdateController
+
+__attribute__((visibility("default"))) void f_7102bb5710(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7102bb5710ull); }     // FF2
+__attribute__((visibility("default"))) void f_7102972fa0(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7102972fa0ull); }    // FF2
+__attribute__((visibility("default"))) void f_7102950d80(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102950d80ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102fa1430(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102fa1430ull); }  // FF2
+__attribute__((visibility("default"))) void f_710308eec0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710308eec0ull); }  // FF2
+
+__attribute__((visibility("default"))) void f_7102af3bf0(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7102af3bf0ull); }     // FF3
+__attribute__((visibility("default"))) void f_7102ae38f0(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7102ae38f0ull); }    // FF3
+__attribute__((visibility("default"))) void f_7102d4a320(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102d4a320ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102b8c3c0(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102b8c3c0ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102f52a70(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102f52a70ull); }  // FF3
+
+__attribute__((visibility("default"))) void f_710306be60(Cpu *c) { ff_menu_mgr_update_hook(c, 0x710306be60ull); }     // FF4
+__attribute__((visibility("default"))) void f_7102a40e70(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7102a40e70ull); }    // FF4
+__attribute__((visibility("default"))) void f_7102989c00(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102989c00ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102df4e20(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102df4e20ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102ff2bd0(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102ff2bd0ull); }  // FF4
+
+__attribute__((visibility("default"))) void f_7102d4f280(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7102d4f280ull); }     // FF5
+__attribute__((visibility("default"))) void f_7103067180(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7103067180ull); }    // FF5
+__attribute__((visibility("default"))) void f_7102af3590(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102af3590ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102a92950(Cpu *c) { ff_battle_menu_update_hook(c, 0x7102a92950ull); }  // FF5
+__attribute__((visibility("default"))) void f_71031ab510(Cpu *c) { ff_battle_menu_update_hook(c, 0x71031ab510ull); }  // FF5
+
+__attribute__((visibility("default"))) void f_7103298fe0(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7103298fe0ull); }     // FF6
+__attribute__((visibility("default"))) void f_7103353a90(Cpu *c) { ff_shop_ctrl_update_hook(c, 0x7103353a90ull); }    // FF6
+__attribute__((visibility("default"))) void f_710309f2a0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710309f2a0ull); }  // FF6
+__attribute__((visibility("default"))) void f_710299edc0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710299edc0ull); }  // FF6
+__attribute__((visibility("default"))) void f_710327b310(Cpu *c) { ff_battle_menu_update_hook(c, 0x710327b310ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102d79100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d79100ull); }  // FF1 TitleMenuCommandController::UpdateController
+__attribute__((visibility("default"))) void f_7102fb0ee0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102fb0ee0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102fbe250(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102fbe250ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102f15920(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f15920ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102ea2820(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ea2820ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102e114f0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e114f0ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102d2b8d0(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102d2b8d0ull); }        // FF1
 __attribute__((visibility("default"))) void f_7102daa4d0(Cpu *c) { ff_ability_close_hook(c, 0x7102daa4d0ull); }           // FF1

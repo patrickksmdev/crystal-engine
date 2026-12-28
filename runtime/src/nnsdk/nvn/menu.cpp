@@ -90,6 +90,11 @@ std::atomic<bool> g_map_turbo_on{false};    // active outside battle
 std::atomic<bool> g_battle_turbo_on{false}; // active inside battle
 std::atomic<bool> g_turbo_held{false};      // held with F3
 std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo during battle
+std::atomic<bool> g_pause_turbo_in_menus{false}; // FF1-FF6: drop turbo to 1x while map/battle selection menus are open
+std::atomic<int64_t> g_last_map_menu_ms{0};      // heartbeat from MenuManager::UpdateController when IsOpne=true
+std::atomic<int64_t> g_last_shop_menu_ms{0};     // heartbeat from Shop/Title/SaveWindow::UpdateController
+std::atomic<int64_t> g_last_battle_menu_ms{0};   // heartbeat from BattleCommand/TargetSelectController::UpdateController
+std::atomic<bool> g_battle_ability_open{false};  // BattleQuantityAbilityInfomationController SetDescriptionText..Close
 std::mutex g_toast_mu;
 std::string g_toast_text;
 ImVec4 g_toast_color(0.95f, 0.76f, 0.34f, 1.0f);
@@ -290,6 +295,8 @@ void load_settings_once() {
             if (load_mods) {
                 if (key == "auto_turbo_battle") {
                     g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "pause_turbo_in_menus") {
+                    g_pause_turbo_in_menus.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else {
                     ff_pr::ui::load_setting(key, val);
                 }
@@ -341,6 +348,7 @@ void save_settings() {
     if (FILE* f = fopen(game_p.c_str(), "wb")) {
         ff_pr::ui::save_settings(f);
         fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "pause_turbo_in_menus=%d\n", g_pause_turbo_in_menus.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
         fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
         fprintf(f, "post_saturation=%.3f\n", g_post_saturation.load(std::memory_order_relaxed));
@@ -1175,6 +1183,15 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 g_auto_turbo_battle.store(auto_turbo, std::memory_order_release);
                 save_settings();
             }
+            bool pause_in_menus = g_pause_turbo_in_menus.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##pause_turbo_in_menus",
+                    "Pause Turbo in Menus",
+                    "Temporarily drop Turbo to 1x in map/shop menus and battle command/ability/target selection (hold F3 to override).",
+                    &pause_in_menus, false, g_fonts, scale, true)) {
+                g_pause_turbo_in_menus.store(pause_in_menus, std::memory_order_release);
+                save_settings();
+            }
         }
         {
             bool skip_logos = g_skip_logos.load(std::memory_order_relaxed);
@@ -1436,16 +1453,42 @@ void prism_menu_close(void) {
     NVN_LOG("[menu] closed\n");
 }
 
+static int64_t steady_now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+static bool is_turbo_paused_by_menu(bool in_battle, bool held) {
+    if (held || !g_pause_turbo_in_menus.load(std::memory_order_relaxed)) return false;
+    const int64_t now_ms = steady_now_ms();
+    if (in_battle) {
+        if (g_battle_ability_open.load(std::memory_order_relaxed)) return true;
+        const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
+        return last_bm > 0 && (now_ms - last_bm) < 120;
+    }
+    const int64_t last_mm = g_last_map_menu_ms.load(std::memory_order_relaxed);
+    if (last_mm > 0 && (now_ms - last_mm) < 120) return true;
+    const int64_t last_shop = g_last_shop_menu_ms.load(std::memory_order_relaxed);
+    return last_shop > 0 && (now_ms - last_shop) < 120;
+}
+
+static bool is_turbo_enabled(bool in_battle, bool held) {
+    return held || (in_battle ? g_battle_turbo_on.load(std::memory_order_relaxed)
+                              : g_map_turbo_on.load(std::memory_order_relaxed));
+}
+
+static int configured_turbo_speed(bool in_battle) {
+    int spd = in_battle ? g_turbo_battle_speed.load(std::memory_order_relaxed)
+                        : g_turbo_speed.load(std::memory_order_relaxed);
+    return std::clamp(spd, 2, 4);
+}
+
 int prism_menu_turbo_factor(void) {
     if (g_open.load(std::memory_order_relaxed)) return 1;
     const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
-    const bool active = g_turbo_held.load(std::memory_order_relaxed) ||
-                        (in_battle ? g_battle_turbo_on.load(std::memory_order_relaxed)
-                                   : g_map_turbo_on.load(std::memory_order_relaxed));
-    if (active) {
-        int spd = in_battle ? g_turbo_battle_speed.load(std::memory_order_relaxed)
-                            : g_turbo_speed.load(std::memory_order_relaxed);
-        return std::clamp(spd, 2, 4);
+    const bool held = g_turbo_held.load(std::memory_order_relaxed);
+    if (is_turbo_enabled(in_battle, held) && !is_turbo_paused_by_menu(in_battle, held)) {
+        return configured_turbo_speed(in_battle);
     }
     return 1;
 }
@@ -1479,14 +1522,13 @@ bool prism_menu_skip_logos(void) {
     return g_skip_logos.load(std::memory_order_relaxed);
 }
 
-static int64_t steady_now_ms() {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
 void prism_set_in_battle(bool in_battle) {
     if (in_battle) {
         g_last_battle_tick_ms.store(steady_now_ms(), std::memory_order_release);
+        g_last_map_menu_ms.store(0, std::memory_order_release);
+    } else {
+        g_last_battle_menu_ms.store(0, std::memory_order_release);
+        g_battle_ability_open.store(false, std::memory_order_release);
     }
     bool prev = g_in_battle.exchange(in_battle, std::memory_order_acq_rel);
     if (!prev && in_battle) {
@@ -1494,6 +1536,22 @@ void prism_set_in_battle(bool in_battle) {
         g_battle_turbo_on.store(g_auto_turbo_battle.load(std::memory_order_relaxed),
                                 std::memory_order_release);
     }
+}
+
+void prism_menu_set_map_menu_open(bool open) {
+    g_last_map_menu_ms.store(open ? steady_now_ms() : 0, std::memory_order_release);
+}
+
+void prism_menu_notify_shop_menu_open(void) {
+    g_last_shop_menu_ms.store(steady_now_ms(), std::memory_order_release);
+}
+
+void prism_menu_notify_battle_menu_active(void) {
+    g_last_battle_menu_ms.store(steady_now_ms(), std::memory_order_release);
+}
+
+void prism_menu_set_battle_ability_open(bool open) {
+    g_battle_ability_open.store(open, std::memory_order_release);
 }
 
 void prism_menu_set_turbo_held(bool held) {
@@ -1818,13 +1876,17 @@ void draw_swkbd_ui(VkExtent2D extent) {
     ImGui::End();
 }
 
-void draw_turbo_badge(VkExtent2D extent, int turbo) {
+void draw_turbo_badge(VkExtent2D extent, int turbo, bool paused) {
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
+    const ImVec4 text_col = paused ? ImVec4(0.75f, 0.78f, 0.84f, 0.90f)
+                                   : ImVec4(0.95f, 0.76f, 0.34f, 1.00f);
+    const ImVec4 border_col = paused ? ImVec4(0.75f, 0.78f, 0.84f, 0.55f)
+                                     : ImVec4(0.95f, 0.76f, 0.34f, 0.80f);
     ImGui::SetNextWindowPos(ImVec2((float)extent.width * 0.5f, pad), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-    ImGui::SetNextWindowBgAlpha(0.72f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.85f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.80f));
+    ImGui::SetNextWindowBgAlpha(paused ? 0.58f : 0.72f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, paused ? 0.72f : 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_Border, border_col);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 6.0f * scale));
@@ -1832,7 +1894,7 @@ void draw_turbo_badge(VkExtent2D extent, int turbo) {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
-        ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "TURBO %dx", turbo);
+        ImGui::TextColored(text_col, "TURBO %dx", turbo);
     }
     ImGui::End();
     ImGui::PopStyleVar(3);
@@ -1876,7 +1938,6 @@ void draw_toast(VkExtent2D extent, bool below_turbo) {
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
-    const int turbo = (menu_open || swkbd_open) ? 1 : prism_menu_turbo_factor();
     const bool has_toast = !menu_open && !swkbd_open && has_active_toast();
     bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     if (in_battle && !menu_open && !swkbd_open) {
@@ -1887,10 +1948,14 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
             in_battle = false;
         }
     }
+    const bool held = g_turbo_held.load(std::memory_order_relaxed);
+    const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
+    const bool turbo_paused = show_turbo && is_turbo_paused_by_menu(in_battle, held);
+    const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const bool has_atb = !menu_open && !swkbd_open && in_battle && ff_pr::ui::has_enemy_overlay();
     const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && ff_pr::ui::has_debug_overlay();
-    if (!menu_open && !swkbd_open && turbo <= 1 && !has_toast && !has_atb && !has_treasure && !has_debug) {
+    if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
@@ -1936,8 +2001,8 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     } else if (menu_open) {
         draw_menu_ui(win, extent);
     } else {
-        if (turbo > 1) draw_turbo_badge(extent, turbo);
-        if (has_toast) draw_toast(extent, turbo > 1);
+        if (show_turbo) draw_turbo_badge(extent, turbo_badge_speed, turbo_paused);
+        if (has_toast) draw_toast(extent, show_turbo);
         if (has_treasure) ff_pr::ui::draw_treasure_badge(extent);
         if (has_atb) ff_pr::ui::draw_enemy_overlays(extent);
         if (has_debug) ff_pr::ui::draw_debug_overlay(extent, in_battle);

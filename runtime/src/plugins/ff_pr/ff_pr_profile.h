@@ -92,6 +92,15 @@ typedef struct FfPrProfile {
     uint32_t param_undead_off;             // CharacterParameterBase::undead bool offset (0 if N/A)
     uint64_t fg_get_data_fn;               // MasterManager::GetData<FunctionGroup>(int)
     uint64_t fg_get_data_mi_slot;          // GOT slot -> MethodInfo* for GetData<FunctionGroup>
+
+    // Pause turbo in menus hooks (FF1-FF6)
+    uint64_t menu_mgr_update;              // Last.UI.MenuManager::UpdateController
+    uint64_t shop_ctrl_update;             // Last.UI.KeyInput.ShopController::UpdateController
+    uint64_t battle_cmd_update;            // Last.UI.KeyInput.BattleCommandSelectController::UpdateController
+    uint64_t battle_target_update;         // Last.UI.KeyInput.BattleTargetSelectController::UpdateController
+    uint64_t battle_item_update;           // Last.UI.KeyInput.BattleItemInfomationController::UpdateController
+    uint64_t title_menu_update;            // Last.UI.KeyInput.TitleMenuCommandController::UpdateController
+    uint32_t menu_main_ctrl_off;           // MenuManager::mainMenuController offset (0x50 FF1-FF4, 0x58 FF5-FF6)
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

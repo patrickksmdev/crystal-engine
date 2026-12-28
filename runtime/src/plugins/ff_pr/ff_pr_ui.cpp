@@ -171,19 +171,17 @@ void draw_status_icon(ImDrawList* dl, float cx, float cy, float r, uint8_t kind)
         break;
     }
     case PRISM_ST_BERSERK: {
-        // Anger-vein mark (💢): 4 curved outward-facing corners inside the circle
-        const float bt = std::max(1.25f, r * 0.22f);
-        const float d = s * 0.48f;
-        const float arc_r = s * 0.34f;
-        const float pi = 3.14159265f;
-        dl->PathArcTo(ImVec2(cx - d, cy - d), arc_r, 0.0f, pi * 0.5f, 6);
-        dl->PathStroke(fg, ImDrawFlags_None, bt);
-        dl->PathArcTo(ImVec2(cx + d, cy - d), arc_r, pi * 0.5f, pi, 6);
-        dl->PathStroke(fg, ImDrawFlags_None, bt);
-        dl->PathArcTo(ImVec2(cx + d, cy + d), arc_r, pi, pi * 1.5f, 6);
-        dl->PathStroke(fg, ImDrawFlags_None, bt);
-        dl->PathArcTo(ImVec2(cx - d, cy + d), arc_r, pi * 1.5f, pi * 2.0f, 6);
-        dl->PathStroke(fg, ImDrawFlags_None, bt);
+        // Crossed swords (⚔): unmistakably reads as Berserk / physical rage at small sizes
+        const float bt = std::max(1.35f, r * 0.22f);
+        const float a = s * 0.68f;
+        const float g0 = s * 0.16f;
+        const float g1 = s * 0.56f;
+        // Blade 1 (bottom-left -> top-right) + crossguard
+        dl->AddLine(ImVec2(cx - a, cy + a), ImVec2(cx + a, cy - a), fg, bt);
+        dl->AddLine(ImVec2(cx - g1, cy + g0), ImVec2(cx - g0, cy + g1), fg, bt * 0.9f);
+        // Blade 2 (bottom-right -> top-left) + crossguard
+        dl->AddLine(ImVec2(cx + a, cy + a), ImVec2(cx - a, cy - a), fg, bt);
+        dl->AddLine(ImVec2(cx + g1, cy + g0), ImVec2(cx + g0, cy + g1), fg, bt * 0.9f);
         break;
     }
     case PRISM_ST_PROTECT: {

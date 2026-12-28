@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - **On-Screen Keyboard (`swkbd`) Polish:** fixed clipped title padding, centered uniform-width QWERTY keycaps, vertically centered display input with length counter, wider `SPACE`, gold `SHIFT ON` highlight, subtle red `CLEAR`, warm gold focus highlight, and gamepad/keyboard footer hint.
-- **Status Icons (`Confuse` / `Berserk` / `Old` / `Zombie`):** replaced `Confuse` with a crisp `?` and `Berserk` with an anger-vein mark, and added dedicated cane (`Old`) and skull (`Zombie`) icons.
+- **Status Icons (`Confuse` / `Berserk` / `Old` / `Zombie`):** replaced `Confuse` with a crisp `?` and `Berserk` with crossed swords, and added dedicated cane (`Old`) and skull (`Zombie`) icons.
 - **Host/Plugin Decoupling (`PrismPlugin`):** replaced direct `ff_pr::ui::*` calls in `menu.cpp` with the generic `PrismPlugin` callback table (`runtime/src/prism_plugin.h`), removing all `ff_pr` references from `menu.cpp`.
 
 ## [0.8.0] - 2026-12-28

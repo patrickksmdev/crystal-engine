@@ -708,7 +708,8 @@ static int ff_is_player_unit(uint64_t unit_ptr) {
 // Check BattleUnitData::<IsRemove> (and <IsWithdrawaled> on FF5).
 // Offsets are directly after <BattleUnitDataInfo> (unit_info_off).
 static int ff_is_unit_removed(uint64_t unit_ptr) {
-    if (!unit_ptr || !g_game_profile) return 0;
+    if (unit_ptr < 0x7100000000ull || unit_ptr >= 0x7400000000ull || (unit_ptr & 7ull) != 0 ||
+        !g_game_profile) return 0;
     const uint32_t info_off = ff_pr_active_profile()->unit_info_off;
     if (!info_off) return 0;
     if (strcmp(g_game_profile->id, "ff5") == 0) {

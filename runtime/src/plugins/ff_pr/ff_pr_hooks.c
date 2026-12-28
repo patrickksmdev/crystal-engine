@@ -1044,9 +1044,15 @@ static int ff_check_unit_stolen(Cpu *c, uint64_t unit, int32_t monster_id) {
     return ff_stolen_contains(unit);
 }
 
+static int32_t g_bestiary_known_ids[512];
+static int g_bestiary_known_count = 0;
+static int g_bestiary_known_synced = 0;
+
 static void ff_scanned_clear(void) {
     g_scanned_monster_count = 0;
     g_bestiary_synced = 0;
+    g_bestiary_known_count = 0;
+    g_bestiary_known_synced = 0;
     g_bestiary_last_area = -1;
     g_bestiary_last_map = -1;
     ff_stolen_clear();
@@ -1128,6 +1134,18 @@ static void ff_bestiary_sync_once(Cpu *c) {
     for (int i = 0; i < n; i++) {
         ff_scanned_add(ids[i]);
     }
+}
+
+static int ff_is_monster_in_bestiary(Cpu *c, int32_t monster_id) {
+    if (monster_id <= 0) return 0;
+    if (!g_bestiary_known_synced) {
+        g_bestiary_known_synced = 1;
+        g_bestiary_known_count = ff_bestiary_collect_released(c, g_bestiary_known_ids, 512);
+    }
+    for (int i = 0; i < g_bestiary_known_count; i++) {
+        if (g_bestiary_known_ids[i] == monster_id) return 1;
+    }
+    return 0;
 }
 
 static int32_t ff_get_enemy_monster_id(Cpu *c, uint64_t unit) {
@@ -1875,6 +1893,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].scanned = scanned;
         out[out_n].has_blue_magic = (prism_menu_enemy_blue() && enemy_mid > 0)
                                         ? ff_has_blue_magic(enemy_mid, learned_blue_mask) : 0;
+        out[out_n].in_bestiary = (out[out_n].monster_id > 0)
+                                     ? (uint8_t)ff_is_monster_in_bestiary(c, out[out_n].monster_id) : 0;
         out_n++;
     }
 
@@ -2233,6 +2253,8 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].ready = 0;
         out[out_n].chanting = 0;
         out[out_n].scanned = scanned;
+        out[out_n].in_bestiary = (out[out_n].monster_id > 0)
+                                     ? (uint8_t)ff_is_monster_in_bestiary(c, out[out_n].monster_id) : 0;
         out_n++;
     }
 

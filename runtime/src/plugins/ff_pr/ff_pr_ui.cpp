@@ -4,6 +4,7 @@
 
 #include "game_profile.h"
 #include "plugins/ff_pr/missable_data.h"
+#include "plugins/ff_pr/missable_monsters.h"
 #include "nnsdk/nvn/menu.h"
 
 #include <algorithm>
@@ -1019,6 +1020,24 @@ void draw_enemy_overlays(VkExtent2D extent) {
             ImU32 edge = unlearned ? IM_COL32(215, 242, 255, 255) : IM_COL32(175, 180, 190, 200);
             dl->AddConvexPolyFilled(pts, 4, fill);
             dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
+        }
+        if (g_game_profile && e.monster_id > 0 && !e.in_bestiary &&
+            ff_is_missable_monster(g_game_profile->id, e.monster_id)) {
+            const float r = 6.0f * scale;
+            const float ox = cx + bar_w * 0.5f + pad + r + 4.5f * scale;
+            const float oy = blue_anchor_y + (hp_h * 0.5f);
+            ImVec2 tri[3] = {
+                ImVec2(ox,          oy - r),
+                ImVec2(ox + r * 0.95f, oy + r * 0.85f),
+                ImVec2(ox - r * 0.95f, oy + r * 0.85f),
+            };
+            dl->AddTriangleFilled(tri[0], tri[1], tri[2], IM_COL32(238, 170, 42, 245));
+            dl->AddTriangle(tri[0], tri[1], tri[2], IM_COL32(255, 240, 190, 255), 1.2f * scale);
+            dl->AddLine(ImVec2(ox, oy - r * 0.35f), ImVec2(ox, oy + r * 0.25f),
+                        IM_COL32(24, 18, 8, 255), 1.6f * scale);
+            dl->AddCircleFilled(ImVec2(ox, oy + r * 0.56f), 1.0f * scale,
+                                IM_COL32(24, 18, 8, 255), 8);
+            bx1 = std::max(bx1, ox + r);
         }
         push_box(bx0, by0, bx1, by1);
     }

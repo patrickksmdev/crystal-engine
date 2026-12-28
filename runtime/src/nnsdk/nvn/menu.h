@@ -113,6 +113,7 @@ typedef struct {
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
     uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
+    uint8_t in_bestiary; // 1 if enemy is already registered in PictureBook/Bestiary
     uint8_t stolen;   // 1 if Steal already succeeded on this enemy in the current battle
     uint8_t status_count;
     uint8_t status_icons[PRISM_MAX_ENEMY_STATUS];

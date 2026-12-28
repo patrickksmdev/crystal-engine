@@ -1,6 +1,6 @@
 # Prism Recomp — STATUS
 
-Updated: 2026-12-28 (`v0.7.0` released, `v0.8.0` in progress)
+Updated: 2026-12-28 (`v0.8.0` released)
 
 ## Overview
 Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI Pixel Remaster* collection (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
@@ -138,17 +138,21 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - [x] **Per-game post-process shader & color tuning:** `post_shader`, intensity, saturation, contrast, and gamma moved to `prism_settings_<game_id>.ini` with global fallback on first read (`81943ee`).
 - [x] **Rebranding to Prism Recomp (`prism-recomp` / `prism_recomp`):** updated CMake targets, `libprism_game.so`, `PRISM_*` env vars, `prism_settings*.ini`, AppImage/desktop/CI packaging, `recomplauncher.json`, `README.md`, and `STATUS.md` (`3362136`).
 
-### `v0.8.0` — In Progress
+### `v0.8.0` — Released
 - [x] **Automatic Crash Reporter (`$PRISM_DATA/logs/crash_<game_id>_<epoch>.log`):** async-signal-safe report capturing signal, `fault_addr`, `game_id`, `build_id`, current `area_id`/`map_id`/`area_name` (`prism_crash_set_location`), lock-free `HLE_HEAP` stats (`hle_heap_stats`), guest registers, and backtrace (`main.c`, `hle_libc.c`, `ff_pr_hooks.c`).
+- [x] **IL2CPP Exception Diagnostics (`hle_eh.c`):** log exception class name, UTF-16 message (`il2cpp_exc + 0x20`), and original `__cxa_throw` backtrace on uncaught `FATAL` exceptions (`dceab0a`).
 - [x] **Further `ff_pr` Plugin Decoupling:** moved `bestiary_data.h`, `blue_magic_data.h`, `treasure_data.h`, and `missable_data.h` into `runtime/src/plugins/ff_pr/` (updated `tools/gen_*_data.py` output paths); split all FF I–VI hook addresses and IL2CPP field offsets out of generic `GameProfile` into `FfPrProfile` (`runtime/src/plugins/ff_pr/ff_pr_profile.{h,c}`); added `ff_pr::ui::has_battle_hooks()` so `menu.cpp` no longer reads FF-specific profile fields.
   - *Note:* `GameProfile` now holds only generic host metadata (`id`, `name`, `title_id`, `required_version`, `build_id`) and Boehm GC hook addresses. Remaining optional future step: define a generic `PrismPlugin` callback struct so `menu.cpp` doesn't call `ff_pr::ui::*` directly.
-- [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [x] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`): added `heap_unpooled_free` best-fit free list matching `(sz, align)` on alloc/OOM-fallback and pushing unpooled blocks back on `free()`.
 - [x] **Battle State & Enemy Overlay Cleanup (FF I–VI):** clear `in_battle` and enemy overlays immediately on party wipe (`g_saw_party_alive` in `ff_atb_update_gauge_hook` for FF IV–VI) or after `800 ms` without battle ticks (`g_last_battle_tick_ms` heartbeat in `menu.cpp`, covering victory/escape/Game Over across FF I–VI) (`fec521c`).
 - [x] **Hide Overlays for Escaped / Removed Enemies (FF I–VI):** check semantic battle flags `BattleUnitData::<IsRemove>` (`+<IsWithdrawaled>` on FF V) and `AnimStateController::{isEscaping, isEscape}` (plus `isAnywhereEscaping`/`isMagicTrainEscaping` on FF VI) without touching renderer visibility icalls (`502c40a`, `6d3f3de`). Added heap pointer range/alignment guards in `ff_find_anim_state_ctrl()` and `ff_is_unit_removed()` to prevent battle-transition SIGSEGVs (`43c07fc`, `4c0d1b8`).
 - [x] **Blue Magic / Lore Learned State Fix (FF V / VI):** fixed `ff_get_learned_blue_mask()` in `ff_pr_hooks.c` to read `OwnedCharacterData.OwnedAbilityList` (`+0x20` on FF V, `+0x10` on FF VI) → `saveData.abilityId` (`+0x20` → `+0x10`) instead of `AdditionOrderOwnedAbilityIds` / wrong offset (which stored `contentId`s colliding with Blue Magic `abilityId`s `383..412`), validated in-game on FF V (`4a53c1c`).
 - [x] **FF V `Free Command Slots` Status Screen Fix:** hooked `StatusDetailsController::GetCommandInsertInfo` (`f_7102d6d5e0`) in `ff_pr_hooks.c` to return `(insert_index = 1, slot_count = 3)` for non-Mime jobs when `ff5_free_commands` is enabled, so `RemoveRange(1, 3 + Count - 4)` clears everything after Attack (including the trailing Item) before inserting all 3 custom slots from `ch + 0x70`. Fixes duplicated intrinsic commands (e.g. Mystic Knight *Encantar Arma*) and duplicated *Item* across all party jobs, validated in-game (`00fafac`, `0e19f45`). *(Note: Berserker `job_id == 11` intentionally keeps its vanilla 1-slot behavior.)*
-- [x] **Pause Turbo in Menus + Persistent Map Turbo (FF I–VI):** optional `pause_turbo_in_menus` toggle in `F1 → Mods → TURBO MODE` (per-game `prism_settings_<game_id>.ini`), dropping Turbo to `1x` with a muted gray badge in map menu (`MenuManager::UpdateController`), shops (`ShopController::UpdateController`), battle command/target/magic/item selection (`BattleCommandSelectController`, `BattleTargetSelectController`, `BattleQuantityAbilityInfomationController`, `BattleItemInfomationController`), title menu (`TitleMenuCommandController`), and save/load screens (`SaveWindowManager` guarded by `IsOpen`, `LoadGameWindowController::SetActive` cleared via `MapUIManager::UpdateController`/`MenuManager`/battle start); hold `F3` to override; persist `turbo_map_on` per game (`c447f48` + follow-up commit).
+- [x] **Pause Turbo in Menus + Persistent Map Turbo (FF I–VI):** optional `pause_turbo_in_menus` toggle in `F1 → Mods → TURBO MODE` (per-game `prism_settings_<game_id>.ini`), dropping Turbo to `1x` with a muted gray badge in map menu (`MenuManager::UpdateController`), shops (`ShopController::UpdateController`), battle command/target/magic/item selection (`BattleCommandSelectController`, `BattleTargetSelectController`, `BattleQuantityAbilityInfomationController`, `BattleItemInfomationController`), title menu (`TitleMenuCommandController`), and save/load screens (`SaveWindowManager` guarded by `IsOpen`, `LoadGameWindowController::SetActive` cleared via `MapUIManager::UpdateController`/`MenuManager`/battle start); hold `F3` to override; persist `turbo_map_on` per game (`c447f48`, `9708f82`).
+- [x] **FF V Playtest Milestone:** playable through **Karnak Castle** (`4567543`, `fce3cef`).
+
+### `v0.9.0` — Planned
+- [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.
 - [ ] Optional post-game *Limit Break* (`9999 → 99999`) for FF IV–VI.
 

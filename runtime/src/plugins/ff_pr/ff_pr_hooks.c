@@ -3048,9 +3048,37 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
-    if (prof && prof->title_menu_update == addr) {
+    if (prof) {
         extern void prism_menu_notify_shop_menu_open(void);
-        prism_menu_notify_shop_menu_open();
+        if (prof->title_menu_update == addr) {
+            prism_menu_notify_shop_menu_open();
+        } else if (prof->save_window_update == addr && ff_is_guest_ptr(c->x[0])) {
+            if (LD8(c->x[0] + 0x20u) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
+        }
+    }
+    orig(c);
+}
+
+static void ff_load_game_set_active_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->load_game_set_active == addr) {
+        extern void prism_menu_set_load_game_open(bool open);
+        prism_menu_set_load_game_open((c->x[1] & 1u) != 0u);
+    }
+    orig(c);
+}
+
+static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->map_ui_update == addr) {
+        extern void prism_menu_set_load_game_open(bool open);
+        prism_menu_set_load_game_open(false);
     }
     orig(c);
 }
@@ -3103,11 +3131,31 @@ __attribute__((visibility("default"))) void f_710299edc0(Cpu *c) { ff_battle_men
 __attribute__((visibility("default"))) void f_710327b310(Cpu *c) { ff_battle_menu_update_hook(c, 0x710327b310ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102d79100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d79100ull); }  // FF1 TitleMenuCommandController::UpdateController
+__attribute__((visibility("default"))) void f_7102f55730(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f55730ull); }  // FF1 SaveWindowManager::UpdateController
 __attribute__((visibility("default"))) void f_7102fb0ee0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102fb0ee0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102c376e0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102c376e0ull); }  // FF2
 __attribute__((visibility("default"))) void f_7102fbe250(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102fbe250ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102d3bca0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d3bca0ull); }  // FF3
 __attribute__((visibility("default"))) void f_7102f15920(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f15920ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102d71a10(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d71a10ull); }  // FF4
 __attribute__((visibility("default"))) void f_7102ea2820(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ea2820ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102ecfc10(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ecfc10ull); }  // FF5
 __attribute__((visibility("default"))) void f_7102e114f0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e114f0ull); }  // FF6
+__attribute__((visibility("default"))) void f_7103115de0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7103115de0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102821b50(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102821b50ull); }  // FF1 LoadGameWindowController::SetActive
+__attribute__((visibility("default"))) void f_710287aa60(Cpu *c) { ff_load_game_set_active_hook(c, 0x710287aa60ull); }  // FF2
+__attribute__((visibility("default"))) void f_71028e4f90(Cpu *c) { ff_load_game_set_active_hook(c, 0x71028e4f90ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102d1c240(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102d1c240ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102d86800(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102d86800ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102f52410(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102f52410ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102e56840(Cpu *c) { ff_map_ui_update_hook(c, 0x7102e56840ull); }  // FF1 MapUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7102e5cc50(Cpu *c) { ff_map_ui_update_hook(c, 0x7102e5cc50ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102ce3a30(Cpu *c) { ff_map_ui_update_hook(c, 0x7102ce3a30ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102962920(Cpu *c) { ff_map_ui_update_hook(c, 0x7102962920ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102e33e40(Cpu *c) { ff_map_ui_update_hook(c, 0x7102e33e40ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102e31e80(Cpu *c) { ff_map_ui_update_hook(c, 0x7102e31e80ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102d2b8d0(Cpu *c) { ff_ability_set_desc_hook(c, 0x7102d2b8d0ull); }        // FF1
 __attribute__((visibility("default"))) void f_7102daa4d0(Cpu *c) { ff_ability_close_hook(c, 0x7102daa4d0ull); }           // FF1

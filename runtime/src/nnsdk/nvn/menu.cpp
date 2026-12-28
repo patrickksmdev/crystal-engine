@@ -93,6 +93,7 @@ std::atomic<bool> g_auto_turbo_battle{false};    // FF1-FF6: auto-enable turbo d
 std::atomic<bool> g_pause_turbo_in_menus{false}; // FF1-FF6: drop turbo to 1x while map/battle selection menus are open
 std::atomic<int64_t> g_last_map_menu_ms{0};      // heartbeat from MenuManager::UpdateController when IsOpne=true
 std::atomic<int64_t> g_last_shop_menu_ms{0};     // heartbeat from Shop/Title/SaveWindow::UpdateController
+std::atomic<bool> g_load_game_open{false};       // LoadGameWindowController::SetActive(bool)
 std::atomic<int64_t> g_last_battle_menu_ms{0};   // heartbeat from BattleCommand/TargetSelectController::UpdateController
 std::atomic<bool> g_battle_ability_open{false};  // BattleQuantityAbilityInfomationController SetDescriptionText..Close
 std::mutex g_toast_mu;
@@ -297,6 +298,8 @@ void load_settings_once() {
                     g_auto_turbo_battle.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "pause_turbo_in_menus") {
                     g_pause_turbo_in_menus.store(atoi(val) != 0, std::memory_order_relaxed);
+                } else if (key == "turbo_map_on") {
+                    g_map_turbo_on.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else {
                     ff_pr::ui::load_setting(key, val);
                 }
@@ -349,6 +352,7 @@ void save_settings() {
         ff_pr::ui::save_settings(f);
         fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "pause_turbo_in_menus=%d\n", g_pause_turbo_in_menus.load(std::memory_order_relaxed) ? 1 : 0);
+        fprintf(f, "turbo_map_on=%d\n", g_map_turbo_on.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "post_shader=%d\n", g_post_shader.load(std::memory_order_relaxed));
         fprintf(f, "post_shader_intensity=%.2f\n", g_post_shader_intensity.load(std::memory_order_relaxed));
         fprintf(f, "post_saturation=%.3f\n", g_post_saturation.load(std::memory_order_relaxed));
@@ -1169,6 +1173,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                                            "Fast-forward map/field gameplay using F2 / Turbo Hotkey (or hold F3).",
                                            &turbo_on, false, g_fonts, scale)) {
             g_map_turbo_on.store(turbo_on, std::memory_order_release);
+            save_settings();
             NVN_LOG("[turbo] %s (x%d, map)\n", turbo_on ? "ON" : "OFF",
                     std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
@@ -1468,6 +1473,7 @@ static bool is_turbo_paused_by_menu(bool in_battle, bool held) {
     }
     const int64_t last_mm = g_last_map_menu_ms.load(std::memory_order_relaxed);
     if (last_mm > 0 && (now_ms - last_mm) < 120) return true;
+    if (g_load_game_open.load(std::memory_order_relaxed)) return true;
     const int64_t last_shop = g_last_shop_menu_ms.load(std::memory_order_relaxed);
     return last_shop > 0 && (now_ms - last_shop) < 120;
 }
@@ -1526,6 +1532,7 @@ void prism_set_in_battle(bool in_battle) {
     if (in_battle) {
         g_last_battle_tick_ms.store(steady_now_ms(), std::memory_order_release);
         g_last_map_menu_ms.store(0, std::memory_order_release);
+        g_load_game_open.store(false, std::memory_order_release);
     } else {
         g_last_battle_menu_ms.store(0, std::memory_order_release);
         g_battle_ability_open.store(false, std::memory_order_release);
@@ -1540,10 +1547,15 @@ void prism_set_in_battle(bool in_battle) {
 
 void prism_menu_set_map_menu_open(bool open) {
     g_last_map_menu_ms.store(open ? steady_now_ms() : 0, std::memory_order_release);
+    g_load_game_open.store(false, std::memory_order_release);
 }
 
 void prism_menu_notify_shop_menu_open(void) {
     g_last_shop_menu_ms.store(steady_now_ms(), std::memory_order_release);
+}
+
+void prism_menu_set_load_game_open(bool open) {
+    g_load_game_open.store(open, std::memory_order_release);
 }
 
 void prism_menu_notify_battle_menu_active(void) {

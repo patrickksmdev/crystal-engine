@@ -32,6 +32,7 @@ void prism_menu_toggle_turbo(void);
 void prism_menu_toggle_auto_turbo(void);
 void prism_menu_set_map_menu_open(bool open);
 void prism_menu_notify_shop_menu_open(void);
+void prism_menu_set_load_game_open(bool open);
 void prism_menu_notify_battle_menu_active(void);
 void prism_menu_set_battle_ability_open(bool open);
 bool prism_menu_ff5_master_passives(void);

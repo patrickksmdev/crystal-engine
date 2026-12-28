@@ -100,6 +100,9 @@ typedef struct FfPrProfile {
     uint64_t battle_target_update;         // Last.UI.KeyInput.BattleTargetSelectController::UpdateController
     uint64_t battle_item_update;           // Last.UI.KeyInput.BattleItemInfomationController::UpdateController
     uint64_t title_menu_update;            // Last.UI.KeyInput.TitleMenuCommandController::UpdateController
+    uint64_t save_window_update;           // Last.UI.SaveWindowManager::UpdateController (guarded by IsOpen @ 0x20)
+    uint64_t load_game_set_active;         // Last.UI.KeyInput.LoadGameWindowController::SetActive(bool)
+    uint64_t map_ui_update;                // Last.Map.MapUIManager::UpdateController (clears load_game_open in-game)
     uint32_t menu_main_ctrl_off;           // MenuManager::mainMenuController offset (0x50 FF1-FF4, 0x58 FF5-FF6)
 } FfPrProfile;
 

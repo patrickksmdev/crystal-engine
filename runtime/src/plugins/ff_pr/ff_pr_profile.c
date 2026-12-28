@@ -59,6 +59,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x7102a3fd00ull,
         .battle_item_update = 0x7102eec6a0ull,
         .title_menu_update = 0x7102d79100ull,
+        .save_window_update = 0x7102f55730ull,
+        .load_game_set_active = 0x7102821b50ull,
+        .map_ui_update = 0x7102e56840ull,
         .menu_main_ctrl_off = 0x50u,
     },
     {
@@ -119,6 +122,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x7102fa1430ull,
         .battle_item_update = 0x710308eec0ull,
         .title_menu_update = 0x7102fb0ee0ull,
+        .save_window_update = 0x7102c376e0ull,
+        .load_game_set_active = 0x710287aa60ull,
+        .map_ui_update = 0x7102e5cc50ull,
         .menu_main_ctrl_off = 0x50u,
     },
     {
@@ -181,6 +187,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x7102b8c3c0ull,
         .battle_item_update = 0x7102f52a70ull,
         .title_menu_update = 0x7102fbe250ull,
+        .save_window_update = 0x7102d3bca0ull,
+        .load_game_set_active = 0x71028e4f90ull,
+        .map_ui_update = 0x7102ce3a30ull,
         .menu_main_ctrl_off = 0x50u,
     },
     {
@@ -246,6 +255,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x7102df4e20ull,
         .battle_item_update = 0x7102ff2bd0ull,
         .title_menu_update = 0x7102f15920ull,
+        .save_window_update = 0x7102d71a10ull,
+        .load_game_set_active = 0x7102d1c240ull,
+        .map_ui_update = 0x7102962920ull,
         .menu_main_ctrl_off = 0x50u,
     },
     {
@@ -317,6 +329,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x7102a92950ull,
         .battle_item_update = 0x71031ab510ull,
         .title_menu_update = 0x7102ea2820ull,
+        .save_window_update = 0x7102ecfc10ull,
+        .load_game_set_active = 0x7102d86800ull,
+        .map_ui_update = 0x7102e33e40ull,
         .menu_main_ctrl_off = 0x58u,
     },
     {
@@ -381,6 +396,9 @@ static const FfPrProfile kFfPrProfiles[] = {
         .battle_target_update = 0x710299edc0ull,
         .battle_item_update = 0x710327b310ull,
         .title_menu_update = 0x7102e114f0ull,
+        .save_window_update = 0x7103115de0ull,
+        .load_game_set_active = 0x7102f52410ull,
+        .map_ui_update = 0x7102e31e80ull,
         .menu_main_ctrl_off = 0x58u,
     },
 };

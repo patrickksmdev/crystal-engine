@@ -1912,6 +1912,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         uint32_t resist_mask = 0;
         uint32_t immune_mask = 0;
         uint32_t absorb_mask = 0;
+        uint64_t cond_resist_mask = 0;
         if (prism_menu_enemy_weak() && scanned && param && ff_pr_active_profile()->weak_vtable_off) {
             uint64_t vt = LD64(param);
             uint64_t fn_ptr = vt ? LD64(vt + ff_pr_active_profile()->weak_vtable_off) : 0;
@@ -1951,6 +1952,37 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
                     }
                 }
             }
+            if (vt) {
+                uint64_t rcvoff = ff_pr_active_profile()->weak_vtable_off + 0x10u;
+                uint64_t cfn_ptr = LD64(vt + rcvoff);
+                uint64_t cmi_ptr = LD64(vt + rcvoff + 8);
+                if (cfn_ptr >= 0x10000ull) {
+                    GuestFn cfn = ff_resolve_addr(cfn_ptr);
+                    if (!cfn) cfn = dispatch_lookup(cfn_ptr);
+                    if (cfn) {
+                        Cpu sv2 = *c;
+                        c->x[0] = param; c->x[1] = cmi_ptr; c->pc = cfn_ptr;
+                        cfn(c);
+                        uint64_t rdict = c->x[0];
+                        *c = sv2;
+                        if (rdict >= 0x10000ull) {
+                            uint64_t ritems = LD64(rdict + 0x18);
+                            int32_t rcnt = (int32_t)LD32(rdict + 0x20);
+                            if (ritems >= 0x10000ull && rcnt > 0 && rcnt < 128) {
+                                for (int32_t ri = 0; ri < rcnt; ri++) {
+                                    uint64_t ent = ritems + 0x20 + (uint64_t)ri * 16;
+                                    if ((int32_t)LD32(ent + 0x00) < 0) continue;
+                                    int32_t cond_id = (int32_t)LD32(ent + 0x08);
+                                    int32_t rtype = (int32_t)LD32(ent + 0x0c);
+                                    if (rtype != 0 && cond_id >= 1 && cond_id < 64) {
+                                        cond_resist_mask |= (1ull << (uint32_t)cond_id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (ff_pr_active_profile()->param_undead_off &&
                 LD8(param + ff_pr_active_profile()->param_undead_off)) {
                 weak_mask |= (1u << 24);  // undead -> weak to Cure/Recovery
@@ -1969,6 +2001,7 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
         out[out_n].resist_mask = resist_mask;
         out[out_n].immune_mask = immune_mask;
         out[out_n].absorb_mask = absorb_mask;
+        out[out_n].cond_resist_mask = cond_resist_mask;
         out[out_n].status_count = 0;
         memset(out[out_n].status_icons, 0, sizeof(out[out_n].status_icons));
         if (prism_menu_enemy_status() && param) {

@@ -35,6 +35,7 @@ void prism_menu_notify_shop_menu_open(void);
 void prism_menu_set_load_game_open(bool open);
 void prism_menu_notify_battle_menu_active(void);
 void prism_menu_set_battle_ability_open(bool open);
+void prism_menu_set_turbo_force_paused(bool paused);
 bool prism_menu_ff5_master_passives(void);
 bool prism_menu_ff5_master_stats(void);
 bool prism_menu_ff5_all_equip(void);

@@ -96,6 +96,7 @@ std::atomic<int64_t> g_last_shop_menu_ms{0};     // heartbeat from Shop/Title/Sa
 std::atomic<bool> g_load_game_open{false};       // LoadGameWindowController::SetActive(bool)
 std::atomic<int64_t> g_last_battle_menu_ms{0};   // heartbeat from BattleCommand/TargetSelectController::UpdateController
 std::atomic<bool> g_battle_ability_open{false};  // BattleQuantityAbilityInfomationController SetDescriptionText..Close
+std::atomic<bool> g_turbo_force_paused{false};   // plugin-driven hard pause (e.g. FF5 intro cutscene sync workaround)
 std::mutex g_toast_mu;
 std::string g_toast_text;
 ImVec4 g_toast_color(0.95f, 0.76f, 0.34f, 1.0f);
@@ -1497,7 +1498,8 @@ static int configured_turbo_speed(bool in_battle) {
 }
 
 int prism_menu_turbo_factor(void) {
-    if (g_open.load(std::memory_order_relaxed)) return 1;
+    if (g_open.load(std::memory_order_relaxed) ||
+        g_turbo_force_paused.load(std::memory_order_relaxed)) return 1;
     const bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     const bool held = g_turbo_held.load(std::memory_order_relaxed);
     if (is_turbo_enabled(in_battle, held) && !is_turbo_paused_by_menu(in_battle, held)) {
@@ -1571,6 +1573,10 @@ void prism_menu_notify_battle_menu_active(void) {
 
 void prism_menu_set_battle_ability_open(bool open) {
     g_battle_ability_open.store(open, std::memory_order_release);
+}
+
+void prism_menu_set_turbo_force_paused(bool paused) {
+    g_turbo_force_paused.store(paused, std::memory_order_release);
 }
 
 void prism_menu_set_turbo_held(bool held) {
@@ -2004,7 +2010,9 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     }
     const bool held = g_turbo_held.load(std::memory_order_relaxed);
     const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
-    const bool turbo_paused = show_turbo && is_turbo_paused_by_menu(in_battle, held);
+    const bool turbo_paused = show_turbo &&
+        (g_turbo_force_paused.load(std::memory_order_relaxed) ||
+         is_turbo_paused_by_menu(in_battle, held));
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const PrismPlugin* plugin = prism_plugin_active();
     const bool has_atb = !menu_open && !swkbd_open && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();

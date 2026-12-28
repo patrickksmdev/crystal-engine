@@ -2783,6 +2783,33 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     prism_bestiary_set_snapshot(&snap);
 }
 
+static void ff5_update_intro_turbo_pause(uint64_t udm) {
+    extern void prism_menu_set_turbo_force_paused(bool paused);
+    static int s_last_paused = -1;
+    if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
+    if (udm < 0x10000ull || (udm & 7ull) != 0) return;
+    int32_t area_id = (int32_t)LD32(udm + 0x7c);
+    int32_t map_id  = (int32_t)LD32(udm + 0x80);
+    if (area_id <= 0 && map_id <= 0) return;
+    uint64_t ch_list = LD64(udm + 0x30);
+    int32_t ch_cnt = (ch_list >= 0x10000ull && (ch_list & 7ull) == 0) ? (int32_t)LD32(ch_list + 0x18) : 0;
+    // FF5 New Game intro runs with a 1-character party across:
+    //   Wind Shrine / Meteor (map=71, area=17), Castle Tycoon (map=198, area=7), Pirate ship (map=190, area=21).
+    // Pausing turbo avoids a black-screen sync issue during the opening cutscenes
+    // without affecting later revisits where party size >= 2.
+    bool is_intro_map =
+        (map_id == 71  && area_id == 17) ||
+        (map_id == 198 && area_id == 7)  ||
+        (map_id == 190 && area_id == 21);
+    bool pause = (ch_cnt == 1) && is_intro_map;
+    if ((int)pause != s_last_paused) {
+        s_last_paused = (int)pause;
+        LOG("[ff5-intro] turbo %s (map=%d area=%d party=%d)\n",
+            pause ? "PAUSED" : "RESUMED", map_id, area_id, ch_cnt);
+    }
+    prism_menu_set_turbo_force_paused(pause);
+}
+
 static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -2792,6 +2819,7 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
         g_user_data_mgr = udm;
         if (strcmp(game_id, "ff5") == 0) {
             ff5_run_live_refresh(c);
+            ff5_update_intro_turbo_pause(udm);
         }
         ff_treasure_refresh(c, udm, 0);
         ff_bestiary_refresh(c, udm, 0);
@@ -3189,7 +3217,12 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
         extern void prism_menu_notify_shop_menu_open(void);
         if (prof->title_menu_update == addr) {
             extern void prism_menu_set_load_game_open(bool open);
+            extern void prism_menu_set_turbo_force_paused(bool paused);
             prism_menu_set_load_game_open(false);
+            // In FF5, keep turbo paused from the title screen straight into the
+            // New Game intro (map_20250 loads before user_data_get_area_id fires).
+            // Cleared automatically once a non-intro map or party>=2 is active.
+            prism_menu_set_turbo_force_paused(g_game_profile && strcmp(g_game_profile->id, "ff5") == 0);
             prism_menu_notify_shop_menu_open();
         } else if (prof->save_window_update == addr && ff_is_guest_ptr(c->x[0])) {
             if (LD8(c->x[0] + 0x20u) != 0u) {
@@ -3218,6 +3251,7 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
     if (prof && prof->map_ui_update == addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
+        ff5_update_intro_turbo_pause(g_user_data_mgr);
     }
     orig(c);
 }

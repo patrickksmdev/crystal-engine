@@ -705,6 +705,68 @@ static int ff_is_player_unit(uint64_t unit_ptr) {
     return strcmp(name, "BattlePlayerData") == 0;
 }
 
+// Check BattleUnitData::<IsRemove> (and <IsWithdrawaled> on FF5).
+// Offsets are directly after <BattleUnitDataInfo> (unit_info_off).
+static int ff_is_unit_removed(uint64_t unit_ptr) {
+    if (!unit_ptr || !g_game_profile) return 0;
+    const uint32_t info_off = ff_pr_active_profile()->unit_info_off;
+    if (!info_off) return 0;
+    if (strcmp(g_game_profile->id, "ff5") == 0) {
+        uint8_t withdrawn = LD8(unit_ptr + info_off + 0x0c);
+        uint8_t removed   = LD8(unit_ptr + info_off + 0x0d);
+        return (withdrawn | removed) != 0;
+    }
+    return LD8(unit_ptr + info_off + 0x0a) != 0;
+}
+
+static const char *ff_obj_class_name(uint64_t obj);
+
+static uint64_t ff_find_anim_state_ctrl(uint64_t entity) {
+    if (!entity || !g_game_profile) return 0;
+    static const char *s_game = NULL;
+    static uint32_t s_cached_off = 0;
+    const char *gid = g_game_profile->id ? g_game_profile->id : "";
+    if (s_game != gid) {
+        s_game = gid;
+        s_cached_off = 0;
+    }
+    if (s_cached_off >= 0x18) {
+        uint64_t cand = LD64(entity + s_cached_off);
+        const char *cn = ff_obj_class_name(cand);
+        if (cn && strcmp(cn, "AnimStateController") == 0) return cand;
+    }
+    for (uint32_t off = 0x18; off <= 0x120; off += 8) {
+        uint64_t cand = LD64(entity + off);
+        const char *cn = ff_obj_class_name(cand);
+        if (cn && strcmp(cn, "AnimStateController") == 0) {
+            s_cached_off = off;
+            return cand;
+        }
+    }
+    return 0;
+}
+
+// Check Last.Battle.AnimStateController::{isEscaping, isEscape}.
+static int ff_is_enemy_escaped(uint64_t entity) {
+    uint64_t asc = ff_find_anim_state_ctrl(entity);
+    if (!asc || !g_game_profile || !g_game_profile->id) return 0;
+    const char *id = g_game_profile->id;
+    uint32_t off_escaping = 0x45, off_escape = 0x4c; // ff1, ff2, ff5
+    if (strcmp(id, "ff3") == 0) {
+        off_escaping = 0x45; off_escape = 0x50;
+    } else if (strcmp(id, "ff4") == 0) {
+        off_escaping = 0x49; off_escape = 0x50;
+    } else if (strcmp(id, "ff6") == 0) {
+        off_escaping = 0x49; off_escape = 0x54;
+    }
+    uint8_t escaping = LD8(asc + off_escaping);
+    uint8_t escaped  = LD8(asc + off_escape);
+    if (strcmp(id, "ff6") == 0) {
+        escaped |= LD8(asc + 0x4a) | LD8(asc + 0x4b); // isAnywhereEscaping / isMagicTrainEscaping
+    }
+    return (escaping | escaped) != 0;
+}
+
 static const char *ff_obj_class_name(uint64_t obj) {
     if (obj < 0x7100000000ull || obj >= 0x7400000000ull || (obj & 7ull) != 0) return NULL;
     uint64_t klass = LD64(obj);
@@ -783,6 +845,103 @@ static uint64_t ff_find_sprite_renderer(uint64_t entity) {
         }
     }
     return 0;
+}
+
+static uint64_t ff_resolve_icall_str(Cpu *c, const char *name) {
+    if (!c || !name || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall) return 0;
+    GuestFn resolve = ff_resolve_addr(ff_pr_active_profile()->il2cpp_resolve_icall);
+    if (!resolve) return 0;
+    size_t len = strlen(name) + 1;
+    if (len > 128) return 0;
+    Cpu sv = *c;
+    uint64_t str_addr = (c->sp - ((uint64_t)len + 16ull)) & ~15ull;
+    c->sp = str_addr - 16ull;
+    memcpy((void *)(uintptr_t)str_addr, name, len);
+    c->x[0] = str_addr;
+    c->x[1] = 0;
+    c->pc = ff_pr_active_profile()->il2cpp_resolve_icall;
+    resolve(c);
+    uint64_t fn = c->x[0];
+    *c = sv;
+    return fn;
+}
+
+// Hide overlays on enemies that fled/disappeared (HP stays > 0, but Unity
+// deactivates the GameObject or disables its SpriteRenderer).
+static int ff_is_entity_visible(Cpu *c, uint64_t entity) {
+    if (!entity || !g_game_profile || !ff_pr_active_profile()->il2cpp_resolve_icall) return 1;
+    static const char *s_vis_game = NULL;
+    static int s_resolved = 0;
+    static uint64_t s_get_go = 0;
+    static uint64_t s_active_hier = 0;
+    static uint64_t s_ren_enabled = 0;
+    static uint64_t s_force_off = 0;
+    const char *gid = g_game_profile->id ? g_game_profile->id : "";
+    if (s_vis_game != gid) {
+        s_vis_game = gid;
+        s_resolved = 0;
+        s_get_go = 0;
+        s_active_hier = 0;
+        s_ren_enabled = 0;
+        s_force_off = 0;
+    }
+    if (!s_resolved) {
+        s_resolved = 1;
+        s_get_go = ff_resolve_icall_str(c, "UnityEngine.Component::get_gameObject");
+        s_active_hier = ff_resolve_icall_str(c, "UnityEngine.GameObject::get_activeInHierarchy");
+        s_ren_enabled = ff_resolve_icall_str(c, "UnityEngine.Renderer::get_enabled");
+        s_force_off = ff_resolve_icall_str(c, "UnityEngine.Renderer::get_forceRenderingOff");
+    }
+    if (s_get_go && s_active_hier) {
+        GuestFn get_go = ff_resolve_addr(s_get_go);
+        if (!get_go) get_go = dispatch_lookup(s_get_go);
+        GuestFn active_hier = ff_resolve_addr(s_active_hier);
+        if (!active_hier) active_hier = dispatch_lookup(s_active_hier);
+        if (get_go && active_hier) {
+            Cpu sv = *c;
+            c->x[0] = entity; c->x[1] = 0; c->pc = s_get_go;
+            get_go(c);
+            uint64_t go = c->x[0];
+            *c = sv;
+            if (!go) return 0;
+            sv = *c;
+            c->x[0] = go; c->x[1] = 0; c->pc = s_active_hier;
+            active_hier(c);
+            uint64_t active = c->x[0] & 1;
+            *c = sv;
+            if (!active) return 0;
+        }
+    }
+    if (s_ren_enabled || s_force_off) {
+        uint64_t sr = ff_find_sprite_renderer(entity);
+        if (sr) {
+            if (s_ren_enabled) {
+                GuestFn ren_enabled = ff_resolve_addr(s_ren_enabled);
+                if (!ren_enabled) ren_enabled = dispatch_lookup(s_ren_enabled);
+                if (ren_enabled) {
+                    Cpu sv = *c;
+                    c->x[0] = sr; c->x[1] = 0; c->pc = s_ren_enabled;
+                    ren_enabled(c);
+                    uint64_t enabled = c->x[0] & 1;
+                    *c = sv;
+                    if (!enabled) return 0;
+                }
+            }
+            if (s_force_off) {
+                GuestFn force_off = ff_resolve_addr(s_force_off);
+                if (!force_off) force_off = dispatch_lookup(s_force_off);
+                if (force_off) {
+                    Cpu sv = *c;
+                    c->x[0] = sr; c->x[1] = 0; c->pc = s_force_off;
+                    force_off(c);
+                    uint64_t off = c->x[0] & 1;
+                    *c = sv;
+                    if (off) return 0;
+                }
+            }
+        }
+    }
+    return 1;
 }
 
 static float ff_get_enemy_screen_top_y(Cpu *c, uint64_t entity, uint64_t battle_cam,
@@ -1530,7 +1689,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
         uint64_t unit = LD64(ent + 0x08);
-        if (!unit || !ff_is_enemy_unit(unit)) continue;
+        if (!unit || !ff_is_enemy_unit(unit) || ff_is_unit_removed(unit)) continue;
         float gauge = 0.0f;
         uint32_t raw_g = LD32(ent + 0x10);
         memcpy(&gauge, &raw_g, sizeof(float));
@@ -1541,7 +1700,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (param && cur_hp <= 0) continue;  // skip dead enemies
         uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
-        if (!entity) continue;
+        if (!entity || ff_is_enemy_escaped(entity) || !ff_is_entity_visible(c, entity)) continue;
 
         c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);
@@ -1910,14 +2069,14 @@ static void ff_turn_update_hp_snapshot(Cpu *c) {
     uint32_t learned_blue_mask = prism_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
     for (int32_t i = 0; i < count && out_n < PRISM_MAX_ENEMY_ATB; i++) {
         uint64_t unit = LD64(items + 0x20 + (uint64_t)i * 8);
-        if (!unit) continue;
+        if (!unit || ff_is_unit_removed(unit)) continue;
         uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
         uint64_t param = info ? LD64(info + 0x10) : 0;
         int32_t cur_hp = param ? (int32_t)LD32(param + 0x14) : 0;
         int32_t max_hp = param ? (int32_t)LD32(param + 0x1c) : 0;
         if (!param || cur_hp <= 0 || max_hp <= 0) continue;
         uint64_t entity = info ? LD64(info + ff_pr_active_profile()->info_entity_off) : 0;
-        if (!entity) continue;
+        if (!entity || ff_is_enemy_escaped(entity) || !ff_is_entity_visible(c, entity)) continue;
 
         c->x[0] = entity; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
         comp_get_tr(c);

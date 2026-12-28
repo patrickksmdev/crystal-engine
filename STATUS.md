@@ -1,6 +1,6 @@
 # Prism Recomp — STATUS
 
-Updated: 2026-12-27 (`v0.7.0` released, `v0.8.0` in progress)
+Updated: 2026-12-28 (`v0.7.0` released, `v0.8.0` in progress)
 
 ## Overview
 Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI Pixel Remaster* collection (Switch, Unity 2020.3.37f1 IL2CPP + SDK 14.3.0 + NVN 55.15), designed to evolve into a generic base.
@@ -145,7 +145,8 @@ Unified static recompilation tool (x86-64 Linux) for the *Final Fantasy I–VI P
 - [ ] Validate `Rare Drop Only` (FF I–VI) in-game.
 - [x] Recycle `align > 16` allocations in `HLE_HEAP` (`hle_libc.c`): added `heap_unpooled_free` best-fit free list matching `(sz, align)` on alloc/OOM-fallback and pushing unpooled blocks back on `free()`.
 - [x] **Battle State & Enemy Overlay Cleanup (FF I–VI):** clear `in_battle` and enemy overlays immediately on party wipe (`g_saw_party_alive` in `ff_atb_update_gauge_hook` for FF IV–VI) or after `800 ms` without battle ticks (`g_last_battle_tick_ms` heartbeat in `menu.cpp`, covering victory/escape/Game Over across FF I–VI) (`fec521c`).
-- [x] **Hide Overlays for Escaped / Removed Enemies (FF I–VI):** check semantic battle flags `BattleUnitData::<IsRemove>` (`+<IsWithdrawaled>` on FF V) and `AnimStateController::{isEscaping, isEscape}` (plus `isAnywhereEscaping`/`isMagicTrainEscaping` on FF VI) without touching renderer visibility icalls (`502c40a`, `6d3f3de`).
+- [x] **Hide Overlays for Escaped / Removed Enemies (FF I–VI):** check semantic battle flags `BattleUnitData::<IsRemove>` (`+<IsWithdrawaled>` on FF V) and `AnimStateController::{isEscaping, isEscape}` (plus `isAnywhereEscaping`/`isMagicTrainEscaping` on FF VI) without touching renderer visibility icalls (`502c40a`, `6d3f3de`). Added heap pointer range/alignment guards in `ff_find_anim_state_ctrl()` and `ff_is_unit_removed()` to prevent battle-transition SIGSEGVs (`43c07fc`, `4c0d1b8`).
+- [x] **Blue Magic / Lore Learned State Fix (FF V / VI):** fixed `ff_get_learned_blue_mask()` in `ff_pr_hooks.c` to read `OwnedCharacterData.OwnedAbilityList` (`+0x20` on FF V, `+0x10` on FF VI) → `saveData.abilityId` (`+0x20` → `+0x10`) instead of `AdditionOrderOwnedAbilityIds` / wrong offset (which stored `contentId`s colliding with Blue Magic `abilityId`s `383..412`), validated in-game on FF V (`4a53c1c`).
 - [x] **Pause Turbo in Menus + Persistent Map Turbo (FF I–VI):** optional `pause_turbo_in_menus` toggle in `F1 → Mods → TURBO MODE` (per-game `prism_settings_<game_id>.ini`), dropping Turbo to `1x` with a muted gray badge in map menu (`MenuManager::UpdateController`), shops (`ShopController::UpdateController`), battle command/target/magic/item selection (`BattleCommandSelectController`, `BattleTargetSelectController`, `BattleQuantityAbilityInfomationController`, `BattleItemInfomationController`), title menu (`TitleMenuCommandController`), and save/load screens (`SaveWindowManager` guarded by `IsOpen`, `LoadGameWindowController::SetActive` cleared via `MapUIManager::UpdateController`/`MenuManager`/battle start); hold `F3` to override; persist `turbo_map_on` per game (`c447f48` + follow-up commit).
 - [ ] Test and remove `[Experimental]` tag from `Always Steal (100%)` in FF III and FF IV.
 - [ ] Optional post-game *Limit Break* (`9999 → 99999`) for FF IV–VI.

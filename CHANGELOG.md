@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Compiler Cache Auto-Detection (Launcher):** automatically wraps gamelib compilation with `ccache` or `sccache` when available on `PATH` (no behavior change when absent).
+
+### Changed
+- **Host/Plugin Decoupling (`PrismPlugin`):** replaced direct `ff_pr::ui::*` calls in `menu.cpp` with the generic `PrismPlugin` callback table (`runtime/src/prism_plugin.h`), removing all `ff_pr` references from `menu.cpp`.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

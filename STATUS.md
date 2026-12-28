@@ -31,4 +31,3 @@ Technical state snapshot as of **2026-12-28** (latest release: `v0.8.0`).
 ## Known Gaps
 - `Always Steal (100%)` still carries an `[Experimental]` tag in FF III and FF IV pending in-game validation.
 - `Rare Drop Only` (FF I–VI) and status-resistance `Null` / `Resisted` badges (FF I–IV, FF VI) are implemented but pending full in-game validation.
-- `menu.cpp` still calls `ff_pr::ui::*` directly instead of going through a generic `PrismPlugin` callback struct.

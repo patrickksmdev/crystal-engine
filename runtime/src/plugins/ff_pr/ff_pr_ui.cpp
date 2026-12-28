@@ -1,5 +1,6 @@
 #include "plugins/ff_pr/ff_pr_ui.h"
 #include "plugins/ff_pr/ff_pr_profile.h"
+#include "prism_plugin.h"
 
 #include "game_profile.h"
 #include "plugins/ff_pr/missable_data.h"
@@ -1344,6 +1345,25 @@ void draw_enemy_overlays(VkExtent2D extent) {
         }
     }
 }
+
+static const PrismPlugin kFfPrPlugin = {
+    "ff_pr",
+    load_setting,
+    save_settings,
+    has_battle_hooks,
+    draw_mods_tab_cards,
+    draw_cheats_tab_cards,
+    has_treasure_overlay,
+    has_enemy_overlay,
+    has_debug_overlay,
+    draw_treasure_badge,
+    draw_enemy_overlays,
+    draw_debug_overlay,
+};
+
+struct FfPrPluginRegistrar {
+    FfPrPluginRegistrar() { prism_plugin_register(&kFfPrPlugin); }
+} g_ff_pr_plugin_registrar;
 
 }  // namespace ff_pr::ui
 

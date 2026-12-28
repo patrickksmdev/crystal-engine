@@ -1,6 +1,6 @@
 #include "nnsdk/nvn/menu.h"
 #include "nnsdk/nvn/postprocess.h"
-#include "plugins/ff_pr/ff_pr_ui.h"
+#include "prism_plugin.h"
 
 #include <SDL2/SDL.h>
 #include <sys/stat.h>
@@ -300,8 +300,8 @@ void load_settings_once() {
                     g_pause_turbo_in_menus.store(atoi(val) != 0, std::memory_order_relaxed);
                 } else if (key == "turbo_map_on") {
                     g_map_turbo_on.store(atoi(val) != 0, std::memory_order_relaxed);
-                } else {
-                    ff_pr::ui::load_setting(key, val);
+                } else if (const PrismPlugin* plugin = prism_plugin_active(); plugin && plugin->load_setting) {
+                    plugin->load_setting(key, val);
                 }
             }
         }
@@ -349,7 +349,9 @@ void save_settings() {
         fclose(f);
     }
     if (FILE* f = fopen(game_p.c_str(), "wb")) {
-        ff_pr::ui::save_settings(f);
+        if (const PrismPlugin* plugin = prism_plugin_active(); plugin && plugin->save_settings) {
+            plugin->save_settings(f);
+        }
         fprintf(f, "auto_turbo_battle=%d\n", g_auto_turbo_battle.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "pause_turbo_in_menus=%d\n", g_pause_turbo_in_menus.load(std::memory_order_relaxed) ? 1 : 0);
         fprintf(f, "turbo_map_on=%d\n", g_map_turbo_on.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1178,7 +1180,8 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                     std::clamp(g_turbo_speed.load(std::memory_order_relaxed), 2, 4));
         }
 
-        if (ff_pr::ui::has_battle_hooks()) {
+        const PrismPlugin* plugin = prism_plugin_active();
+        if (plugin && plugin->has_battle_hooks && plugin->has_battle_hooks()) {
             bool auto_turbo = g_auto_turbo_battle.load(std::memory_order_relaxed);
             if (prism_ui::setting_toggle_row(
                     "##auto_turbo_battle",
@@ -1229,7 +1232,9 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::PopStyleVar();
         ImGui::Spacing();
 
-        ff_pr::ui::draw_mods_tab_cards(g_fonts, scale, save_settings);
+        if (plugin && plugin->draw_mods_tab_cards) {
+            plugin->draw_mods_tab_cards(g_fonts, scale, save_settings);
+        }
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods", ImVec2(0, 0),
                           ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
@@ -1322,7 +1327,9 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             if (GImGui) GImGui->NavCursorVisible = true;
             focus_first_item = false;
         }
-        ff_pr::ui::draw_cheats_tab_cards(g_fonts, scale, save_settings);
+        if (const PrismPlugin* plugin = prism_plugin_active(); plugin && plugin->draw_cheats_tab_cards) {
+            plugin->draw_cheats_tab_cards(g_fonts, scale, save_settings);
+        }
     }
 
     const bool content_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
@@ -1999,9 +2006,10 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
     const bool turbo_paused = show_turbo && is_turbo_paused_by_menu(in_battle, held);
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
-    const bool has_atb = !menu_open && !swkbd_open && in_battle && ff_pr::ui::has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && ff_pr::ui::has_treasure_overlay(in_battle);
-    const bool has_debug = !menu_open && !swkbd_open && ff_pr::ui::has_debug_overlay();
+    const PrismPlugin* plugin = prism_plugin_active();
+    const bool has_atb = !menu_open && !swkbd_open && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
+    const bool has_treasure = !menu_open && !swkbd_open && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
+    const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();
     if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
@@ -2050,9 +2058,9 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     } else {
         if (show_turbo) draw_turbo_badge(extent, turbo_badge_speed, turbo_paused);
         if (has_toast) draw_toast(extent, show_turbo);
-        if (has_treasure) ff_pr::ui::draw_treasure_badge(extent);
-        if (has_atb) ff_pr::ui::draw_enemy_overlays(extent);
-        if (has_debug) ff_pr::ui::draw_debug_overlay(extent, in_battle);
+        if (has_treasure && plugin->draw_treasure_badge) plugin->draw_treasure_badge(extent);
+        if (has_atb && plugin->draw_enemy_overlays) plugin->draw_enemy_overlays(extent);
+        if (has_debug && plugin->draw_debug_overlay) plugin->draw_debug_overlay(extent, in_battle);
     }
 
     ImGui::Render();

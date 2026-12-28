@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Compiler Cache Auto-Detection (Launcher):** automatically wraps gamelib compilation with `ccache` or `sccache` when available on `PATH` (no behavior change when absent).
 
 ### Changed
+- **On-Screen Keyboard (`swkbd`) Polish:** fixed clipped title padding, centered uniform-width QWERTY keycaps, vertically centered display input with length counter, wider `SPACE`, gold `SHIFT ON` highlight, subtle red `CLEAR`, warm gold focus highlight, and gamepad/keyboard footer hint.
 - **Host/Plugin Decoupling (`PrismPlugin`):** replaced direct `ff_pr::ui::*` calls in `menu.cpp` with the generic `PrismPlugin` callback table (`runtime/src/prism_plugin.h`), removing all `ff_pr` references from `menu.cpp`.
 
 ## [0.8.0] - 2026-12-28

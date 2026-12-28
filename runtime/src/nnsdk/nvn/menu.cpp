@@ -1817,39 +1817,79 @@ float prism_menu_fsr_sharpness(void) {
 namespace nvn::menu {
 
 void draw_swkbd_ui(VkExtent2D extent) {
-    ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
-                                                  IM_COL32(6, 8, 12, 165));
+    ImGui::GetBackgroundDrawList()->AddRectFilled(
+        ImVec2(0, 0), ImVec2((float)extent.width, (float)extent.height),
+        IM_COL32(5, 7, 12, 198));
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
-    const float w = std::clamp(extent.width * 0.62f, 560.0f * scale, 760.0f * scale);
-    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    const float w = std::clamp(extent.width * 0.52f, 520.0f * scale, 680.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(w, 0.0f), ImGuiCond_Always);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * scale, 20.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.25f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.0f * scale, 7.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.12f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.32f));
+    ImGui::PushStyleColor(ImGuiCol_NavHighlight, ImVec4(0.96f, 0.78f, 0.36f, 0.95f));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.17f, 0.24f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.27f, 0.36f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.35f, 0.46f, 1.00f));
 
     if (!ImGui::Begin("##prism_swkbd", nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                          ImGuiWindowFlags_AlwaysAutoResize)) {
+                          ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar)) {
         ImGui::End();
+        ImGui::PopStyleColor(6);
+        ImGui::PopStyleVar(6);
         return;
     }
 
-    ImGui::TextColored(ImVec4(0.95f, 0.76f, 0.34f, 1.00f), "ENTER NAME / TEXT");
-    ImGui::Spacing();
-
     std::lock_guard lock(g_swkbd_mu);
-    const bool blink = ((SDL_GetTicks64() / 450) % 2) == 0;
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.14f, 0.20f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.65f));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * scale);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
-    if (ImGui::BeginChild("##swkbd_display", ImVec2(-1.0f, 44.0f * scale), true)) {
-        ImGui::SetWindowFontScale(1.15f);
-        ImGui::Text("%s%s", g_swkbd_buf, blink ? "|" : "");
+    const size_t cur_len = strlen(g_swkbd_buf);
+
+    // Header row: title + subtle length counter
+    prism_ui::push_bold(g_fonts);
+    ImGui::SetWindowFontScale(0.95f);
+    ImGui::TextColored(prism_ui::kAccent, "ENTER NAME / TEXT");
+    ImGui::SetWindowFontScale(1.0f);
+    prism_ui::pop_bold(g_fonts);
+    char cnt_buf[32];
+    snprintf(cnt_buf, sizeof(cnt_buf), "%zu / %zu", cur_len, sizeof(g_swkbd_buf) - 1);
+    float cnt_w = ImGui::CalcTextSize(cnt_buf).x;
+    ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - cnt_w);
+    ImGui::TextColored(prism_ui::kTextDim, "%s", cnt_buf);
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+
+    // Recessed text display with vertically centered bold text & blinking cursor
+    const bool blink = ((SDL_GetTicks64() / 480) % 2) == 0;
+    const float box_h = 52.0f * scale;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.12f, 0.18f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.76f, 0.34f, 0.62f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 9.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 0.0f));
+    if (ImGui::BeginChild("##swkbd_display", ImVec2(-1.0f, box_h),
+                          ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar)) {
+        prism_ui::push_bold(g_fonts);
+        ImGui::SetWindowFontScale(1.28f);
+        const float text_h = ImGui::GetTextLineHeight();
+        ImGui::SetCursorPosY(std::max(0.0f, (box_h - text_h) * 0.5f));
+        ImGui::TextColored(ImVec4(0.97f, 0.98f, 1.00f, 1.00f), "%s", g_swkbd_buf);
+        if (blink) {
+            ImGui::SameLine(0.0f, 2.0f * scale);
+            ImGui::TextColored(prism_ui::kAccent, "|");
+        }
         ImGui::SetWindowFontScale(1.0f);
+        prism_ui::pop_bold(g_fonts);
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0.0f, 8.0f * scale));
 
     auto append_char = [&](char ch) {
         size_t len = strlen(g_swkbd_buf);
@@ -1858,15 +1898,21 @@ void draw_swkbd_ui(VkExtent2D extent) {
             g_swkbd_buf[len + 1] = '\0';
         }
     };
+
+    // Uniform-width keycaps based on 10-column row, shorter rows centered
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float kw = std::max(30.0f * scale, (avail - gap * 9.0f) / 10.0f);
+    const float kh = 40.0f * scale;
     auto draw_row = [&](const char* lower, const char* upper) {
         const char* keys = g_swkbd_shift ? upper : lower;
         size_t n = strlen(keys);
-        float avail = ImGui::GetContentRegionAvail().x;
-        float gap = ImGui::GetStyle().ItemSpacing.x;
-        float kw = std::max(32.0f * scale, (avail - gap * (float)(n - 1)) / (float)n);
+        float row_w = kw * (float)n + gap * (float)(n - 1);
+        float pad_x = std::max(0.0f, (avail - row_w) * 0.5f);
+        if (pad_x > 0.5f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad_x);
         for (size_t i = 0; i < n; i++) {
             char lbl[4] = {keys[i], '\0', '\0', '\0'};
-            if (ImGui::Button(lbl, ImVec2(kw, 36.0f * scale))) append_char(keys[i]);
+            if (ImGui::Button(lbl, ImVec2(kw, kh))) append_char(keys[i]);
             if (i + 1 < n) ImGui::SameLine();
         }
     };
@@ -1875,25 +1921,36 @@ void draw_swkbd_ui(VkExtent2D extent) {
     draw_row("qwertyuiop", "QWERTYUIOP");
     draw_row("asdfghjkl", "ASDFGHJKL");
     draw_row("zxcvbnm", "ZXCVBNM");
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0.0f, 3.0f * scale));
 
-    float btn_w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f;
-    if (ImGui::Button(g_swkbd_shift ? "SHIFT [ON]" : "SHIFT", ImVec2(btn_w, 36.0f * scale))) {
+    // Utility row: SHIFT | SPACE (wider) | BACK | CLEAR
+    const float util_unit = (avail - gap * 3.0f) / 5.0f;
+    if (g_swkbd_shift) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.76f, 0.56f, 0.18f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.67f, 0.25f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.68f, 0.49f, 0.14f, 1.00f));
+    }
+    if (ImGui::Button(g_swkbd_shift ? "SHIFT ON" : "SHIFT", ImVec2(util_unit, kh))) {
         g_swkbd_shift = !g_swkbd_shift;
     }
+    if (g_swkbd_shift) ImGui::PopStyleColor(3);
     ImGui::SameLine();
-    if (ImGui::Button("SPACE", ImVec2(btn_w, 36.0f * scale))) append_char(' ');
+    if (ImGui::Button("SPACE", ImVec2(util_unit * 2.0f, kh))) append_char(' ');
     ImGui::SameLine();
-    if (ImGui::Button("BACK", ImVec2(btn_w, 36.0f * scale))) {
+    if (ImGui::Button("BACK", ImVec2(util_unit, kh))) {
         size_t len = strlen(g_swkbd_buf);
         if (len > 0) g_swkbd_buf[len - 1] = '\0';
     }
     ImGui::SameLine();
-    if (ImGui::Button("CLEAR", ImVec2(btn_w, 36.0f * scale))) g_swkbd_buf[0] = '\0';
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.28f, 0.14f, 0.15f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.42f, 0.19f, 0.20f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.52f, 0.22f, 0.23f, 1.00f));
+    if (ImGui::Button("CLEAR", ImVec2(util_unit, kh))) g_swkbd_buf[0] = '\0';
+    ImGui::PopStyleColor(3);
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+    prism_ui::draw_row_divider(0.22f);
+    ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
 
     const int swkbd_frame = g_swkbd_frames.load(std::memory_order_acquire);
     if (swkbd_frame >= 4) {
@@ -1913,27 +1970,45 @@ void draw_swkbd_ui(VkExtent2D extent) {
         }
     }
 
-    float act_w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-    if (ImGui::Button("Cancel (Esc)", ImVec2(act_w, 40.0f * scale))) {
+    const float act_gap = 10.0f * scale;
+    const float act_w = (avail - act_gap) * 0.5f;
+    const float act_h = 42.0f * scale;
+    if (ImGui::Button("Cancel (Esc)", ImVec2(act_w, act_h))) {
         g_swkbd_done = true;
         g_swkbd_accepted = false;
         g_swkbd_cv.notify_all();
     }
-    ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.68f, 0.52f, 0.22f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.84f, 0.65f, 0.28f, 1.00f));
+    ImGui::SameLine(0.0f, act_gap);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.72f, 0.54f, 0.20f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.86f, 0.66f, 0.27f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.62f, 0.46f, 0.16f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.06f, 0.03f, 1.00f));
     if (g_swkbd_focus_input) {
         ImGui::SetKeyboardFocusHere();
         if (GImGui) GImGui->NavCursorVisible = true;
         g_swkbd_focus_input = false;
     }
-    if (ImGui::Button("OK (Enter)", ImVec2(act_w, 40.0f * scale))) {
+    prism_ui::push_bold(g_fonts);
+    if (ImGui::Button("OK (Enter)", ImVec2(act_w, act_h))) {
         g_swkbd_done = true;
         g_swkbd_accepted = true;
         g_swkbd_cv.notify_all();
     }
-    ImGui::PopStyleColor(2);
+    prism_ui::pop_bold(g_fonts);
+    ImGui::PopStyleColor(4);
+
+    // Subtle footer hint
+    ImGui::Dummy(ImVec2(0.0f, 2.0f * scale));
+    const char* hint = "Enter: Confirm   •   Esc: Cancel   •   Start / B / X on Gamepad";
+    ImGui::SetWindowFontScale(0.80f);
+    float hint_w = ImGui::CalcTextSize(hint).x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (avail - hint_w) * 0.5f));
+    ImGui::TextColored(prism_ui::kTextDim, "%s", hint);
+    ImGui::SetWindowFontScale(1.0f);
+
     ImGui::End();
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(6);
 }
 
 void draw_turbo_badge(VkExtent2D extent, int turbo, bool paused) {

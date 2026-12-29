@@ -3150,6 +3150,9 @@ __attribute__((visibility("default"))) void f_7102b767d0(Cpu *c) {
 // ---------------------------------------------------------------------------
 static uint32_t g_ff_selected_attr_mask = 0;
 static uint64_t g_ff_selected_cond_mask = 0;
+enum { FF_SEL_NONE = 0, FF_SEL_ABILITY = 1, FF_SEL_ITEM = 2, FF_SEL_ATTACK = 3 };
+static int g_ff_selected_src = FF_SEL_NONE;
+static int g_ff_submenu_open = 0;
 
 uint32_t ff_pr_get_selected_attr_mask(void) {
     return __atomic_load_n(&g_ff_selected_attr_mask, __ATOMIC_RELAXED);
@@ -3294,6 +3297,8 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
     prism_menu_set_battle_ability_open(true);
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->ability_set_desc == addr && ff_is_guest_ptr(c->x[0])) {
+        __atomic_store_n(&g_ff_submenu_open, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_ABILITY, __ATOMIC_RELAXED);
         uint64_t owned = 0;
         if (prof->ability_data_list_off == 0) {
             // FF3 passes OwnedAbility* directly in x1
@@ -3370,6 +3375,8 @@ static void ff_item_set_desc_idx_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->item_set_desc_idx == addr && prof->item_data_list_off && ff_is_guest_ptr(c->x[0])) {
+        __atomic_store_n(&g_ff_submenu_open, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_ITEM, __ATOMIC_RELAXED);
         int32_t idx = (int32_t)c->x[1];
         uint64_t list = LD64(c->x[0] + prof->item_data_list_off);
         uint64_t owned = 0;
@@ -3390,6 +3397,8 @@ static void ff_item_set_desc_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->item_set_desc == addr) {
+        __atomic_store_n(&g_ff_submenu_open, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_ITEM, __ATOMIC_RELAXED);
         ff_update_item_badge_from_owned(c, prof, c->x[1], "item_desc");
     }
     orig(c);
@@ -3400,6 +3409,8 @@ static void ff_item_reset_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->item_reset == addr) {
+        __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
         ff_set_selected_mask(0u, "item_reset");
         ff_set_selected_cond_mask(0u, "item_reset");
     }
@@ -3411,10 +3422,70 @@ static void ff_ability_close_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     extern void prism_menu_set_battle_ability_open(bool open);
     prism_menu_set_battle_ability_open(false);
+    __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
     // Do NOT clear g_ff_selected_attr_mask here: Close() fires when confirming
     // a skill to transition into enemy target selection, where we want the
     // Weak badge to remain visible. We clear in NormalInit / target Reset.
     orig(c);
+}
+
+static uint32_t ff_read_equipped_weapon_attr_mask(uint64_t char_data, const FfPrProfile *prof) {
+    if (!prof || !prof->char_equip_dict_off || !ff_is_guest_ptr(char_data)) return 0u;
+    uint64_t eq_dict = LD64(char_data + prof->char_equip_dict_off);
+    if (!ff_is_guest_ptr(eq_dict)) return 0u;
+    uint64_t entries = LD64(eq_dict + 0x18ull);
+    int32_t count = (int32_t)LD32(eq_dict + 0x20u);
+    if (!ff_is_guest_ptr(entries) || count <= 0 || count > 32) return 0u;
+    uint32_t arr_len = LD32(entries + 0x18u);
+    if ((uint32_t)count > arr_len) count = (int32_t)arr_len;
+    uint32_t mask = 0u;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t ent = entries + 0x20ull + (uint64_t)i * 24ull;
+        if ((int32_t)LD32(ent + 0x00u) < 0) continue; // unused slot
+        uint64_t owned = LD64(ent + 0x10ull);
+        if (!ff_is_guest_ptr(owned)) continue;
+        // OwnedItemData.<Weapon> @ +0x50 across FF1-FF6.
+        uint64_t weapon = LD64(owned + 0x50ull);
+        if (!ff_is_guest_ptr(weapon)) continue;
+        uint64_t warr = LD64(weapon + 0x18ull);
+        if (!ff_is_guest_ptr(warr)) continue;
+        uint32_t wlen = LD32(warr + 0x18u);
+        if (wlen <= 5u || wlen > 256u) continue;
+        int32_t attr_id = (int32_t)LD32(warr + 0x30u); // _index_attribute_id = 4
+        if (attr_id > 0 && attr_id < 24) {
+            mask |= (1u << (uint32_t)attr_id);
+        }
+    }
+    return mask;
+}
+
+static int32_t ff_read_hovered_cmd_id(uint64_t cmd_ctrl) {
+    // Verified identical across FF1-FF6 in Il2CppDumper:
+    //   KeyInput.BattleCommandSelectController.contentList  @ +0x40
+    //   KeyInput.BattleCommandSelectController.selectCursor @ +0x68
+    //   Cursor.<Index>                                      @ +0x18
+    //   BattleCommandSelectContentController.<TargetCommand>@ +0x28
+    if (!ff_is_guest_ptr(cmd_ctrl)) return -1;
+    uint64_t cursor = LD64(cmd_ctrl + 0x68ull);
+    uint64_t list   = LD64(cmd_ctrl + 0x40ull);
+    if (!ff_is_guest_ptr(cursor) || !ff_is_guest_ptr(list)) return -1;
+    int32_t idx  = (int32_t)LD32(cursor + 0x18u);
+    int32_t size = (int32_t)LD32(list + 0x18u);
+    uint64_t items = LD64(list + 0x10ull);
+    if (idx < 0 || idx >= size || !ff_is_guest_ptr(items)) return -1;
+    uint64_t content = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
+    if (!ff_is_guest_ptr(content)) return -1;
+    uint64_t cmd = LD64(content + 0x28ull);
+    if (!ff_is_guest_ptr(cmd)) return -1;
+    uint64_t carr = LD64(cmd + 0x18ull);
+    uint32_t clen = ff_is_guest_ptr(carr) ? LD32(carr + 0x18u) : 0;
+    if (clen < 4u) return -1;
+    return (int32_t)LD32(carr + 0x20u); // _index_ID = 0
+}
+
+static void ff_battle_cmd_set_selected_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (orig) orig(c);
 }
 
 static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
@@ -3423,11 +3494,23 @@ static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
     extern void prism_menu_set_battle_ability_open(bool open);
     prism_menu_set_battle_ability_open(false);
     const FfPrProfile *prof = ff_pr_active_profile();
-    if (prof && prof->battle_cmd_normal_init == addr) {
-        ff_set_selected_mask(0u, "cmd_init");
-        ff_set_selected_cond_mask(0u, "cmd_init");
-    }
+    uint64_t self = c->x[0];
     orig(c);
+    if (prof && prof->battle_cmd_normal_init == addr) {
+        __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+        int32_t hovered_id = ff_read_hovered_cmd_id(self);
+        if (hovered_id == 1) {
+            uint64_t char_data = ff_is_guest_ptr(self) ? LD64(self + 0x50ull) : 0;
+            uint32_t wmask = ff_read_equipped_weapon_attr_mask(char_data, prof);
+            __atomic_store_n(&g_ff_selected_src, FF_SEL_ATTACK, __ATOMIC_RELAXED);
+            ff_set_selected_mask(wmask, "attack_init");
+            ff_set_selected_cond_mask(0u, "attack_init");
+        } else {
+            __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
+            ff_set_selected_mask(0u, "cmd_init");
+            ff_set_selected_cond_mask(0u, "cmd_init");
+        }
+    }
 }
 
 static void ff_target_set_ability_hook(Cpu *c, uint64_t addr) {
@@ -3439,6 +3522,7 @@ static void ff_target_set_ability_hook(Cpu *c, uint64_t addr) {
         if (ff_is_guest_ptr(ability)) {
             uint32_t mask = ff_read_ability_weak_mask(ability);
             if (mask != 0u) {
+                __atomic_store_n(&g_ff_selected_src, FF_SEL_ABILITY, __ATOMIC_RELAXED);
                 ff_set_selected_mask(mask, "target");
             }
         }
@@ -3453,6 +3537,8 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     prism_menu_set_battle_ability_open(false);
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->target_reset == addr) {
+        __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
         ff_set_selected_mask(0u, "target_reset");
         ff_set_selected_cond_mask(0u, "target_reset");
     }
@@ -3539,11 +3625,42 @@ static void ff_battle_menu_update_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
+    uint64_t self = c->x[0];
     if (prof && (prof->battle_cmd_update == addr || prof->battle_target_update == addr || prof->battle_item_update == addr)) {
         extern void prism_menu_notify_battle_menu_active(void);
         prism_menu_notify_battle_menu_active();
     }
     orig(c);
+    // Read the currently *hovered* command (contentList[selectCursor.Index].TargetCommand)
+    // instead of SelectedCommand (+0x20), because SelectedCommand stays stale after canceling
+    // out of enemy target selection and isn't updated while simply moving the cursor.
+    // Guard with stateMachine.current.Tag == Normal (1 in FF1-3, 2 in FF4-6; 0 = None/inactive)
+    // so we never clobber an active spell/item/attack badge during submenus or target selection.
+    if (prof && prof->battle_cmd_update == addr && ff_is_guest_ptr(self) &&
+        !__atomic_load_n(&g_ff_submenu_open, __ATOMIC_RELAXED)) {
+        uint64_t sm = LD64(self + 0x48ull);
+        uint64_t cur_st = ff_is_guest_ptr(sm) ? LD64(sm + 0x10ull) : 0;
+        int32_t st_tag = ff_is_guest_ptr(cur_st) ? (int32_t)LD32(cur_st + 0x10u) : 0;
+        const int32_t normal_st = (prof->id && (strcmp(prof->id, "ff1") == 0 ||
+                                                strcmp(prof->id, "ff2") == 0 ||
+                                                strcmp(prof->id, "ff3") == 0)) ? 1 : 2;
+        if (st_tag != normal_st) return;
+        int32_t hovered_id = ff_read_hovered_cmd_id(self);
+        if (hovered_id == 1) {
+            uint64_t char_data = LD64(self + 0x50ull);
+            uint32_t wmask = ff_read_equipped_weapon_attr_mask(char_data, prof);
+            __atomic_store_n(&g_ff_selected_src, FF_SEL_ATTACK, __ATOMIC_RELAXED);
+            ff_set_selected_mask(wmask, "attack_hover");
+            ff_set_selected_cond_mask(0u, "attack_hover");
+        } else if (hovered_id > 0) {
+            int src = __atomic_load_n(&g_ff_selected_src, __ATOMIC_RELAXED);
+            if (src == FF_SEL_ATTACK || g_ff_selected_attr_mask != 0u || g_ff_selected_cond_mask != 0u) {
+                __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
+                ff_set_selected_mask(0u, "cmd_hover");
+                ff_set_selected_cond_mask(0u, "cmd_hover");
+            }
+        }
+    }
 }
 
 __attribute__((visibility("default"))) void f_7102b28a30(Cpu *c) { ff_menu_mgr_update_hook(c, 0x7102b28a30ull); }     // FF1 MenuManager::UpdateController
@@ -3663,6 +3780,13 @@ __attribute__((visibility("default"))) void f_71031a9ec0(Cpu *c) { ff_item_reset
 __attribute__((visibility("default"))) void f_710327c930(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x710327c930ull); }       // FF6 BattleItemInfomationController::SetDescription
 __attribute__((visibility("default"))) void f_710327d1e0(Cpu *c) { ff_item_set_desc_hook(c, 0x710327d1e0ull); }           // FF6 BattleItemInfomationController::SetDescriptionMessage
 __attribute__((visibility("default"))) void f_7103279ca0(Cpu *c) { ff_item_reset_hook(c, 0x7103279ca0ull); }              // FF6 BattleItemInfomationController::Reset
+
+__attribute__((visibility("default"))) void f_7102d056a0(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x7102d056a0ull); } // FF1 BattleCommandSelectController::set_SelectedCommand
+__attribute__((visibility("default"))) void f_710294ef90(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x710294ef90ull); } // FF2 BattleCommandSelectController::set_SelectedCommand
+__attribute__((visibility("default"))) void f_7102d484d0(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x7102d484d0ull); } // FF3 BattleCommandSelectController::set_SelectedCommand
+__attribute__((visibility("default"))) void f_7102987b90(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x7102987b90ull); } // FF4 BattleCommandSelectController::set_SelectedCommand
+__attribute__((visibility("default"))) void f_7102af1380(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x7102af1380ull); } // FF5 BattleCommandSelectController::set_SelectedCommand
+__attribute__((visibility("default"))) void f_710309d020(Cpu *c) { ff_battle_cmd_set_selected_hook(c, 0x710309d020ull); } // FF6 BattleCommandSelectController::set_SelectedCommand
 
 // ---------------------------------------------------------------------------
 // FF3 default character names (Luneth, Arc, Refia, Ingus)

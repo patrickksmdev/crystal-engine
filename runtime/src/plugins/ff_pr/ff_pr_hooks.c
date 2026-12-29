@@ -3099,6 +3099,19 @@ __attribute__((visibility("default"))) void f_7102fa0330(Cpu *c) { ff_get_is_esc
 __attribute__((visibility("default"))) void f_71031f8a80(Cpu *c) { ff_get_is_escape_hook(c, 0x71031f8a80ull, "ff6"); }
 __attribute__((visibility("default"))) void f_71031fb530(Cpu *c) { ff_get_is_escape_hook(c, 0x71031fb530ull, "ff6"); }
 
+// FF6: Last.Interpreter.Instructions.SystemCall.Current::IsShadowCanSecede()
+// Returns false when "Shadow Never Leaves" is enabled so Shadow never randomly
+// leaves after battles while scripted story exits (SecedeShadow) remain intact.
+__attribute__((visibility("default"))) void f_71028c39b0(Cpu *c) {
+    if (g_game_profile && strcmp(g_game_profile->id, "ff6") == 0 && prism_menu_ff6_keep_shadow()) {
+        LOG("[ff6-mod] blocked Shadow random departure (IsShadowCanSecede -> 0)\n");
+        c->x[0] = 0u;
+        return;
+    }
+    GuestFn orig = ff_resolve_addr(0x71028c39b0ull);
+    if (orig) orig(c);
+}
+
 // ---------------------------------------------------------------------------
 // Contextual Enemy Weakness Indicator (prototype: FF6)
 // Tracks the elemental attribute of the currently highlighted/targeted skill

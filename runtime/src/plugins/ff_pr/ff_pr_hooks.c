@@ -1521,6 +1521,102 @@ static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons
 
 static int g_saw_party_alive = 0;
 
+// Battle SE cleanup (FF1-FF6):
+// Turbo speeds up Unity/vsync and GetSystemTick while nn::audio runs at 1x real time.
+// Long skill/boss-death SEs can therefore outlive the battle and stack across fights.
+// Track SE serials started via AudioManager::PlaySe during battle and fade them out
+// on battle exit (only when turbo was used during that battle).
+#define FF_BATTLE_SE_MAX 64
+static uint64_t g_audio_mgr_inst = 0;
+static int g_battle_se_active = 0;
+static int g_battle_se_used_turbo = 0;
+static int32_t g_battle_se_serials[FF_BATTLE_SE_MAX];
+static int g_battle_se_count = 0;
+static int g_battle_se_write = 0;
+
+static void ff_battle_se_mark_active(void) {
+    if (!g_battle_se_active) {
+        g_battle_se_active = 1;
+        g_battle_se_used_turbo = 0;
+        g_battle_se_count = 0;
+        g_battle_se_write = 0;
+    }
+    if (prism_menu_turbo_factor() > 1) {
+        g_battle_se_used_turbo = 1;
+    }
+}
+
+static void ff_battle_se_record(uint64_t mgr, int32_t serial) {
+    if (mgr >= 0x10000ull && (mgr & 7ull) == 0) {
+        g_audio_mgr_inst = mgr;
+    }
+    if (!g_battle_se_active || serial <= 0) return;
+    if (prism_menu_turbo_factor() > 1) {
+        g_battle_se_used_turbo = 1;
+    }
+    for (int i = 0; i < g_battle_se_count; i++) {
+        if (g_battle_se_serials[i] == serial) return;
+    }
+    g_battle_se_serials[g_battle_se_write] = serial;
+    g_battle_se_write = (g_battle_se_write + 1) % FF_BATTLE_SE_MAX;
+    if (g_battle_se_count < FF_BATTLE_SE_MAX) g_battle_se_count++;
+}
+
+static void ff_battle_se_stop_all(Cpu *c) {
+    const FfPrProfile *prof = ff_pr_active_profile();
+    int should_stop = (g_battle_se_used_turbo && g_battle_se_count > 0 &&
+                       prof && prof->audio_stop_se &&
+                       g_audio_mgr_inst >= 0x10000ull && (g_audio_mgr_inst & 7ull) == 0);
+    int32_t serials[FF_BATTLE_SE_MAX];
+    int count = g_battle_se_count;
+    uint64_t mgr = g_audio_mgr_inst;
+
+    g_battle_se_active = 0;
+    g_battle_se_used_turbo = 0;
+    g_battle_se_count = 0;
+    g_battle_se_write = 0;
+
+    if (!should_stop || !c) return;
+    uint64_t se_channel = LD64(mgr + 0x30);
+    if (se_channel < 0x10000ull || (se_channel & 7ull) != 0) return;
+
+    GuestFn stop_fn = ff_resolve_addr(prof->audio_stop_se);
+    if (!stop_fn) return;
+
+    if (count > FF_BATTLE_SE_MAX) count = FF_BATTLE_SE_MAX;
+    for (int i = 0; i < count; i++) serials[i] = g_battle_se_serials[i];
+
+    Cpu saved = *c;
+    const float fade_out = 0.08f;
+    for (int i = 0; i < count; i++) {
+        if (serials[i] <= 0) continue;
+        c->x[0] = mgr;
+        c->x[1] = (uint32_t)serials[i];
+        memset(&c->v[0], 0, 16);
+        memcpy(&c->v[0], &fade_out, sizeof(fade_out));
+        stop_fn(c);
+    }
+    *c = saved;
+}
+
+static void ff_audio_play_se_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t mgr = c->x[0];
+    orig(c);
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->audio_play_se == addr) {
+        ff_battle_se_record(mgr, (int32_t)c->x[0]);
+    }
+}
+
+__attribute__((visibility("default"))) void f_71029f50a0(Cpu *c) { ff_audio_play_se_hook(c, 0x71029f50a0ull); }  // FF1 AudioManager::PlaySe
+__attribute__((visibility("default"))) void f_7102921060(Cpu *c) { ff_audio_play_se_hook(c, 0x7102921060ull); }  // FF2 AudioManager::PlaySe
+__attribute__((visibility("default"))) void f_710298d100(Cpu *c) { ff_audio_play_se_hook(c, 0x710298d100ull); }  // FF3 AudioManager::PlaySe
+__attribute__((visibility("default"))) void f_710293bdd0(Cpu *c) { ff_audio_play_se_hook(c, 0x710293bdd0ull); }  // FF4 AudioManager::PlaySe
+__attribute__((visibility("default"))) void f_71029fcab0(Cpu *c) { ff_audio_play_se_hook(c, 0x71029fcab0ull); }  // FF5 AudioManager::PlaySe
+__attribute__((visibility("default"))) void f_7102b20a30(Cpu *c) { ff_audio_play_se_hook(c, 0x7102b20a30ull); }  // FF6 AudioManager::PlaySe
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -1571,6 +1667,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     }
 
     prism_set_in_battle(true);
+    ff_battle_se_mark_active();
     if (!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
         !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
         !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) return;
@@ -1912,6 +2009,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     if (g_game_profile && ff_pr_active_profile()->atb_clear == addr) {
         g_saw_party_alive = 0;
         ff_scanned_clear();
+        ff_battle_se_stop_all(c);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -2272,6 +2370,7 @@ static void ff_turn_update_hook(Cpu *c, uint64_t addr) {
     orig(c);
     if (g_game_profile && ff_pr_active_profile()->turn_update == addr) {
         prism_set_in_battle(true);
+        ff_battle_se_mark_active();
         ff_turn_update_hp_snapshot(c);
     }
 }
@@ -2280,6 +2379,7 @@ static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->turn_clear == addr) {
+        ff_battle_se_stop_all(c);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }

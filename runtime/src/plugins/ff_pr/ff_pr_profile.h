@@ -111,6 +111,10 @@ typedef struct FfPrProfile {
     uint64_t load_game_set_active;         // Last.UI.KeyInput.LoadGameWindowController::SetActive(bool)
     uint64_t map_ui_update;                // Last.Map.MapUIManager::UpdateController (clears load_game_open in-game)
     uint32_t menu_main_ctrl_off;           // MenuManager::mainMenuController offset (0x50 FF1-FF4, 0x58 FF5-FF6)
+
+    // Battle SE cleanup hooks (FF1-FF6; Last.Management.AudioManager)
+    uint64_t audio_play_se;                // AudioManager::PlaySe(int, float, float, float) -> int
+    uint64_t audio_stop_se;                // AudioManager::Stop(int, float)
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

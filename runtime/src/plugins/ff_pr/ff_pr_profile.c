@@ -70,6 +70,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x7102821b50ull,
         .map_ui_update = 0x7102e56840ull,
         .menu_main_ctrl_off = 0x50u,
+        .audio_play_se = 0x71029f50a0ull,
+        .audio_stop_se = 0x71029f00e0ull,
     },
     {
         .id = "ff2",
@@ -140,6 +142,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x710287aa60ull,
         .map_ui_update = 0x7102e5cc50ull,
         .menu_main_ctrl_off = 0x50u,
+        .audio_play_se = 0x7102921060ull,
+        .audio_stop_se = 0x710291c0b0ull,
     },
     {
         .id = "ff3",
@@ -212,6 +216,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x71028e4f90ull,
         .map_ui_update = 0x7102ce3a30ull,
         .menu_main_ctrl_off = 0x50u,
+        .audio_play_se = 0x710298d100ull,
+        .audio_stop_se = 0x71029998a0ull,
     },
     {
         .id = "ff4",
@@ -287,6 +293,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x7102d1c240ull,
         .map_ui_update = 0x7102962920ull,
         .menu_main_ctrl_off = 0x50u,
+        .audio_play_se = 0x710293bdd0ull,
+        .audio_stop_se = 0x7102936e20ull,
     },
     {
         .id = "ff5",
@@ -368,6 +376,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x7102d86800ull,
         .map_ui_update = 0x7102e33e40ull,
         .menu_main_ctrl_off = 0x58u,
+        .audio_play_se = 0x71029fcab0ull,
+        .audio_stop_se = 0x71029f7860ull,
     },
     {
         .id = "ff6",
@@ -442,6 +452,8 @@ static const FfPrProfile kFfPrProfiles[] = {
         .load_game_set_active = 0x7102f52410ull,
         .map_ui_update = 0x7102e31e80ull,
         .menu_main_ctrl_off = 0x58u,
+        .audio_play_se = 0x7102b20a30ull,
+        .audio_stop_se = 0x7102b30d40ull,
     },
 };
 

@@ -106,6 +106,7 @@ typedef struct FfPrProfile {
     uint64_t battle_cmd_update;            // Last.UI.KeyInput.BattleCommandSelectController::UpdateController
     uint64_t battle_target_update;         // Last.UI.KeyInput.BattleTargetSelectController::UpdateController
     uint64_t battle_item_update;           // Last.UI.KeyInput.BattleItemInfomationController::UpdateController
+    uint64_t result_ui_update;             // Last.UI.ResultUIManager::UpdateController
     uint64_t title_menu_update;            // Last.UI.KeyInput.TitleMenuCommandController::UpdateController
     uint64_t save_window_update;           // Last.UI.SaveWindowManager::UpdateController (guarded by IsOpen @ 0x20)
     uint64_t load_game_set_active;         // Last.UI.KeyInput.LoadGameWindowController::SetActive(bool)

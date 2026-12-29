@@ -3789,7 +3789,9 @@ static void ff_battle_menu_update_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     const FfPrProfile *prof = ff_pr_active_profile();
     uint64_t self = c->x[0];
-    if (prof && (prof->battle_cmd_update == addr || prof->battle_target_update == addr || prof->battle_item_update == addr)) {
+    if (prof && (prof->battle_cmd_update == addr || prof->battle_target_update == addr ||
+                 prof->battle_item_update == addr ||
+                 (prof->result_ui_update == addr && g_battle_se_stopped_for_battle))) {
         extern void prism_menu_notify_battle_menu_active(void);
         prism_menu_notify_battle_menu_active();
     }
@@ -3861,6 +3863,13 @@ __attribute__((visibility("default"))) void f_7103353a90(Cpu *c) { ff_shop_ctrl_
 __attribute__((visibility("default"))) void f_710309f2a0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710309f2a0ull); }  // FF6
 __attribute__((visibility("default"))) void f_710299edc0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710299edc0ull); }  // FF6
 __attribute__((visibility("default"))) void f_710327b310(Cpu *c) { ff_battle_menu_update_hook(c, 0x710327b310ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_710308c4b0(Cpu *c) { ff_battle_menu_update_hook(c, 0x710308c4b0ull); }  // FF1 ResultUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7103118760(Cpu *c) { ff_battle_menu_update_hook(c, 0x7103118760ull); }  // FF2 ResultUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7103080030(Cpu *c) { ff_battle_menu_update_hook(c, 0x7103080030ull); }  // FF3 ResultUIManager::UpdateController
+__attribute__((visibility("default"))) void f_71030d6bd0(Cpu *c) { ff_battle_menu_update_hook(c, 0x71030d6bd0ull); }  // FF4 ResultUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7103010010(Cpu *c) { ff_battle_menu_update_hook(c, 0x7103010010ull); }  // FF5 ResultUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7103020a90(Cpu *c) { ff_battle_menu_update_hook(c, 0x7103020a90ull); }  // FF6 ResultUIManager::UpdateController
 
 __attribute__((visibility("default"))) void f_7102d79100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d79100ull); }  // FF1 TitleMenuCommandController::UpdateController
 __attribute__((visibility("default"))) void f_7102f55730(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f55730ull); }  // FF1 SaveWindowManager::UpdateController

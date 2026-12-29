@@ -1534,10 +1534,12 @@ static int64_t steady_now_ms() {
 static bool is_turbo_paused_by_menu(bool in_battle, bool held) {
     if (held || !g_pause_turbo_in_menus.load(std::memory_order_relaxed)) return false;
     const int64_t now_ms = steady_now_ms();
+    // Check battle menu heartbeat even if the 800ms in_battle watchdog flipped false
+    // during the victory/result screen before Clear() runs.
+    const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
+    if (last_bm > 0 && (now_ms - last_bm) < 120) return true;
     if (in_battle) {
-        if (g_battle_ability_open.load(std::memory_order_relaxed)) return true;
-        const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
-        return last_bm > 0 && (now_ms - last_bm) < 120;
+        return g_battle_ability_open.load(std::memory_order_relaxed);
     }
     const int64_t last_mm = g_last_map_menu_ms.load(std::memory_order_relaxed);
     if (last_mm > 0 && (now_ms - last_mm) < 120) return true;

@@ -3112,6 +3112,42 @@ __attribute__((visibility("default"))) void f_71028c39b0(Cpu *c) {
     if (orig) orig(c);
 }
 
+// FF6: Serial.FF6.Management.SerialBattleUtility::IsForcedExitEffect(EffectReactionInspector)
+// Guards against NullReferenceException when an async condition effect (e.g. battle-start
+// Haste via StartConditionEffect) plays before EffectEntityController's ICalcResult or
+// effectAssetLoader is initialized, or after battle teardown clears them.
+__attribute__((visibility("default"))) void f_7102b767d0(Cpu *c) {
+    if (g_game_profile && strcmp(g_game_profile->id, "ff6") == 0) {
+        GuestFn get_inst = ff_resolve_addr(0x7102efaef0ull); // BattlePlugManager::Instance
+        if (get_inst) {
+            Cpu tmp = *c;
+            tmp.x[0] = 0;
+            get_inst(&tmp);
+            uint64_t bpm = tmp.x[0];
+            uint64_t eec = (bpm >= GUEST_LO && bpm + 0xa8 <= GUEST_LO + GUEST_SIZE && !(bpm & 7))
+                ? LD64(bpm + 0xa0) : 0;
+            uint64_t calc = (eec >= GUEST_LO && eec + 0x50 <= GUEST_LO + GUEST_SIZE && !(eec & 7))
+                ? LD64(eec + 0x10) : 0;
+            uint64_t loader = (eec >= GUEST_LO && eec + 0x50 <= GUEST_LO + GUEST_SIZE && !(eec & 7))
+                ? LD64(eec + 0x20) : 0;
+            uint64_t act = (eec >= GUEST_LO && eec + 0x50 <= GUEST_LO + GUEST_SIZE && !(eec & 7))
+                ? LD64(eec + 0x48) : 0;
+            uint64_t act_targets = (act >= GUEST_LO && act + 0x20 <= GUEST_LO + GUEST_SIZE && !(act & 7))
+                ? LD64(act + 0x18) : 0;
+            if (!bpm || !eec || !calc || !loader || (act && !act_targets)) {
+                LOG("[ff6] IsForcedExitEffect guarded null (bpm=0x%llx eec=0x%llx calc=0x%llx loader=0x%llx act=0x%llx targets=0x%llx) -> 0\n",
+                    (unsigned long long)bpm, (unsigned long long)eec,
+                    (unsigned long long)calc, (unsigned long long)loader,
+                    (unsigned long long)act, (unsigned long long)act_targets);
+                c->x[0] = 0u;
+                return;
+            }
+        }
+    }
+    GuestFn orig = ff_resolve_addr(0x7102b767d0ull);
+    if (orig) orig(c);
+}
+
 // ---------------------------------------------------------------------------
 // Contextual Enemy Weakness Indicator (prototype: FF6)
 // Tracks the elemental attribute of the currently highlighted/targeted skill

@@ -84,6 +84,10 @@ typedef struct FfPrProfile {
     // Contextual skill weakness indicator (prototype: FF6)
     uint64_t ability_set_desc;             // BattleQuantityAbilityInfomationController::SetDescriptionText
     uint64_t ability_close;                // BattleQuantityAbilityInfomationController::Close
+    uint64_t item_set_desc_idx;            // BattleItemInfomationController::SetDescription(int index)
+    uint64_t item_set_desc;                // BattleItemInfomationController::SetDescriptionMessage(OwnedItemData)
+    uint64_t item_reset;                   // BattleItemInfomationController::Reset
+    uint32_t item_data_list_off;           // KeyInput.BattleItemInfomationController::dataList offset
     uint64_t battle_cmd_normal_init;       // BattleCommandSelectController::NormalInit
     uint64_t target_set_ability;           // BattleTargetSelectController::set_TargetAbility
     uint64_t target_reset;                 // BattleTargetSelectController::Reset

@@ -2388,14 +2388,13 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->steal_item_fn == addr) {
-        uint64_t raw_x0 = c->x[0], raw_x1 = c->x[1], raw_x2 = c->x[2], raw_x3 = c->x[3];
+        uint64_t raw_x0 = c->x[0], raw_x2 = c->x[2], raw_x3 = c->x[3];
         if (prism_menu_steal_100()) {
-            // Static signature: (bool isSuccess, caster, target) -> x0 is 0 or 1.
-            // Instance signature: (this, bool isSuccess, caster, target) -> x0 is ptr, x1 is 0 or 1.
+            // Static signature (if any): (bool isSuccess, ...) -> x0 is 0 or 1.
+            // Instance signature (FF3-FF5 verified in Il2CppDumper): private void StealItem()
+            // takes 0 args (x0 = this; x1 is caller garbage and must not be touched/read).
             if (c->x[0] <= 1u) {
                 c->x[0] = 1u;
-            } else if (c->x[1] <= 1u) {
-                c->x[1] = 1u;
             }
         }
         uint64_t steal_target = (raw_x3 >= 0x10000ull) ? raw_x3 : raw_x2;
@@ -2403,14 +2402,9 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
         g_steal_missed = 0;
         orig(c);
         g_in_steal--;
-        int ok = 0;
-        if (raw_x0 <= 1u) {
-            ok = (prism_menu_steal_100() || raw_x0 != 0);
-        } else if (raw_x1 <= 1u) {
-            ok = (prism_menu_steal_100() || raw_x1 != 0);
-        } else {
-            ok = !g_steal_missed;
-        }
+        int ok = (raw_x0 <= 1u)
+            ? (prism_menu_steal_100() || raw_x0 != 0)
+            : !g_steal_missed;
         if (ok && steal_target >= 0x10000ull) {
             ff_stolen_add(steal_target);
         }
@@ -3206,6 +3200,93 @@ static uint32_t ff_read_ability_weak_mask(uint64_t ability) {
     return 0u;
 }
 
+static int ff_lookup_fg_entries(Cpu *c, const FfPrProfile *prof, int32_t bf_grp,
+                                int32_t out_fid[3], int32_t out_v1[3], int32_t out_v2[3]) {
+    for (int k = 0; k < 3; k++) { out_fid[k] = 0; out_v1[k] = 0; out_v2[k] = 0; }
+    if (!prof || bf_grp <= 0 || !prof->fg_get_data_fn || !prof->fg_get_data_mi_slot) return 0;
+    GuestFn get_inst = ff_resolve_addr(prof->master_get_inst_fn);
+    GuestFn get_data = ff_resolve_addr(prof->fg_get_data_fn);
+    uint64_t inst_mi_p = LD64(prof->master_get_inst_mi_slot);
+    uint64_t inst_mi = ff_is_guest_ptr(inst_mi_p) ? LD64(inst_mi_p) : 0;
+    uint64_t fg_mi_p = LD64(prof->fg_get_data_mi_slot);
+    uint64_t fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
+    if (!ff_is_guest_ptr(fg_mi) && prof->il2cpp_init_meta_fn) {
+        GuestFn init_meta = ff_resolve_addr(prof->il2cpp_init_meta_fn);
+        if (init_meta) {
+            Cpu sv0 = *c;
+            c->x[0] = prof->fg_get_data_mi_slot; c->pc = prof->il2cpp_init_meta_fn;
+            init_meta(c);
+            *c = sv0;
+            fg_mi_p = LD64(prof->fg_get_data_mi_slot);
+            fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
+        }
+    }
+    if (!get_inst || !get_data || !ff_is_guest_ptr(inst_mi) || !ff_is_guest_ptr(fg_mi)) return 0;
+    Cpu sv = *c;
+    c->x[0] = inst_mi; c->pc = prof->master_get_inst_fn;
+    get_inst(c);
+    uint64_t mgr = c->x[0];
+    *c = sv;
+    if (!ff_is_guest_ptr(mgr)) return 0;
+    c->x[0] = mgr; c->x[1] = (uint64_t)(uint32_t)bf_grp; c->x[2] = fg_mi;
+    c->pc = prof->fg_get_data_fn;
+    get_data(c);
+    uint64_t fg = c->x[0];
+    *c = sv;
+    if (!ff_is_guest_ptr(fg)) return 0;
+    uint64_t farr = LD64(fg + 0x18ull);
+    uint32_t flen = ff_is_guest_ptr(farr) ? LD32(farr + 0x18u) : 0;
+    if (flen < 13u) return 0;
+    static const uint32_t kOff[3][3] = {
+        {0x24u, 0x28u, 0x2cu},
+        {0x34u, 0x38u, 0x3cu},
+        {0x44u, 0x48u, 0x4cu},
+    };
+    for (int k = 0; k < 3; k++) {
+        out_fid[k] = (int32_t)LD32(farr + kOff[k][0]);
+        out_v1[k]  = (int32_t)LD32(farr + kOff[k][1]);
+        out_v2[k]  = (int32_t)LD32(farr + kOff[k][2]);
+    }
+    return 1;
+}
+
+static uint64_t ff_lookup_fg_cond_mask(Cpu *c, const FfPrProfile *prof, int32_t bf_grp) {
+    int32_t fid[3], v1[3], v2[3];
+    if (!ff_lookup_fg_entries(c, prof, bf_grp, fid, v1, v2)) return 0u;
+    uint64_t cmask = 0u;
+    for (int k = 0; k < 3; k++) {
+        // function_id == 9 means "Add Condition" (val1 = ConditionId)
+        if (fid[k] == 9 && v1[k] >= 1 && v1[k] < 64) {
+            cmask |= (1ull << (uint32_t)v1[k]);
+        }
+    }
+    return cmask;
+}
+
+static int ff_item_is_undead_effective(Cpu *c, const FfPrProfile *prof,
+                                       int32_t item_id, int32_t bf_grp, int32_t std_val) {
+    if (!prof || bf_grp <= 0 || std_val <= 0) return 0;
+    // In FF5, Potion(1), Hi-Potion(2), Phoenix Down(3), Ether(4), and Elixir(13)
+    // all share bfg=24 (f1=23); Ether(4) only restores MP and does not harm Undead.
+    if (prof->id && strcmp(prof->id, "ff5") == 0 && item_id == 4) return 0;
+    int32_t fid[3], v1[3], v2[3];
+    if (!ff_lookup_fg_entries(c, prof, bf_grp, fid, v1, v2)) return 1;
+    // Skip status-cure items (Antidote/Eye Drops/Gold Needle/Maiden's Kiss/Mallet/Remedy).
+    for (int k = 0; k < 3; k++) {
+        if (fid[k] == 11) return 0;
+    }
+    // In FF6, fid=1 with v2=3 (and no v2=2) is MP-only (Ether/Turbo Ether).
+    if (prof->id && strcmp(prof->id, "ff6") == 0) {
+        int has_hp = 0, has_mp = 0;
+        for (int k = 0; k < 3; k++) {
+            if (fid[k] == 1 && v2[k] == 2) has_hp = 1;
+            if (fid[k] == 1 && v2[k] == 3) has_mp = 1;
+        }
+        if (has_mp && !has_hp) return 0;
+    }
+    return 1;
+}
+
 static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -3234,7 +3315,7 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
         uint64_t ability = ff_is_guest_ptr(owned) ? LD64(owned + 0x10ull) : 0;
         uint32_t mask = ff_read_ability_weak_mask(ability);
         uint64_t cmask = 0u;
-        if (ff_is_guest_ptr(ability) && prof->fg_get_data_fn && prof->fg_get_data_mi_slot) {
+        if (ff_is_guest_ptr(ability)) {
             uint64_t arr = LD64(ability + 0x18ull);
             uint32_t len = ff_is_guest_ptr(arr) ? LD32(arr + 0x18u) : 0;
             if (len > 29u) {
@@ -3242,57 +3323,85 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
                 int32_t bf_grp = (int32_t)LD32(arr + 0x94u);
                 // Only inspect non-Recovery, non-Support skills (debuffs/status attacks)
                 if (sys_id != 1 && sys_id != 2 && bf_grp > 0) {
-                    GuestFn get_inst = ff_resolve_addr(prof->master_get_inst_fn);
-                    GuestFn get_data = ff_resolve_addr(prof->fg_get_data_fn);
-                    uint64_t inst_mi_p = LD64(prof->master_get_inst_mi_slot);
-                    uint64_t inst_mi = ff_is_guest_ptr(inst_mi_p) ? LD64(inst_mi_p) : 0;
-                    uint64_t fg_mi_p = LD64(prof->fg_get_data_mi_slot);
-                    uint64_t fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
-                    if (!ff_is_guest_ptr(fg_mi) && prof->il2cpp_init_meta_fn) {
-                        GuestFn init_meta = ff_resolve_addr(prof->il2cpp_init_meta_fn);
-                        if (init_meta) {
-                            Cpu sv0 = *c;
-                            c->x[0] = prof->fg_get_data_mi_slot; c->pc = prof->il2cpp_init_meta_fn;
-                            init_meta(c);
-                            *c = sv0;
-                            fg_mi_p = LD64(prof->fg_get_data_mi_slot);
-                            fg_mi = ff_is_guest_ptr(fg_mi_p) ? LD64(fg_mi_p) : 0;
-                        }
-                    }
-                    if (get_inst && get_data && ff_is_guest_ptr(inst_mi) && ff_is_guest_ptr(fg_mi)) {
-                        Cpu sv = *c;
-                        c->x[0] = inst_mi; c->pc = prof->master_get_inst_fn;
-                        get_inst(c);
-                        uint64_t mgr = c->x[0];
-                        *c = sv;
-                        if (ff_is_guest_ptr(mgr)) {
-                            c->x[0] = mgr; c->x[1] = (uint64_t)(uint32_t)bf_grp; c->x[2] = fg_mi;
-                            c->pc = prof->fg_get_data_fn;
-                            get_data(c);
-                            uint64_t fg = c->x[0];
-                            *c = sv;
-                            if (ff_is_guest_ptr(fg)) {
-                                uint64_t farr = LD64(fg + 0x18ull);
-                                uint32_t flen = ff_is_guest_ptr(farr) ? LD32(farr + 0x18u) : 0;
-                                if (flen >= 13u) {
-                                    // function_id == 9 means "Add Condition" (val1 = ConditionId)
-                                    static const uint32_t kOff[3][2] = {{0x24u, 0x28u}, {0x34u, 0x38u}, {0x44u, 0x48u}};
-                                    for (int k = 0; k < 3; k++) {
-                                        int32_t fid = (int32_t)LD32(farr + kOff[k][0]);
-                                        int32_t cid = (int32_t)LD32(farr + kOff[k][1]);
-                                        if (fid == 9 && cid >= 1 && cid < 64) {
-                                            cmask |= (1ull << (uint32_t)cid);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
                 }
             }
         }
         ff_set_selected_mask(mask, "desc");
         ff_set_selected_cond_mask(cmask, "desc");
+    }
+    orig(c);
+}
+
+static void ff_update_item_badge_from_owned(Cpu *c, const FfPrProfile *prof, uint64_t owned, const char *src) {
+    uint32_t mask = 0u;
+    uint64_t cmask = 0u;
+    if (ff_is_guest_ptr(owned)) {
+        // Verified identical across FF1-FF6 in Il2CppDumper:
+        //   OwnedItemData.<BattleFunctionGroupId> @ +0x40
+        //   OwnedItemData.<Item>                  @ +0x48
+        int32_t bf_grp = (int32_t)LD32(owned + 0x40u);
+        uint64_t item_master = LD64(owned + 0x48ull);
+        if (ff_is_guest_ptr(item_master)) {
+            uint64_t arr = LD64(item_master + 0x18ull);
+            uint32_t len = ff_is_guest_ptr(arr) ? LD32(arr + 0x18u) : 0;
+            if (len > 8u) {
+                int32_t item_id = (int32_t)LD32(arr + 0x20u); // _index_ID = 0
+                int32_t sys_id  = (int32_t)LD32(arr + 0x2cu); // _index_system_id = 3
+                int32_t attr_id = (int32_t)LD32(arr + 0x34u); // _index_attribute_id = 5
+                int32_t std_val = (int32_t)LD32(arr + 0x40u); // _index_standard_value = 8
+                if (attr_id > 0 && attr_id < 24) {
+                    mask = 1u << (uint32_t)attr_id;
+                } else if (sys_id == 1 && ff_item_is_undead_effective(c, prof, item_id, bf_grp, std_val)) {
+                    mask = 1u << 24; // HP-healing / Revive item vs. Undead
+                }
+                if (sys_id != 1 && sys_id != 2 && bf_grp > 0) {
+                    cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
+                }
+            }
+        }
+    }
+    ff_set_selected_mask(mask, src);
+    ff_set_selected_cond_mask(cmask, src);
+}
+
+static void ff_item_set_desc_idx_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->item_set_desc_idx == addr && prof->item_data_list_off && ff_is_guest_ptr(c->x[0])) {
+        int32_t idx = (int32_t)c->x[1];
+        uint64_t list = LD64(c->x[0] + prof->item_data_list_off);
+        uint64_t owned = 0;
+        if (idx >= 0 && ff_is_guest_ptr(list)) {
+            int32_t size = (int32_t)LD32(list + 0x18u);
+            uint64_t items = LD64(list + 0x10ull);
+            if (idx < size && ff_is_guest_ptr(items)) {
+                owned = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
+            }
+        }
+        ff_update_item_badge_from_owned(c, prof, owned, "item_idx");
+    }
+    orig(c);
+}
+
+static void ff_item_set_desc_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->item_set_desc == addr) {
+        ff_update_item_badge_from_owned(c, prof, c->x[1], "item_desc");
+    }
+    orig(c);
+}
+
+static void ff_item_reset_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->item_reset == addr) {
+        ff_set_selected_mask(0u, "item_reset");
+        ff_set_selected_cond_mask(0u, "item_reset");
     }
     orig(c);
 }
@@ -3535,6 +3644,25 @@ __attribute__((visibility("default"))) void f_71033387c0(Cpu *c) { ff_ability_cl
 __attribute__((visibility("default"))) void f_71030a0060(Cpu *c) { ff_battle_cmd_normal_init_hook(c, 0x71030a0060ull); }  // FF6 BattleCommandSelectController::NormalInit
 __attribute__((visibility("default"))) void f_710299c120(Cpu *c) { ff_target_set_ability_hook(c, 0x710299c120ull); }      // FF6 BattleTargetSelectController::set_TargetAbility
 __attribute__((visibility("default"))) void f_710299d340(Cpu *c) { ff_target_reset_hook(c, 0x710299d340ull); }            // FF6 BattleTargetSelectController::Reset
+
+__attribute__((visibility("default"))) void f_7102eedae0(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x7102eedae0ull); }       // FF1 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_7102eee370(Cpu *c) { ff_item_set_desc_hook(c, 0x7102eee370ull); }           // FF1 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_7102eeb8a0(Cpu *c) { ff_item_reset_hook(c, 0x7102eeb8a0ull); }              // FF1 BattleItemInfomationController::Reset
+__attribute__((visibility("default"))) void f_71030902c0(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x71030902c0ull); }       // FF2 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_7103090b40(Cpu *c) { ff_item_set_desc_hook(c, 0x7103090b40ull); }           // FF2 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_710308e0e0(Cpu *c) { ff_item_reset_hook(c, 0x710308e0e0ull); }              // FF2 BattleItemInfomationController::Reset
+__attribute__((visibility("default"))) void f_7102f53f00(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x7102f53f00ull); }       // FF3 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_7102f54780(Cpu *c) { ff_item_set_desc_hook(c, 0x7102f54780ull); }           // FF3 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_7102f51c90(Cpu *c) { ff_item_reset_hook(c, 0x7102f51c90ull); }              // FF3 BattleItemInfomationController::Reset
+__attribute__((visibility("default"))) void f_7102ff4050(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x7102ff4050ull); }       // FF4 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_7102ff48d0(Cpu *c) { ff_item_set_desc_hook(c, 0x7102ff48d0ull); }           // FF4 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_7102ff1d70(Cpu *c) { ff_item_reset_hook(c, 0x7102ff1d70ull); }              // FF4 BattleItemInfomationController::Reset
+__attribute__((visibility("default"))) void f_71031acae0(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x71031acae0ull); }       // FF5 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_71031ad390(Cpu *c) { ff_item_set_desc_hook(c, 0x71031ad390ull); }           // FF5 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_71031a9ec0(Cpu *c) { ff_item_reset_hook(c, 0x71031a9ec0ull); }              // FF5 BattleItemInfomationController::Reset
+__attribute__((visibility("default"))) void f_710327c930(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x710327c930ull); }       // FF6 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_710327d1e0(Cpu *c) { ff_item_set_desc_hook(c, 0x710327d1e0ull); }           // FF6 BattleItemInfomationController::SetDescriptionMessage
+__attribute__((visibility("default"))) void f_7103279ca0(Cpu *c) { ff_item_reset_hook(c, 0x7103279ca0ull); }              // FF6 BattleItemInfomationController::Reset
 
 // ---------------------------------------------------------------------------
 // FF3 default character names (Luneth, Arc, Refia, Ingus)

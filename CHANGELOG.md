@@ -7,7 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items by hooking `BattleItemInfomationController::SetDescriptionMessage` and `Reset`, covering elemental items, HP-healing items vs. Undead, and status-inflicting items via `FunctionGroup`.
 - **Visual Presets (`F1 → Video`):** added a `Visual Preset` selector (`Custom`, `Original`, `Crisp`, `Vibrant`, `Warm CRT`, `Handheld`) above the post-process shader and color tuning sliders; manually adjusting any slider switches the label back to `Custom`.
+
+### Fixed
+- **`Always Steal` (`ff_steal_item_hook`, `FF3`–`FF5`):** removed the legacy `x1 <= 1` check that could read leftover garbage on 0-arg instance `StealItem()` calls instead of using `!g_steal_missed`.
 
 ### Removed
 - **Legacy Rebrand Files:** removed unused `echo-recomp` / `crystal-engine` assets from `tools/linux/` (`crystal-engine.png`, `echo-recomp.appdata.xml`, `echo-recomp.desktop`, `echo-recomp.png`, `echo-recomp.svg`) and the obsolete Tkinter `tools/builder_gui.py` (superseded by `prism_recomp --launcher`).

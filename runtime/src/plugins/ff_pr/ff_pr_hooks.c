@@ -3367,17 +3367,22 @@ static void ff_update_item_badge_from_owned(Cpu *c, const FfPrProfile *prof, uin
                 }
             }
         } else if (ff_is_guest_ptr(weapon_master)) {
-            // Using/throwing an equipped or inventory weapon from the battle item menu.
+            // Only show offensive elemental badges for weapons that can actually be
+            // used as items to cast a spell (trigger_ability_id > 0, e.g. Fire/Ice/Thunder Rods).
+            // Regular swords like Wightslayer (trigger_ability_id == 0) are not usable on enemies.
             uint64_t warr = LD64(weapon_master + 0x18ull);
             uint32_t wlen = ff_is_guest_ptr(warr) ? LD32(warr + 0x18u) : 0;
-            if (wlen > 5u && wlen <= 256u) {
-                int32_t attr_id = (int32_t)LD32(warr + 0x30u); // _index_attribute_id = 4
-                if (attr_id > 0 && attr_id < 24) {
-                    mask = 1u << (uint32_t)attr_id;
+            if (wlen > 19u && wlen <= 256u) {
+                int32_t trigger_ab = (int32_t)LD32(warr + 0x6cu); // _index_trigger_ability_id = 19
+                if (trigger_ab > 0) {
+                    int32_t attr_id = (int32_t)LD32(warr + 0x30u); // _index_attribute_id = 4
+                    if (attr_id > 0 && attr_id < 24) {
+                        mask = 1u << (uint32_t)attr_id;
+                    }
+                    if (bf_grp > 0) {
+                        cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
+                    }
                 }
-            }
-            if (bf_grp > 0) {
-                cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
             }
         }
     }

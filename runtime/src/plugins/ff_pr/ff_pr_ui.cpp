@@ -1481,36 +1481,67 @@ void draw_enemy_overlays(VkExtent2D extent) {
                 for (int b = 1; b < 25; b++) {
                     if (matched & (1u << b)) { attr_id = b; break; }
                 }
-                const bool is_ff6 = g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0;
-                ImU32 acol = IM_COL32(255, 195, 70, 255);
+                // Map per-game attribute_id to canonical element kind + color:
+                // 0=Flame, 1=Ice/Cold, 2=Thunder, 3=Earth/Ground, 4=Water, 5=Poison, 6=Holy, 7=Wind, -1=Other
+                // Verified against each game's ability.csv + message_switch_assets_all.bundle.
+                const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : "";
+                int elem = -1;
                 if (attr_id == 24) {
-                    acol = IM_COL32(255, 248, 200, 255); // Recovery / Cure vs Undead
-                } else if (is_ff6) {
+                    elem = 6; // Radiant Holy star for Cure/Heal vs Undead
+                } else if (strcmp(gid, "ff1") == 0) {
                     switch (attr_id) {
-                        case 1: acol = IM_COL32(255, 105,  60, 255); break; // Flame
-                        case 2: acol = IM_COL32(105, 215, 255, 255); break; // Cold
-                        case 3: acol = IM_COL32(255, 225,  65, 255); break; // Thunder
-                        case 4: acol = IM_COL32(205, 150,  85, 255); break; // Earth
-                        case 5: acol = IM_COL32( 75, 165, 255, 255); break; // Water
-                        case 6: acol = IM_COL32(185, 110, 255, 255); break; // Poison
-                        case 7: acol = IM_COL32(255, 248, 200, 255); break; // Holy
-                        case 8: acol = IM_COL32(120, 240, 160, 255); break; // Wind
+                        case 1: elem = 0; break; // Flame
+                        case 2: elem = 1; break; // Ice
+                        case 3: elem = 2; break; // Thunder
+                        case 4: elem = 3; break; // Earth (Quake)
+                        case 9: elem = 6; break; // Holy (Dia)
+                        default: break;          // 5=Status, 6=Poison/Petrify, 7=Time, 8=Death
+                    }
+                } else if (strcmp(gid, "ff2") == 0) {
+                    switch (attr_id) {
+                        case 1: elem = 0; break; // Flame
+                        case 2: elem = 1; break; // Ice
+                        case 3: elem = 2; break; // Thunder
+                        case 4: elem = 5; break; // Poison (Toxis)
+                        default: break;          // 5..8=Status/Death/Matter
+                    }
+                } else if (strcmp(gid, "ff3") == 0) {
+                    switch (attr_id) {
+                        case 1: elem = 0; break; // Flame
+                        case 2: elem = 1; break; // Ice
+                        case 3: elem = 2; break; // Thunder
+                        case 4: elem = 3; break; // Earth (Quake)
+                        case 5: elem = 7; break; // Wind (Aero)
+                        case 6: elem = 6; break; // Holy (Sanctus / Wightslayer)
                         default: break;
                     }
-                } else {
+                } else if (strcmp(gid, "ff4") == 0) {
                     switch (attr_id) {
-                        case 1:  acol = IM_COL32(255, 105,  60, 255); break; // Flame
-                        case 2:  acol = IM_COL32(105, 215, 255, 255); break; // Cold
-                        case 3:  acol = IM_COL32(255, 225,  65, 255); break; // Thunder
-                        case 4:  acol = IM_COL32(205, 150,  85, 255); break; // Earth
-                        case 5:  acol = IM_COL32(105, 215, 255, 255); break; // Ice
-                        case 6:  acol = IM_COL32(185, 110, 255, 255); break; // Poison
-                        case 7:  acol = IM_COL32(205, 150,  85, 255); break; // Ground
-                        case 8:  acol = IM_COL32(255, 248, 200, 255); break; // Holy
-                        case 9:  acol = IM_COL32( 75, 165, 255, 255); break; // Water
-                        case 10: acol = IM_COL32(120, 240, 160, 255); break; // Wind
+                        case 1: elem = 0; break; // Flame
+                        case 2: elem = 1; break; // Ice
+                        case 3: elem = 2; break; // Thunder
+                        case 5: elem = 6; break; // Holy
+                        case 7: elem = 3; break; // Earth (Quake / Titan)
                         default: break;
                     }
+                } else if (strcmp(gid, "ff5") == 0) {
+                    static const int kMap[9] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
+                    if (attr_id >= 1 && attr_id <= 8) elem = kMap[attr_id];
+                } else if (strcmp(gid, "ff6") == 0) {
+                    static const int kMap[9] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
+                    if (attr_id >= 1 && attr_id <= 8) elem = kMap[attr_id];
+                }
+                ImU32 acol = IM_COL32(255, 195, 70, 255);
+                switch (elem) {
+                    case 0: acol = IM_COL32(255, 105,  60, 255); break; // Flame
+                    case 1: acol = IM_COL32(105, 215, 255, 255); break; // Ice/Cold
+                    case 2: acol = IM_COL32(255, 225,  65, 255); break; // Thunder
+                    case 3: acol = IM_COL32(205, 150,  85, 255); break; // Earth/Ground
+                    case 4: acol = IM_COL32( 75, 165, 255, 255); break; // Water
+                    case 5: acol = IM_COL32(185, 110, 255, 255); break; // Poison
+                    case 6: acol = IM_COL32(255, 248, 200, 255); break; // Holy
+                    case 7: acol = IM_COL32(120, 240, 160, 255); break; // Wind
+                    default: break;
                 }
                 const float wfs = 12.0f * scale;
                 const char* wtxt = "Weak";
@@ -1529,18 +1560,6 @@ void draw_enemy_overlays(VkExtent2D extent) {
                             IM_COL32(255, 110, 75, 225), badge_h * 0.42f, 0, 1.3f * scale);
                 push_box(bx, by, bx + badge_w, by + badge_h);
 
-                // Map attr_id to canonical element kind:
-                // 0=Flame, 1=Ice/Cold, 2=Thunder, 3=Earth/Ground, 4=Water, 5=Poison, 6=Holy, 7=Wind
-                int elem = -1;
-                if (attr_id == 24) {
-                    elem = 6; // Radiant Holy star for Cure vs Undead
-                } else if (is_ff6) {
-                    static const int kMap[9] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
-                    if (attr_id >= 1 && attr_id <= 8) elem = kMap[attr_id];
-                } else {
-                    static const int kMap[11] = {-1, 0, 1, 2, 3, 1, 5, 3, 6, 4, 7};
-                    if (attr_id >= 1 && attr_id <= 10) elem = kMap[attr_id];
-                }
                 const float icx = bx + px + icon_r;
                 const float icy = by + badge_h * 0.5f;
                 draw_element_icon(dl, icx, icy, icon_r, elem, acol, scale);

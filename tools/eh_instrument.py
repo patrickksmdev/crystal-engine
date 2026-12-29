@@ -21,6 +21,9 @@ RE_CALL = re.compile(r'c->x\[30\] = 0x([0-9a-f]+)ull; (f_[0-9a-f]+\(c\)|rt_dispa
 RE_RET = re.compile(r'^(\s*)return;$')
 RE_TAIL = re.compile(r'__attribute__\(\(musttail\)\) return ([^;]+);')
 RE_LABEL = re.compile(r'^L_([0-9a-f]+):;')
+RE_STALE_SITE = re.compile(
+    r'(_eh\.site = 0x[0-9a-f]+ull; _eh\.saved = \*c; c->x\[30\] = 0x[0-9a-f]+ull; (?:f_[0-9a-f]+\(c\)|rt_dispatch\(c\));)(?! _eh\.site = 0;)'
+)
 
 
 def make_lp_resolver(nso_path, base):
@@ -52,12 +55,36 @@ def make_lp_resolver(nso_path, base):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--nso', required=True)
+    ap.add_argument('--nso', default=None)
     ap.add_argument('--gen-dir', required=True)
     ap.add_argument('--base', default='0x7101000000')
     ap.add_argument('--table-only', action='store_true')
     ap.add_argument('--fix-pops', action='store_true')
+    ap.add_argument('--fix-stale-site', action='store_true')
     args = ap.parse_args()
+
+    if args.fix_stale_site:
+        fixed = 0
+        fixed_files = 0
+        for path in sorted(glob.glob(os.path.join(args.gen_dir, 'main_*.c'))):
+            if path.endswith('_table.c') or path.endswith('_eh.c'):
+                continue
+            with open(path) as f:
+                lines = f.readlines()
+            changed = False
+            for idx, line in enumerate(lines):
+                if '_eh.site = 0x' in line:
+                    nl, n = RE_STALE_SITE.subn(r'\1 _eh.site = 0;', line)
+                    if n:
+                        lines[idx] = nl
+                        fixed += n
+                        changed = True
+            if changed:
+                with open(path, 'w') as f:
+                    f.writelines(lines)
+                fixed_files += 1
+        print(f'[eh] cleared {fixed} stale _eh.site assignments across {fixed_files} files', flush=True)
+        return
 
     if args.fix_pops:
         fixed = 0
@@ -87,6 +114,8 @@ def main():
         print(f'[eh] fixed {fixed} missing eh_pop tail calls across {fixed_files} files', flush=True)
         return
 
+    if not args.nso:
+        ap.error('--nso is required unless --fix-pops or --fix-stale-site is specified')
     base = int(args.base, 16)
     resolve_lp = make_lp_resolver(args.nso, base)
     fdes, with_lsda, with_lp = parse_eh(args.nso, base)
@@ -234,7 +263,7 @@ def main():
                             if in_site(call_pc):
                                 bl = bl.replace(
                                     mc.group(0),
-                                    f'_eh.site = {call_pc:#x}ull; _eh.saved = *c; ' + mc.group(0)
+                                    f'_eh.site = {call_pc:#x}ull; _eh.saved = *c; ' + mc.group(0) + ' _eh.site = 0;'
                                 )
                                 patched_calls += 1
                         # Pop _eh before return / tail call

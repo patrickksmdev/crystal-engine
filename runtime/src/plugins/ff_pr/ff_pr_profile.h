@@ -85,9 +85,10 @@ typedef struct FfPrProfile {
     uint64_t ability_set_desc;             // BattleQuantityAbilityInfomationController::SetDescriptionText
     uint64_t ability_close;                // BattleQuantityAbilityInfomationController::Close
     uint64_t item_set_desc_idx;            // BattleItemInfomationController::SetDescription(int index)
+    uint64_t item_equip_set_desc_idx;      // BattleItemInfomationController::SetEquipDescription(int index)
     uint64_t item_set_desc;                // BattleItemInfomationController::SetDescriptionMessage(OwnedItemData)
     uint64_t item_reset;                   // BattleItemInfomationController::Reset
-    uint32_t item_data_list_off;           // KeyInput.BattleItemInfomationController::dataList offset
+    uint32_t item_data_list_off;           // KeyInput.BattleItemInfomationController::dataList offset (equipList = +8)
     uint64_t battle_cmd_normal_init;       // BattleCommandSelectController::NormalInit
     uint64_t battle_cmd_set_selected;      // BattleCommandSelectController::set_SelectedCommand
     uint32_t char_equip_dict_off;          // OwnedCharacterData::<EquipmentData> offset (0x30 FF1-4, 0x38 FF5-6)

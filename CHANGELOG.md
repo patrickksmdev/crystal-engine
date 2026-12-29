@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Contextual Attack Weapon Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to equipped weapon elements (including dual-wield in `FF5`/`FF6`) when selecting the `Attack` command (`BattleCommandSelectController::set_SelectedCommand`).
-- **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items by hooking `BattleItemInfomationController::SetDescriptionMessage` and `Reset`, covering elemental items, HP-healing items vs. Undead, and status-inflicting items via `FunctionGroup`.
+- **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items (including weapons used as items and equipped weapons via `SetEquipDescription` / `equipList`) by hooking `BattleItemInfomationController::SetDescription`, `SetEquipDescription`, `SetDescriptionMessage`, and `Reset`, covering elemental items/weapons, HP-healing/Revive items vs. Undead, and status-inflicting items via `FunctionGroup`.
 - **Visual Presets (`F1 → Video`):** added a `Visual Preset` selector (`Custom`, `Original`, `Crisp`, `Vibrant`, `Warm CRT`, `Handheld`) above the post-process shader and color tuning sliders; manually adjusting any slider switches the label back to `Custom`.
 
 ### Fixed

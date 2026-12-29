@@ -3345,8 +3345,10 @@ static void ff_update_item_badge_from_owned(Cpu *c, const FfPrProfile *prof, uin
         // Verified identical across FF1-FF6 in Il2CppDumper:
         //   OwnedItemData.<BattleFunctionGroupId> @ +0x40
         //   OwnedItemData.<Item>                  @ +0x48
+        //   OwnedItemData.<Weapon>                @ +0x50
         int32_t bf_grp = (int32_t)LD32(owned + 0x40u);
         uint64_t item_master = LD64(owned + 0x48ull);
+        uint64_t weapon_master = LD64(owned + 0x50ull);
         if (ff_is_guest_ptr(item_master)) {
             uint64_t arr = LD64(item_master + 0x18ull);
             uint32_t len = ff_is_guest_ptr(arr) ? LD32(arr + 0x18u) : 0;
@@ -3364,10 +3366,46 @@ static void ff_update_item_badge_from_owned(Cpu *c, const FfPrProfile *prof, uin
                     cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
                 }
             }
+        } else if (ff_is_guest_ptr(weapon_master)) {
+            // Using/throwing an equipped or inventory weapon from the battle item menu.
+            uint64_t warr = LD64(weapon_master + 0x18ull);
+            uint32_t wlen = ff_is_guest_ptr(warr) ? LD32(warr + 0x18u) : 0;
+            if (wlen > 5u && wlen <= 256u) {
+                int32_t attr_id = (int32_t)LD32(warr + 0x30u); // _index_attribute_id = 4
+                if (attr_id > 0 && attr_id < 24) {
+                    mask = 1u << (uint32_t)attr_id;
+                }
+            }
+            if (bf_grp > 0) {
+                cmask = ff_lookup_fg_cond_mask(c, prof, bf_grp);
+            }
         }
     }
     ff_set_selected_mask(mask, src);
     ff_set_selected_cond_mask(cmask, src);
+}
+
+static void ff_item_equip_set_desc_idx_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->item_equip_set_desc_idx == addr && prof->item_data_list_off && ff_is_guest_ptr(c->x[0])) {
+        __atomic_store_n(&g_ff_submenu_open, 1, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_ff_selected_src, FF_SEL_ITEM, __ATOMIC_RELAXED);
+        int32_t idx = (int32_t)c->x[1];
+        // equipList is immediately after dataList (+8) across FF1-FF6 (0x90 FF1-4/6, 0x98 FF5).
+        uint64_t list = LD64(c->x[0] + prof->item_data_list_off + 8u);
+        uint64_t owned = 0;
+        if (idx >= 0 && ff_is_guest_ptr(list)) {
+            int32_t size = (int32_t)LD32(list + 0x18u);
+            uint64_t items = LD64(list + 0x10ull);
+            if (idx < size && ff_is_guest_ptr(items)) {
+                owned = LD64(items + 0x20ull + (uint64_t)idx * 8ull);
+            }
+        }
+        ff_update_item_badge_from_owned(c, prof, owned, "item_equip_idx");
+    }
+    orig(c);
 }
 
 static void ff_item_set_desc_idx_hook(Cpu *c, uint64_t addr) {
@@ -3763,6 +3801,13 @@ __attribute__((visibility("default"))) void f_710299c120(Cpu *c) { ff_target_set
 __attribute__((visibility("default"))) void f_710299d340(Cpu *c) { ff_target_reset_hook(c, 0x710299d340ull); }            // FF6 BattleTargetSelectController::Reset
 
 __attribute__((visibility("default"))) void f_7102eedae0(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x7102eedae0ull); }       // FF1 BattleItemInfomationController::SetDescription
+__attribute__((visibility("default"))) void f_7102eee280(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x7102eee280ull); } // FF1 BattleItemInfomationController::SetEquipDescription
+__attribute__((visibility("default"))) void f_7103090a60(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x7103090a60ull); } // FF2 BattleItemInfomationController::SetEquipDescription
+__attribute__((visibility("default"))) void f_7102f546a0(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x7102f546a0ull); } // FF3 BattleItemInfomationController::SetEquipDescription
+__attribute__((visibility("default"))) void f_7102ff47f0(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x7102ff47f0ull); } // FF4 BattleItemInfomationController::SetEquipDescription
+__attribute__((visibility("default"))) void f_71031ad2b0(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x71031ad2b0ull); } // FF5 BattleItemInfomationController::SetEquipDescription
+__attribute__((visibility("default"))) void f_710327d100(Cpu *c) { ff_item_equip_set_desc_idx_hook(c, 0x710327d100ull); } // FF6 BattleItemInfomationController::SetEquipDescription
+
 __attribute__((visibility("default"))) void f_7102eee370(Cpu *c) { ff_item_set_desc_hook(c, 0x7102eee370ull); }           // FF1 BattleItemInfomationController::SetDescriptionMessage
 __attribute__((visibility("default"))) void f_7102eeb8a0(Cpu *c) { ff_item_reset_hook(c, 0x7102eeb8a0ull); }              // FF1 BattleItemInfomationController::Reset
 __attribute__((visibility("default"))) void f_71030902c0(Cpu *c) { ff_item_set_desc_idx_hook(c, 0x71030902c0ull); }       // FF2 BattleItemInfomationController::SetDescription

@@ -105,6 +105,7 @@ def main():
         area_pairs = set()
         world_map_ids = set()
         dungeon_area_ids = set()
+        dungeon_by_area = {}
 
         for r in m_rows[1:]:
             if not r[0].isdigit():
@@ -123,14 +124,44 @@ def main():
             if mset_id > 0 and area_id > 0:
                 mids = ms_map.get(mset_id, set())
                 if mids:
-                    dungeon_area_ids.add(area_id)
-                    for mid in mids:
-                        area_pairs.add((area_id, mid))
+                    dungeon_by_area.setdefault(area_id, []).append((map_id, mids))
+
+        # Split dungeon areas that contain disjoint encounter-table components
+        # (e.g. FF6 Cave to South Figaro / Narshe across story phases) into
+        # per-map entries so Bestiary counters match the active phase.
+        split_areas = 0
+        for area_id, maps in dungeon_by_area.items():
+            comps = []
+            for map_id, mids in maps:
+                hit = [i for i, (_, cm) in enumerate(comps) if cm & mids]
+                if not hit:
+                    comps.append(([map_id], set(mids)))
+                else:
+                    base = hit[0]
+                    comps[base][0].append(map_id)
+                    comps[base][1].update(mids)
+                    for j in reversed(hit[1:]):
+                        comps[base][0].extend(comps[j][0])
+                        comps[base][1].update(comps[j][1])
+                        comps.pop(j)
+            if len(comps) > 1:
+                split_areas += 1
+                for comp_maps, comp_mids in comps:
+                    for map_id in comp_maps:
+                        if map_id in world_map_ids:
+                            continue
+                        world_map_ids.add(map_id)
+                        for mid in comp_mids:
+                            world_pairs.add((map_id, mid))
+            else:
+                dungeon_area_ids.add(area_id)
+                for mid in comps[0][1]:
+                    area_pairs.add((area_id, mid))
 
         w_list = sorted(world_pairs)
         a_list = sorted(area_pairs)
         print(
-            f"{g}: world_maps={len(world_map_ids)} ({len(w_list)} pairs), "
+            f"{g}: map_keys={len(world_map_ids)} ({len(w_list)} pairs, {split_areas} split areas), "
             f"dungeon_areas={len(dungeon_area_ids)} ({len(a_list)} pairs)"
         )
 

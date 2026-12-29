@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Host/Plugin Decoupling (`PrismPlugin`):** replaced direct `ff_pr::ui::*` calls in `menu.cpp` with the generic `PrismPlugin` callback table (`runtime/src/prism_plugin.h`), removing all `ff_pr` references from `menu.cpp`.
 
 ### Fixed
+- **Bestiary Tracker (Story-Phase Dungeons):** split dungeon areas with disjoint encounter groups (e.g., FF VI *Cave to South Figaro* `Map 333` vs. `448–454` vs. `630`, *Narshe*, FF V *Rift*) into per-`map_id` entries so counters reflect the active story phase (`3/3` instead of `6/10`).
 - **Status Icon Mapping (`ConditionType`):** hid redundant `Dying` (`4`, Near Fatal) status dot (HP bar already turns red), added missing `Slow` (`16`), `Stop` (`17`), and `Kappa / Imp` (`601`), and fixed swapped `Mini` (`401`) / `Toad` (`402`) IDs.
 
 ## [0.8.0] - 2026-12-28

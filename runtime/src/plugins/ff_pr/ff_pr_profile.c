@@ -72,6 +72,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x50u,
         .audio_play_se = 0x71029f50a0ull,
         .audio_stop_se = 0x71029f00e0ull,
+        .battle_start_win_result = 0x7102c028f0ull,
     },
     {
         .id = "ff2",
@@ -144,6 +145,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x50u,
         .audio_play_se = 0x7102921060ull,
         .audio_stop_se = 0x710291c0b0ull,
+        .battle_start_win_result = 0x7102a48460ull,
     },
     {
         .id = "ff3",
@@ -218,6 +220,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x50u,
         .audio_play_se = 0x710298d100ull,
         .audio_stop_se = 0x71029998a0ull,
+        .battle_start_win_result = 0x7102b58240ull,
     },
     {
         .id = "ff4",
@@ -295,6 +298,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x50u,
         .audio_play_se = 0x710293bdd0ull,
         .audio_stop_se = 0x7102936e20ull,
+        .battle_start_win_result = 0x7102a21530ull,
     },
     {
         .id = "ff5",
@@ -378,6 +382,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x58u,
         .audio_play_se = 0x71029fcab0ull,
         .audio_stop_se = 0x71029f7860ull,
+        .battle_start_win_result = 0x7102ba6400ull,
     },
     {
         .id = "ff6",
@@ -454,6 +459,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .menu_main_ctrl_off = 0x58u,
         .audio_play_se = 0x7102b20a30ull,
         .audio_stop_se = 0x7102b30d40ull,
+        .battle_start_win_result = 0x7102c316d0ull,
     },
 };
 

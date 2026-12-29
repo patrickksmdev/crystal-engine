@@ -115,6 +115,7 @@ typedef struct FfPrProfile {
     // Battle SE cleanup hooks (FF1-FF6; Last.Management.AudioManager)
     uint64_t audio_play_se;                // AudioManager::PlaySe(int, float, float, float) -> int
     uint64_t audio_stop_se;                // AudioManager::Stop(int, float)
+    uint64_t battle_start_win_result;      // Last.Battle.BattleController::StartWinResult()
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

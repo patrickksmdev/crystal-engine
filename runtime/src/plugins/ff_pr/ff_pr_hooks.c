@@ -1529,12 +1529,14 @@ static int g_saw_party_alive = 0;
 #define FF_BATTLE_SE_MAX 64
 static uint64_t g_audio_mgr_inst = 0;
 static int g_battle_se_active = 0;
+static int g_battle_se_stopped_for_battle = 0;
 static int g_battle_se_used_turbo = 0;
 static int32_t g_battle_se_serials[FF_BATTLE_SE_MAX];
 static int g_battle_se_count = 0;
 static int g_battle_se_write = 0;
 
 static void ff_battle_se_mark_active(void) {
+    if (g_battle_se_stopped_for_battle) return;
     if (!g_battle_se_active) {
         g_battle_se_active = 1;
         g_battle_se_used_turbo = 0;
@@ -1562,7 +1564,7 @@ static void ff_battle_se_record(uint64_t mgr, int32_t serial) {
     if (g_battle_se_count < FF_BATTLE_SE_MAX) g_battle_se_count++;
 }
 
-static void ff_battle_se_stop_all(Cpu *c) {
+static void ff_battle_se_stop_all(Cpu *c, int battle_exited) {
     const FfPrProfile *prof = ff_pr_active_profile();
     int should_stop = (g_battle_se_used_turbo && g_battle_se_count > 0 &&
                        prof && prof->audio_stop_se &&
@@ -1575,6 +1577,7 @@ static void ff_battle_se_stop_all(Cpu *c) {
     g_battle_se_used_turbo = 0;
     g_battle_se_count = 0;
     g_battle_se_write = 0;
+    g_battle_se_stopped_for_battle = battle_exited ? 0 : 1;
 
     if (!should_stop || !c) return;
     uint64_t se_channel = LD64(mgr + 0x30);
@@ -1598,6 +1601,23 @@ static void ff_battle_se_stop_all(Cpu *c) {
     }
     *c = saved;
 }
+
+static void ff_start_win_result_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->battle_start_win_result == addr) {
+        ff_battle_se_stop_all(c, 0);
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7102c028f0(Cpu *c) { ff_start_win_result_hook(c, 0x7102c028f0ull); }  // FF1 BattleController::StartWinResult
+__attribute__((visibility("default"))) void f_7102a48460(Cpu *c) { ff_start_win_result_hook(c, 0x7102a48460ull); }  // FF2 BattleController::StartWinResult
+__attribute__((visibility("default"))) void f_7102b58240(Cpu *c) { ff_start_win_result_hook(c, 0x7102b58240ull); }  // FF3 BattleController::StartWinResult
+__attribute__((visibility("default"))) void f_7102a21530(Cpu *c) { ff_start_win_result_hook(c, 0x7102a21530ull); }  // FF4 BattleController::StartWinResult
+__attribute__((visibility("default"))) void f_7102ba6400(Cpu *c) { ff_start_win_result_hook(c, 0x7102ba6400ull); }  // FF5 BattleController::StartWinResult
+__attribute__((visibility("default"))) void f_7102c316d0(Cpu *c) { ff_start_win_result_hook(c, 0x7102c316d0ull); }  // FF6 BattleController::StartWinResult
 
 static void ff_audio_play_se_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
@@ -2009,7 +2029,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     if (g_game_profile && ff_pr_active_profile()->atb_clear == addr) {
         g_saw_party_alive = 0;
         ff_scanned_clear();
-        ff_battle_se_stop_all(c);
+        ff_battle_se_stop_all(c, 1);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -2379,7 +2399,7 @@ static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->turn_clear == addr) {
-        ff_battle_se_stop_all(c);
+        ff_battle_se_stop_all(c, 1);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }

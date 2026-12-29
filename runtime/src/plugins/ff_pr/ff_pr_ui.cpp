@@ -1010,21 +1010,37 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
         ImGui::Separator();
     }
     {
-        static const char* kRareEncLabels[] = {"Off", "Rare Pool", "Rarest Only"};
-        int rmode = std::clamp(g_rare_enc_mode.load(std::memory_order_relaxed), 0, 2);
-        const float avail_w = ImGui::GetContentRegionAvail().x;
-        const float ctrl_w = std::min(150.0f * scale, avail_w * 0.42f);
-        prism_ui::draw_setting_label_col(
-            "Rare Encounters",
-            "Off = normal; Rare Pool = cycle the rarest tier(s) (<=10%); Rarest Only = lock lowest-rate slot (Veldt unaffected).",
-            false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
-        ImGui::SameLine(avail_w - ctrl_w);
-        ImGui::SetNextItemWidth(ctrl_w);
-        if (ImGui::Combo("##rare_enc_mode", &rmode, kRareEncLabels, 3)) {
-            g_rare_enc_mode.store(std::clamp(rmode, 0, 2), std::memory_order_release);
-            if (save_fn) save_fn();
+        const bool is_ff5 = (g_game_profile && g_game_profile->id &&
+                             strcmp(g_game_profile->id, "ff5") == 0);
+        if (is_ff5) {
+            // Every FF5 monster_set (256/256) uses fixed weights 350/350/230/70 (single 7% rare slot),
+            // so a simple toggle avoids a redundant Rare Pool vs. Rarest Only choice.
+            bool rare_on = g_rare_enc_mode.load(std::memory_order_relaxed) != 0;
+            if (prism_ui::setting_toggle_row(
+                    "##rare_enc_ff5",
+                    "Rare Encounters Only",
+                    "Lock encounters to each area's single rare slot (7% tier in FF V).",
+                    &rare_on, false, fonts, scale, true)) {
+                g_rare_enc_mode.store(rare_on ? 2 : 0, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+        } else {
+            static const char* kRareEncLabels[] = {"Off", "Rare Pool", "Rarest Only"};
+            int rmode = std::clamp(g_rare_enc_mode.load(std::memory_order_relaxed), 0, 2);
+            const float avail_w = ImGui::GetContentRegionAvail().x;
+            const float ctrl_w = std::min(150.0f * scale, avail_w * 0.42f);
+            prism_ui::draw_setting_label_col(
+                "Rare Encounters",
+                "Off = normal; Rare Pool = cycle the rarest tier(s) (<=10%); Rarest Only = lock lowest-rate slot (Veldt unaffected).",
+                false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+            ImGui::SameLine(avail_w - ctrl_w);
+            ImGui::SetNextItemWidth(ctrl_w);
+            if (ImGui::Combo("##rare_enc_mode", &rmode, kRareEncLabels, 3)) {
+                g_rare_enc_mode.store(std::clamp(rmode, 0, 2), std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+            ImGui::Separator();
         }
-        ImGui::Separator();
     }
     {
         static const char* kBattleStartLabels[] = {"Normal", "No Ambush", "Preemptive"};

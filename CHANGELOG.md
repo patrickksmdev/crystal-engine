@@ -11,7 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items (including weapons used as items and equipped weapons via `SetEquipDescription` / `equipList`) by hooking `BattleItemInfomationController::SetDescription`, `SetEquipDescription`, `SetDescriptionMessage`, and `Reset`, covering elemental items/weapons, HP-healing/Revive items vs. Undead, and status-inflicting items via `FunctionGroup`.
 - **Visual Presets (`F1 → Video`):** added a `Visual Preset` selector (`Custom`, `Original`, `Crisp`, `Vibrant`, `Warm CRT`, `Handheld`) above the post-process shader and color tuning sliders; manually adjusting any slider switches the label back to `Custom`.
 
+### Changed
+- **`Rare Encounters` UI (`FF5`):** simplified to an `On / Off` toggle (`Rare Encounters Only`) in `FF5`, since all `256 / 256` `monster_set` tables share fixed `350 / 350 / 230 / 70` weights with a single `7%` rare slot.
+
 ### Fixed
+- **Per-Game Element Icon Mapping (`FF1`–`FF6`):** replaced the shared non-FF6 `attribute_id` table in `ff_pr_ui.cpp` with exact per-game mappings verified against each game's `ability.csv` and message bundle (e.g., `FF3` `6=Holy`, `5=Wind`; `FF4` `5=Holy`, `7=Earth`; `FF5` `5=Water`, `7=Holy`, `8=Wind`; `FF2` `4=Poison`; `FF1` `9=Holy`).
+- **Battle Item Weapon Badges (`FF1`–`FF6`):** only show elemental badges for weapons in the battle Item menu when `trigger_ability_id > 0` (prevents non-usable swords like *Wightslayer* from displaying offensive badges).
 - **`Always Steal` (`ff_steal_item_hook`, `FF3`–`FF5`):** removed the legacy `x1 <= 1` check that could read leftover garbage on 0-arg instance `StealItem()` calls instead of using `!g_steal_missed`.
 
 ### Removed

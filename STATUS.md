@@ -1,6 +1,6 @@
 # Prism Recomp — STATUS
 
-Technical state snapshot as of **2026-12-28** (latest release: `v0.9.0`).
+Technical state snapshot as of **2026-12-29** (latest release: `v1.0.0`).
 - User-facing overview, features & compatibility table: [README.md](README.md)
 - Release history: [CHANGELOG.md](CHANGELOG.md)
 - Contributor/agent rules & commands: [AGENTS.md](AGENTS.md)
@@ -29,6 +29,7 @@ Technical state snapshot as of **2026-12-28** (latest release: `v0.9.0`).
 - **FF V (`v327680`, `1.2.0`):** `subsdk0` (`19,984` funcs, `95` chunks), `main` (`250,810` funcs, `721` chunks), jump tables `2,451 / 2,521` (2-pass), `eh_instrument.py`: `31,997` trampolines / `44,089` call sites, `libprism_game.so` (`284 MB`, `3m13s` with `clang`).
 
 ## Known Gaps
-- `Always Steal (100%)` still carries an `[Experimental]` tag in FF III and FF IV pending in-game validation.
-- `Rare Drop Only` (FF I–VI), `Rare Encounters` (FF I–IV, FF VI; validated on FF V), status-resistance `Null` / `Resisted` badges (FF I–IV, FF VI), and `FF VI Shadow Never Leaves` are implemented and pending full in-game validation.
+- `Always Steal (100%)` carries an `[Experimental]` tag in FF III pending Thief job unlock (FF IV shares the verified `FF5` `StealItem` / `HitCalc` / `IsMiss` path; Edge not yet reached in playtest).
+- `Free Command Slots` in FF V carries an `(Experimental)` tag pending late-game job/Mime validation.
+- `Missable Enemy Indicator` (`!`) is implemented across FF II–VI and awaiting an encounter with a missable Bestiary enemy; `Rare Drop Only` in FF V has not yet been observed on a multi-drop enemy (same verified hook as FF I–III & FF VI).
 - Intermittent `KeyNotFoundException` crash (`SubSceneManagerMainGame$$CheckStateProcess`, seen in FF VI Vargas battle and 3 older FF V crashes) remains under monitoring.

@@ -1098,13 +1098,12 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
     }
     if (ff_pr_active_profile()->steal_item_fn != 0) {
         bool steal_100 = g_steal_100.load(std::memory_order_relaxed);
-        bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0 ||
-                         strcmp(g_game_profile->id, "ff4") == 0;
+        bool steal_exp = strcmp(g_game_profile->id, "ff3") == 0;
         const char* steal_label = steal_exp
             ? "Always Steal (100%) [Experimental]"
             : "Always Steal (100%)";
         const char* steal_desc = steal_exp
-            ? "Guarantee Steal success and prioritize rare steals (experimental / untested in FF III & IV)."
+            ? "Guarantee Steal success and prioritize rare steals (experimental / pending Thief unlock in FF III)."
             : "Guarantee Steal success and prioritize rare steals when available (FF III - VI).";
         if (prism_ui::setting_toggle_row(
                 "##steal_100",

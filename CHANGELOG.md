@@ -6,13 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
 ### Added
-- **Contextual Attack Weapon Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to equipped weapon elements (including dual-wield in `FF5`/`FF6`) when selecting the `Attack` command (`BattleCommandSelectController::set_SelectedCommand`).
-- **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items (including weapons used as items and equipped weapons via `SetEquipDescription` / `equipList`) by hooking `BattleItemInfomationController::SetDescription`, `SetEquipDescription`, `SetDescriptionMessage`, and `Reset`, covering elemental items/weapons, HP-healing/Revive items vs. Undead, and status-inflicting items via `FunctionGroup`.
+- **Contextual Attack Weapon Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to equipped weapon elements (including dual-wield in `FF5`/`FF6`) when hovering or selecting the `Attack` command (`BattleCommandSelectController::UpdateController` reading `contentList[selectCursor.Index].TargetCommand`, with flicker-free `NormalInit` sync).
+- **Contextual Battle Item Badges (`FF1`–`FF6`):** extended the `Weak` / `Resisted` / `Null` / `Absorb` overlay pipeline to battle items (including spell-casting weapons used as items and equipped weapons via `SetEquipDescription` / `equipList`) by hooking `BattleItemInfomationController::SetDescription`, `SetEquipDescription`, `SetDescriptionMessage`, and `Reset`, covering elemental items/weapons, HP-healing/Revive items vs. Undead, and status-inflicting items via `FunctionGroup`.
 - **Visual Presets (`F1 → Video`):** added a `Visual Preset` selector (`Custom`, `Original`, `Crisp`, `Vibrant`, `Warm CRT`, `Handheld`) above the post-process shader and color tuning sliders; manually adjusting any slider switches the label back to `Custom`.
 
 ### Changed
 - **`Rare Encounters` UI (`FF5`):** simplified to an `On / Off` toggle (`Rare Encounters Only`) in `FF5`, since all `256 / 256` `monster_set` tables share fixed `350 / 350 / 230 / 70` weights with a single `7%` rare slot.
+- **`Always Steal (100%)` (`FF4`):** removed the `[Experimental]` tag (verified against `Il2CppDumper` with the same `StealItem` / `HitCalc` / `IsMiss` path as `FF5`; remains `[Experimental]` in `FF3` pending Thief job unlock).
+- **Upgrade Note (from `v0.6.0` / Crystal Engine):** environment variable and default paths were renamed from `CRYSTAL_DATA` / `~/.config/crystal-engine/data_dir.txt` / `~/.local/share/crystal-engine` to `PRISM_DATA` / `~/.config/prism-recomp/data_dir.txt` / `~/.local/share/prism-recomp`.
 
 ### Fixed
 - **Per-Game Element Icon Mapping (`FF1`–`FF6`):** replaced the shared non-FF6 `attribute_id` table in `ff_pr_ui.cpp` with exact per-game mappings verified against each game's `ability.csv` and message bundle (e.g., `FF3` `6=Holy`, `5=Wind`; `FF4` `5=Holy`, `7=Earth`; `FF5` `5=Water`, `7=Holy`, `8=Wind`; `FF2` `4=Poison`; `FF1` `9=Holy`).
@@ -21,6 +25,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 - **Legacy Rebrand Files:** removed unused `echo-recomp` / `crystal-engine` assets from `tools/linux/` (`crystal-engine.png`, `echo-recomp.appdata.xml`, `echo-recomp.desktop`, `echo-recomp.png`, `echo-recomp.svg`) and the obsolete Tkinter `tools/builder_gui.py` (superseded by `prism_recomp --launcher`).
+
+### Known Limitations
+- `Always Steal (100%)` in `FF3` remains `[Experimental]` pending Thief job unlock.
+- `Free Command Slots` in `FF5` remains `(Experimental)` pending late-game job/Mime validation.
+- `Missable Enemy Indicator` (`!`) is implemented and awaiting an encounter with a missable Bestiary enemy in `FF2`–`FF6`.
+- Intermittent `KeyNotFoundException` (`SubSceneManagerMainGame$$CheckStateProcess`) remains under monitoring via the Crash Reporter.
 
 ## [0.9.0] - 2026-12-28
 

@@ -95,6 +95,7 @@ std::atomic<int64_t> g_last_map_menu_ms{0};      // heartbeat from MenuManager::
 std::atomic<int64_t> g_last_shop_menu_ms{0};     // heartbeat from Shop/Title/SaveWindow::UpdateController
 std::atomic<bool> g_load_game_open{false};       // LoadGameWindowController::SetActive(bool)
 std::atomic<int64_t> g_last_battle_menu_ms{0};   // heartbeat from BattleCommand/TargetSelectController::UpdateController
+std::atomic<int64_t> g_last_battle_pause_ms{0};  // heartbeat from BattlePauseController::UpdateSelect (isActivePauseMenu)
 std::atomic<bool> g_battle_ability_open{false};  // BattleQuantityAbilityInfomationController SetDescriptionText..Close
 std::atomic<bool> g_turbo_force_paused{false};   // plugin-driven hard pause (e.g. FF5 intro cutscene sync workaround)
 std::mutex g_toast_mu;
@@ -1531,9 +1532,15 @@ static int64_t steady_now_ms() {
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+static bool is_battle_pause_active(int64_t now_ms) {
+    const int64_t last_bp = g_last_battle_pause_ms.load(std::memory_order_relaxed);
+    return last_bp > 0 && (now_ms - last_bp) < 150;
+}
+
 static bool is_turbo_paused_by_menu(bool in_battle, bool held) {
     if (held || !g_pause_turbo_in_menus.load(std::memory_order_relaxed)) return false;
     const int64_t now_ms = steady_now_ms();
+    if (is_battle_pause_active(now_ms)) return true;
     // Check battle menu heartbeat even if the 800ms in_battle watchdog flipped false
     // during the victory/result screen before Clear() runs.
     const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
@@ -1606,6 +1613,7 @@ void prism_set_in_battle(bool in_battle) {
         g_load_game_open.store(false, std::memory_order_release);
     } else {
         g_last_battle_menu_ms.store(0, std::memory_order_release);
+        g_last_battle_pause_ms.store(0, std::memory_order_release);
         g_battle_ability_open.store(false, std::memory_order_release);
     }
     bool prev = g_in_battle.exchange(in_battle, std::memory_order_acq_rel);
@@ -1631,6 +1639,10 @@ void prism_menu_set_load_game_open(bool open) {
 
 void prism_menu_notify_battle_menu_active(void) {
     g_last_battle_menu_ms.store(steady_now_ms(), std::memory_order_release);
+}
+
+void prism_menu_notify_battle_pause_active(bool active) {
+    g_last_battle_pause_ms.store(active ? steady_now_ms() : 0, std::memory_order_release);
 }
 
 void prism_menu_set_battle_ability_open(bool open) {
@@ -2146,14 +2158,15 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         }
     }
     const bool held = g_turbo_held.load(std::memory_order_relaxed);
+    const bool battle_paused = is_battle_pause_active(steady_now_ms());
     const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
     const bool turbo_paused = show_turbo &&
         (g_turbo_force_paused.load(std::memory_order_relaxed) ||
          is_turbo_paused_by_menu(in_battle, held));
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const PrismPlugin* plugin = prism_plugin_active();
-    const bool has_atb = !menu_open && !swkbd_open && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
+    const bool has_atb = !menu_open && !swkbd_open && !battle_paused && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
+    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();
     if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed

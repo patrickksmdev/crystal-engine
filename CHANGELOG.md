@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **Visual Presets (`F1 → Video`):** added a `Visual Preset` selector (`Custom`, `Original`, `Crisp`, `Vibrant`, `Warm CRT`, `Handheld`) above the post-process shader and color tuning sliders; manually adjusting any slider switches the label back to `Custom`.
+
+### Removed
+- **Legacy Rebrand Files:** removed unused `echo-recomp` / `crystal-engine` assets from `tools/linux/` (`crystal-engine.png`, `echo-recomp.appdata.xml`, `echo-recomp.desktop`, `echo-recomp.png`, `echo-recomp.svg`) and the obsolete Tkinter `tools/builder_gui.py` (superseded by `prism_recomp --launcher`).
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

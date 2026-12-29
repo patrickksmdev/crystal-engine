@@ -923,6 +923,66 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             save_settings();
         }
 
+        struct VisualPreset {
+            const char* name;
+            int shader;
+            float intensity;
+            float saturation;
+            float contrast;
+            float gamma;
+        };
+        static constexpr VisualPreset k_visual_presets[] = {
+            {"Custom",   0, 0.65f, 1.00f, 1.00f, 1.00f},
+            {"Original", 0, 0.65f, 1.00f, 1.00f, 1.00f},
+            {"Crisp",    0, 0.65f, 1.04f, 1.03f, 1.00f},
+            {"Vibrant",  0, 0.65f, 1.12f, 1.04f, 1.02f},
+            {"Warm CRT", 2, 0.35f, 1.04f, 1.02f, 1.06f},
+            {"Handheld", 3, 0.35f, 0.96f, 1.00f, 1.03f},
+        };
+        static constexpr const char* k_visual_preset_names[] = {
+            "Custom", "Original", "Crisp", "Vibrant", "Warm CRT", "Handheld"
+        };
+        static constexpr int k_visual_preset_count =
+            static_cast<int>(sizeof(k_visual_presets) / sizeof(k_visual_presets[0]));
+        int cur_shader = g_post_shader.load(std::memory_order_relaxed);
+        float cur_int = g_post_shader_intensity.load(std::memory_order_relaxed);
+        float cur_sat = g_post_saturation.load(std::memory_order_relaxed);
+        float cur_con = g_post_contrast.load(std::memory_order_relaxed);
+        float cur_gam = g_post_gamma.load(std::memory_order_relaxed);
+        int preset_idx = 0; // Custom
+        for (int i = 1; i < k_visual_preset_count; ++i) {
+            const auto& p = k_visual_presets[i];
+            const bool int_match = (p.shader == 0) || (std::fabs(cur_int - p.intensity) < 0.006f);
+            if (cur_shader == p.shader && int_match &&
+                std::fabs(cur_sat - p.saturation) < 0.006f &&
+                std::fabs(cur_con - p.contrast) < 0.006f &&
+                std::fabs(cur_gam - p.gamma) < 0.006f) {
+                preset_idx = i;
+                break;
+            }
+        }
+        if (draw_combo_row("##m_visualpreset", "Visual Preset",
+                           "Quick shader and color tuning profile (adjusting any slider switches to Custom).",
+                           &preset_idx, k_visual_preset_names, k_visual_preset_count, false, scale, true)) {
+            if (preset_idx >= 1 && preset_idx < k_visual_preset_count) {
+                const auto& p = k_visual_presets[preset_idx];
+                g_post_shader.store(p.shader, std::memory_order_release);
+                nvn::postprocess::set_mode(p.shader);
+                if (p.shader != 0) {
+                    g_post_shader_intensity.store(p.intensity, std::memory_order_release);
+                    nvn::postprocess::set_intensity(p.intensity);
+                }
+                g_post_saturation.store(p.saturation, std::memory_order_release);
+                g_post_contrast.store(p.contrast, std::memory_order_release);
+                g_post_gamma.store(p.gamma, std::memory_order_release);
+                nvn::postprocess::set_saturation(p.saturation);
+                nvn::postprocess::set_contrast(p.contrast);
+                nvn::postprocess::set_gamma(p.gamma);
+                g_preview_hold_frames = std::max(g_preview_hold_frames, 35);
+                save_settings();
+            }
+        }
+
         int post_mode = g_post_shader.load(std::memory_order_relaxed);
         const char* post_modes[] = {"Off", "Sharp Bilinear", "CRT Scanlines", "Warm LCD"};
         if (draw_combo_row("##m_postshader", "Post-Process Shader",

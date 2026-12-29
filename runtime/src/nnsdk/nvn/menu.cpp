@@ -1537,14 +1537,18 @@ static bool is_battle_pause_active(int64_t now_ms) {
     return last_bp > 0 && (now_ms - last_bp) < 150;
 }
 
+static bool is_battle_menu_active(int64_t now_ms) {
+    const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
+    return last_bm > 0 && (now_ms - last_bm) < 120;
+}
+
 static bool is_turbo_paused_by_menu(bool in_battle, bool held) {
     if (held || !g_pause_turbo_in_menus.load(std::memory_order_relaxed)) return false;
     const int64_t now_ms = steady_now_ms();
     if (is_battle_pause_active(now_ms)) return true;
     // Check battle menu heartbeat even if the 800ms in_battle watchdog flipped false
     // during the victory/result screen before Clear() runs.
-    const int64_t last_bm = g_last_battle_menu_ms.load(std::memory_order_relaxed);
-    if (last_bm > 0 && (now_ms - last_bm) < 120) return true;
+    if (is_battle_menu_active(now_ms)) return true;
     if (in_battle) {
         return g_battle_ability_open.load(std::memory_order_relaxed);
     }
@@ -2158,7 +2162,9 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         }
     }
     const bool held = g_turbo_held.load(std::memory_order_relaxed);
-    const bool battle_paused = is_battle_pause_active(steady_now_ms());
+    const int64_t now_ms = steady_now_ms();
+    const bool battle_paused = is_battle_pause_active(now_ms);
+    const bool battle_menu_active = is_battle_menu_active(now_ms);
     const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
     const bool turbo_paused = show_turbo &&
         (g_turbo_force_paused.load(std::memory_order_relaxed) ||
@@ -2166,7 +2172,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const PrismPlugin* plugin = prism_plugin_active();
     const bool has_atb = !menu_open && !swkbd_open && !battle_paused && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
+    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();
     if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed

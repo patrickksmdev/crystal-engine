@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
 ### Added
 - **FF VI `Shadow Never Leaves` (`F1 → Mods`):** new `FF VI GAMEPLAY MODS` card hooking `IsShadowCanSecede()` to prevent Shadow from randomly leaving after battles while keeping scripted story exits intact.
 - **Icon Legend Popup (`F1 → Mods`):** compact modal listing all debuff/buff status icons, elemental icons, and `Weak` / `Resisted` / `Null` / `Absorb` badge styles using the live vector renderers.

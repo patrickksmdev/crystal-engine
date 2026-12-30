@@ -434,19 +434,28 @@ static __thread uint64_t g_cur_thread = 0;
 static Cpu *g_main_cpu = NULL;
 
 #define MAX_GUEST_THREADS 256
+#define WORKER_TLS_BASE_OFF 0x10000ull
+#define WORKER_TLS_STRIDE   0x2000ull
+
 typedef struct {
     uint64_t addr;
     uint64_t entry;
     uint64_t arg;
     uint64_t stack_top;
+    uint64_t owned_stack_top;
+    uint64_t owned_stack_size;
     int priority;
     int idx;
     char name[64];
     pthread_t pt;
     pthread_mutex_t mtx;
     pthread_cond_t cv;
+    bool sync_init;
     bool started;
+    bool cancelled;
     bool created;
+    bool joining;
+    bool exited;
     Cpu *cpu;
     int suspend_count;
 } GuestThread;
@@ -456,31 +465,45 @@ static int g_nthreads = 0;
 static pthread_mutex_t g_thread_map_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_next_stack = GUEST_STACK_BASE + 0x01000000ull; // after main thread's 16 MB
 
-static GuestThread *find_thread(uint64_t addr) {
-    pthread_mutex_lock(&g_thread_map_lock);
+static GuestThread *find_thread_locked(uint64_t addr) {
+    if (!addr) return NULL;
     for (int i = g_nthreads - 1; i >= 0; i--) {
         if (g_threads[i].addr == addr) {
-            pthread_mutex_unlock(&g_thread_map_lock);
             return &g_threads[i];
         }
     }
-    pthread_mutex_unlock(&g_thread_map_lock);
     return NULL;
+}
+
+static GuestThread *find_thread(uint64_t addr) {
+    if (!addr) return NULL;
+    pthread_mutex_lock(&g_thread_map_lock);
+    GuestThread *gt = find_thread_locked(addr);
+    pthread_mutex_unlock(&g_thread_map_lock);
+    return gt;
 }
 
 static void *guest_thread_trampoline(void *arg) {
     GuestThread *gt = (GuestThread *)arg;
     pthread_mutex_lock(&gt->mtx);
-    while (!gt->started) pthread_cond_wait(&gt->cv, &gt->mtx);
+    while (!gt->started && !gt->cancelled) pthread_cond_wait(&gt->cv, &gt->mtx);
+    bool cancelled = gt->cancelled;
+    uint64_t thread_addr = gt->addr;
     pthread_mutex_unlock(&gt->mtx);
 
-    g_cur_thread = gt->addr;
+    if (cancelled) {
+        __atomic_store_n(&gt->exited, true, __ATOMIC_RELEASE);
+        return NULL;
+    }
+
+    g_cur_thread = thread_addr;
     Cpu cpu;
     memset(&cpu, 0, sizeof cpu);
     cpu.sp = gt->stack_top & ~15ull;
     cpu.x[0] = gt->arg;
-    uint64_t tls_off = (uint64_t)(gt->idx + 1) * 0x2000ull;
-    if (tls_off + 0x2000ull <= TLS_SIZE) {
+    uint64_t tls_off = WORKER_TLS_BASE_OFF + (uint64_t)gt->idx * WORKER_TLS_STRIDE;
+    if (tls_off + WORKER_TLS_STRIDE <= TLS_SIZE) {
+        memset((void *)(uintptr_t)(TLS_BASE + tls_off), 0, WORKER_TLS_STRIDE);
         cpu.tpidr = TLS_BASE + tls_off;
         cpu.tpidrro = TLS_BASE + tls_off + 0x1000ull;
     } else {
@@ -488,14 +511,19 @@ static void *guest_thread_trampoline(void *arg) {
         cpu.tpidrro = TLS_BASE + 0x1000ull;
     }
     cpu.pc = gt->entry;
-    gt->cpu = &cpu;
+    __atomic_store_n(&gt->cpu, &cpu, __ATOMIC_RELEASE);
     extern _Thread_local Cpu *g_tls_cpu;
     g_tls_cpu = &cpu;
     LOG("[thread] starting %s (entry=0x%llx sp=0x%llx)\n",
         gt->name[0] ? gt->name : "?", (unsigned long long)gt->entry, (unsigned long long)cpu.sp);
     rt_dispatch(&cpu);
+    __atomic_store_n(&gt->cpu, NULL, __ATOMIC_RELEASE);
     LOG("[thread] exited %s\n", gt->name[0] ? gt->name : "?");
-    if (gt->addr) ST8(gt->addr + 0x40, 4); /* Terminated */
+    pthread_mutex_lock(&gt->mtx);
+    uint64_t exit_addr = gt->addr;
+    pthread_mutex_unlock(&gt->mtx);
+    if (exit_addr) ST8(exit_addr + 0x40, 4); /* Terminated */
+    __atomic_store_n(&gt->exited, true, __ATOMIC_RELEASE);
     return NULL;
 }
 
@@ -508,33 +536,100 @@ HLE_FUNC("_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi", hle_nn_os_c
     int prio = (int)c->x[5];
 
     pthread_mutex_lock(&g_thread_map_lock);
-    if (g_nthreads >= MAX_GUEST_THREADS) {
+
+    /* Prefer recycling a slot that is already exited and destroyed (or shares addr). */
+    int idx = -1;
+    for (int i = 0; i < g_nthreads; i++) {
+        GuestThread *cand = &g_threads[i];
+        if (cand->joining || !__atomic_load_n(&cand->exited, __ATOMIC_ACQUIRE)) continue;
+        if (addr && cand->addr == addr) {
+            idx = i;
+            break;
+        }
+        if (cand->addr == 0 && idx < 0) {
+            idx = i;
+        }
+    }
+    if (idx < 0) {
+        if (g_nthreads < MAX_GUEST_THREADS) {
+            idx = g_nthreads++;
+        } else {
+            /* Fallback: reclaim any exited thread even if DestroyThread was never called. */
+            for (int i = 0; i < g_nthreads; i++) {
+                GuestThread *cand = &g_threads[i];
+                if (!cand->joining && __atomic_load_n(&cand->exited, __ATOMIC_ACQUIRE)) {
+                    idx = i;
+                    break;
+                }
+            }
+        }
+    }
+    if (idx < 0) {
         pthread_mutex_unlock(&g_thread_map_lock);
         FATAL("too many guest threads\n");
     }
-    int idx = g_nthreads++;
+
     GuestThread *gt = &g_threads[idx];
-    memset(gt, 0, sizeof *gt);
+    if (gt->created) {
+        /* Reap the finished host pthread before reusing this slot. */
+        gt->joining = true;
+        pthread_t old_pt = gt->pt;
+        pthread_mutex_unlock(&g_thread_map_lock);
+        pthread_join(old_pt, NULL);
+        pthread_mutex_lock(&g_thread_map_lock);
+        gt->created = false;
+        gt->joining = false;
+    }
+
+    if (!gt->sync_init) {
+        pthread_mutex_init(&gt->mtx, NULL);
+        pthread_cond_init(&gt->cv, NULL);
+        gt->sync_init = true;
+    }
+
     gt->addr = addr;
     gt->entry = entry;
     gt->arg = arg;
     gt->priority = prio;
     gt->idx = idx;
+    gt->name[0] = '\0';
+    gt->started = false;
+    gt->cancelled = false;
+    gt->created = false;
+    gt->joining = false;
+    gt->exited = false;
+    gt->cpu = NULL;
+    gt->suspend_count = 0;
+
     if (stack_base && stack_size) {
         gt->stack_top = stack_base + stack_size;
     } else {
         uint64_t sz = stack_size ? stack_size : 0x400000ull;
-        if (g_next_stack + sz > GUEST_STACK_BASE + GUEST_STACK_SIZE) FATAL("out of guest stacks\n");
-        plat_commit(g_next_stack, sz);
-        g_next_stack += sz;
-        gt->stack_top = g_next_stack;
+        if (gt->owned_stack_top && gt->owned_stack_size >= sz) {
+            gt->stack_top = gt->owned_stack_top;
+        } else {
+            if (g_next_stack + sz > GUEST_STACK_BASE + GUEST_STACK_SIZE) {
+                pthread_mutex_unlock(&g_thread_map_lock);
+                FATAL("out of guest stacks\n");
+            }
+            plat_commit(g_next_stack, sz);
+            g_next_stack += sz;
+            gt->owned_stack_top = g_next_stack;
+            gt->owned_stack_size = sz;
+            gt->stack_top = g_next_stack;
+        }
     }
-    pthread_mutex_init(&gt->mtx, NULL);
-    pthread_cond_init(&gt->cv, NULL);
+
     gt->created = (pthread_create(&gt->pt, NULL, guest_thread_trampoline, gt) == 0);
-    if (gt->created && addr) ST8(addr + 0x40, 1); /* Initialized */
+    if (gt->created) {
+        if (addr) ST8(addr + 0x40, 1); /* Initialized */
+    } else {
+        gt->addr = 0;
+        gt->exited = true;
+    }
+    bool ok = gt->created;
     pthread_mutex_unlock(&g_thread_map_lock);
-    c->x[0] = gt->created ? RES_OK : MAKE_RESULT(3, 8);
+    c->x[0] = ok ? RES_OK : MAKE_RESULT(3, 8);
 }
 
 HLE_FUNC("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE", hle_nn_os_start_thread) {
@@ -549,18 +644,39 @@ HLE_FUNC("_ZN2nn2os11StartThreadEPNS0_10ThreadTypeE", hle_nn_os_start_thread) {
 }
 
 HLE_FUNC("_ZN2nn2os10WaitThreadEPNS0_10ThreadTypeE", hle_nn_os_wait_thread) {
-    GuestThread *gt = find_thread(c->x[0]);
-    if (gt && gt->created) {
-        pthread_join(gt->pt, NULL);
+    pthread_t pt;
+    bool do_join = false;
+    pthread_mutex_lock(&g_thread_map_lock);
+    GuestThread *gt = find_thread_locked(c->x[0]);
+    if (gt && gt->created && !gt->joining) {
+        gt->joining = true;
+        pt = gt->pt;
+        do_join = true;
+    }
+    pthread_mutex_unlock(&g_thread_map_lock);
+    if (do_join) {
+        pthread_join(pt, NULL);
+        pthread_mutex_lock(&g_thread_map_lock);
         gt->created = false;
+        gt->joining = false;
+        pthread_mutex_unlock(&g_thread_map_lock);
     }
 }
 HLE_FUNC("_ZN2nn2os13DestroyThreadEPNS0_10ThreadTypeE", hle_nn_os_destroy_thread) {
-    GuestThread *gt = find_thread(c->x[0]);
+    uint64_t addr = c->x[0];
+    pthread_mutex_lock(&g_thread_map_lock);
+    GuestThread *gt = find_thread_locked(addr);
     if (gt) {
-        if (gt->addr) ST8(gt->addr + 0x40, 0); /* NotInitialized */
+        pthread_mutex_lock(&gt->mtx);
         gt->addr = 0;
+        if (!gt->started) {
+            gt->cancelled = true;
+            pthread_cond_signal(&gt->cv);
+        }
+        pthread_mutex_unlock(&gt->mtx);
     }
+    pthread_mutex_unlock(&g_thread_map_lock);
+    if (addr) ST8(addr + 0x40, 0); /* NotInitialized */
 }
 HLE_FUNC("_ZN2nn2os17GetThreadCoreMaskEPiPmPKNS0_10ThreadTypeE", hle_nn_os_get_core_mask) {
     if (c->x[0]) ST32(c->x[0], 0u);
@@ -640,9 +756,10 @@ void hle_nn_os_gc_mark_other_threads(Cpu *c, uint64_t least, uint64_t greatest, 
     int n = g_nthreads;
     for (int i = 0; i < n; i++) {
         GuestThread *gt = &g_threads[i];
-        if (!gt->created || !gt->started || !gt->cpu || !gt->stack_top) continue;
+        if (!gt->created || !gt->started || __atomic_load_n(&gt->exited, __ATOMIC_ACQUIRE)) continue;
+        Cpu *tc = __atomic_load_n(&gt->cpu, __ATOMIC_ACQUIRE);
+        if (!tc || !gt->stack_top) continue;
         if (gt->addr == g_cur_thread) continue;
-        Cpu *tc = gt->cpu;
         uint64_t top = gt->stack_top;
         uint64_t sp = tc->sp;
         if (sp < top && top - sp <= 0x1000000ull) {
@@ -674,6 +791,7 @@ uint64_t hle_nn_os_stack_top(uint64_t addr) {
     }
     uint64_t best = 0;
     for (int i = 0; i < g_nthreads; i++) {
+        if (__atomic_load_n(&g_threads[i].exited, __ATOMIC_ACQUIRE)) continue;
         uint64_t top = g_threads[i].stack_top;
         if (top && addr < top && (!best || top < best)) {
             best = top;
@@ -723,7 +841,8 @@ HLE_FUNC("_ZN2nn2os16GetThreadContextEPNS0_24ThreadContextInfoAarch64EPKNS0_10Th
     GuestThread *gt = find_thread(c->x[1]);
     if (out) {
         memset((void *)(uintptr_t)out, 0, 0x110);
-        Cpu *tc = (gt && gt->cpu) ? gt->cpu : NULL;
+        Cpu *tc = (gt && !__atomic_load_n(&gt->exited, __ATOMIC_ACQUIRE))
+                  ? __atomic_load_n(&gt->cpu, __ATOMIC_ACQUIRE) : NULL;
         if (tc) {
             for (int i = 0; i < 31; i++) ST64(out + (uint64_t)i * 8ull, tc->x[i]);
             ST64(out + 0x0f8ull, tc->sp);

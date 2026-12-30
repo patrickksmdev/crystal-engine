@@ -3807,6 +3807,15 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             if (LD8(c->x[0] + 0x20u) != 0u) {
                 prism_menu_notify_shop_menu_open();
             }
+        } else if (prof->party_setting_update == addr && ff_is_guest_ptr(c->x[0])) {
+            if (LD8(c->x[0] + 0x29u) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
+        } else if (prof->gps_menu_update == addr && ff_is_guest_ptr(c->x[0])) {
+            uint64_t ctrl = LD64(c->x[0] + 0x28u);
+            if (ff_is_guest_ptr(ctrl) && LD8(ctrl + 0x18u) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
         }
     }
     orig(c);
@@ -4033,6 +4042,20 @@ __attribute__((visibility("default"))) void f_7102ea2820(Cpu *c) { ff_overlay_me
 __attribute__((visibility("default"))) void f_7102ecfc10(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ecfc10ull); }  // FF5
 __attribute__((visibility("default"))) void f_7102e114f0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e114f0ull); }  // FF6
 __attribute__((visibility("default"))) void f_7103115de0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7103115de0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102facd20(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102facd20ull); }  // FF1 PartySettingManager::UpdateController
+__attribute__((visibility("default"))) void f_7102f2df40(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f2df40ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102e5e670(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e5e670ull); }  // FF3
+__attribute__((visibility("default"))) void f_71030a96f0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x71030a96f0ull); }  // FF4
+__attribute__((visibility("default"))) void f_710317d520(Cpu *c) { ff_overlay_menu_update_hook(c, 0x710317d520ull); }  // FF5
+__attribute__((visibility("default"))) void f_710316e240(Cpu *c) { ff_overlay_menu_update_hook(c, 0x710316e240ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102cc4c90(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102cc4c90ull); }  // FF1 GpsMenuUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7102dc3c50(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102dc3c50ull); }  // FF2
+__attribute__((visibility("default"))) void f_710296e570(Cpu *c) { ff_overlay_menu_update_hook(c, 0x710296e570ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102d0bbb0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d0bbb0ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102f66310(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f66310ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102c556b0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102c556b0ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102821b50(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102821b50ull); }  // FF1 LoadGameWindowController::SetActive
 __attribute__((visibility("default"))) void f_710287aa60(Cpu *c) { ff_load_game_set_active_hook(c, 0x710287aa60ull); }  // FF2

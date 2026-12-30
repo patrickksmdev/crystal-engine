@@ -2,6 +2,7 @@
 #include "game_profile.h"
 #include "plugins/ff_pr/ff_pr_profile.h"
 #include "plugins/ff_pr/blue_magic_data.h"
+#include "plugins/ff_pr/ff6_rage_parties.h"
 #include "plugins/ff_pr/treasure_data.h"
 #include "plugins/ff_pr/bestiary_data.h"
 #include "gamelib.h"
@@ -1497,7 +1498,74 @@ static uint8_t ff6_has_rage(int32_t mid, const uint64_t learned_mask[4]) {
     return (learned_mask[mid >> 6] & (1ull << (uint32_t)(mid & 63))) ? 2 : 1;
 }
 
-static int ff6_query_in_veldt(Cpu *c) {
+static const Ff6RagePartyEntry *ff6_find_rage_party(int32_t party_id) {
+    int lo = 0, hi = k_ff6_rage_party_count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) >> 1;
+        int32_t pid = (int32_t)k_ff6_rage_parties[mid].party_id;
+        if (pid == party_id) return &k_ff6_rage_parties[mid];
+        if (pid < party_id) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return NULL;
+}
+
+static int32_t ff6_count_available_rages(uint64_t bf, const uint64_t learned_mask[4]) {
+    if (bf < 0x10000ull || bf >= 0x8000000000ull || (bf & 7ull) != 0) return 0;
+    uint64_t dict = LD64(bf + 0x28);  // Dictionary<int, OpenGroupHolder> openGroupList
+    if (dict < 0x10000ull || dict >= 0x8000000000ull || (dict & 7ull) != 0) return 0;
+    uint64_t entries = LD64(dict + 0x18);
+    int32_t count = (int32_t)LD32(dict + 0x20);
+    if (entries < 0x10000ull || entries >= 0x8000000000ull || count <= 0 || count > 256) return 0;
+
+    uint64_t avail_mask[4] = {0, 0, 0, 0};
+    if (learned_mask) {
+        avail_mask[0] = learned_mask[0];
+        avail_mask[1] = learned_mask[1];
+        avail_mask[2] = learned_mask[2];
+        avail_mask[3] = learned_mask[3];
+    }
+    int32_t open_parties = 0;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t ent = entries + 0x20 + (uint64_t)i * 24ull;
+        if ((int32_t)LD32(ent + 0x00) < 0) continue;
+        uint64_t holder = LD64(ent + 0x10);  // OpenGroupHolder
+        if (holder < 0x10000ull || holder >= 0x8000000000ull || (holder & 7ull) != 0) continue;
+        uint64_t plist = LD64(holder + 0x10);  // List<BeastFieldEncountPartyTable>
+        if (plist < 0x10000ull || plist >= 0x8000000000ull || (plist & 7ull) != 0) continue;
+        uint64_t pitems = LD64(plist + 0x10);
+        int32_t pcnt = (int32_t)LD32(plist + 0x18);
+        if (pitems < 0x10000ull || pitems >= 0x8000000000ull || pcnt <= 0 || pcnt > 64) continue;
+        for (int32_t j = 0; j < pcnt; j++) {
+            uint64_t pt = LD64(pitems + 0x20 + (uint64_t)j * 8ull);
+            if (pt < 0x10000ull || pt >= 0x8000000000ull || (pt & 7ull) != 0) continue;
+            int32_t party_id = (int32_t)LD32(pt + 0x18);  // monster_party_id
+            open_parties++;
+            const Ff6RagePartyEntry *rp = ff6_find_rage_party(party_id);
+            if (!rp) continue;
+            for (int k = 0; k < (int)rp->count; k++) {
+                int32_t mid = (int32_t)rp->mids[k];
+                if (!ff6_is_rage_monster(mid)) continue;
+                avail_mask[mid >> 6] |= (1ull << (uint32_t)(mid & 63));
+            }
+        }
+    }
+    int32_t avail = 0;
+    for (int w = 0; w < 4; w++) {
+        avail += __builtin_popcountll(avail_mask[w]);
+    }
+    static int32_t s_last_avail = -1;
+    static int32_t s_last_parties = -1;
+    if (avail != s_last_avail || open_parties != s_last_parties) {
+        s_last_avail = avail;
+        s_last_parties = open_parties;
+        LOG("[ff6-rage] available=%d/%d (open_parties=%d)\n", avail, FF6_RAGE_TOTAL, open_parties);
+    }
+    return avail;
+}
+
+static int ff6_query_veldt_state(Cpu *c, uint64_t *out_bf) {
+    if (out_bf) *out_bf = 0;
     if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return 0;
     uint64_t fn_addr = ff_pr_active_profile()->beast_field_instance;
     if (!fn_addr) return 0;
@@ -1510,6 +1578,7 @@ static int ff6_query_in_veldt(Cpu *c) {
     uint64_t bf = c->x[0];
     *c = sv;
     if (bf < 0x10000ull || bf >= 0x8000000000ull || (bf & 7ull) != 0) return 0;
+    if (out_bf) *out_bf = bf;
     int32_t attr = (int32_t)LD32(bf + 0x38);  // currentFootAttributeType
     int in_v = 0;
     GuestFn is_bf = ff_resolve_addr(0x7102e571c0ull);
@@ -1541,9 +1610,14 @@ static void ff6_rage_refresh(Cpu *c) {
     }
     PrismRageSnapshot snap;
     memset(&snap, 0, sizeof(snap));
-    snap.learned = ff6_collect_learned_rages(NULL);
+    uint64_t learned_mask[4] = {0, 0, 0, 0};
+    snap.learned = ff6_collect_learned_rages(learned_mask);
     snap.total = FF6_RAGE_TOTAL;
-    snap.in_veldt = (uint8_t)ff6_query_in_veldt(c);
+    uint64_t bf = 0;
+    snap.in_veldt = (uint8_t)ff6_query_veldt_state(c, &bf);
+    if (bf) {
+        snap.available = ff6_count_available_rages(bf, learned_mask);
+    }
     snap.valid = 1u;
     prism_rage_set_snapshot(&snap);
 }

@@ -1321,10 +1321,17 @@ void draw_treasure_badge(VkExtent2D extent) {
                                "Bestiary: %d/%d", bsnap.found, bsnap.total);
         }
         if (veldt_ok) {
-            bool done = rsnap.learned >= rsnap.total;
-            ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
-                                    : ImVec4(0.42f, 0.92f, 0.74f, 1.0f),
-                               "Rages: %d/%d", rsnap.learned, rsnap.total);
+            if (rsnap.available > 0 && rsnap.available < rsnap.total) {
+                bool done = rsnap.learned >= rsnap.available;
+                ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
+                                        : ImVec4(0.42f, 0.92f, 0.74f, 1.0f),
+                                   "Rages: %d/%d (%d)", rsnap.learned, rsnap.available, rsnap.total);
+            } else {
+                bool done = rsnap.learned >= rsnap.total;
+                ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
+                                        : ImVec4(0.42f, 0.92f, 0.74f, 1.0f),
+                                   "Rages: %d/%d", rsnap.learned, rsnap.total);
+            }
         }
     }
     ImGui::End();

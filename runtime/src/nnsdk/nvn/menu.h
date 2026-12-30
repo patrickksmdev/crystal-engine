@@ -148,6 +148,7 @@ typedef struct {
 
 typedef struct {
     int32_t learned;
+    int32_t available;  // FF6: distinct Rages unlocked in BeastFieldEncount (0 if unavailable)
     int32_t total;
     uint8_t in_veldt;
     uint8_t valid;

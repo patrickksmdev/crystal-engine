@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Host / Plugin Decoupling (`menu.h` / `PrismPlugin`):** moved FF I–VI specific setting getters, status icon enums, and overlay snapshot structs (`PrismEnemyAtbEntry`, `PrismTreasureSnapshot`, `PrismBestiarySnapshot`, `PrismRageSnapshot`) out of generic `runtime/src/nnsdk/nvn/menu.h` into `runtime/src/plugins/ff_pr/ff_pr_api.h`, and replaced the direct `prism_enemy_atb_clear()` call in `menu.cpp` with `PrismPlugin::on_battle_timeout`.
 - **Optional Built-In Plugin Build Flag (`CMakeLists.txt`):** added `PRISM_ENABLE_PLUGIN_FF_PR` (default `ON`) to control compilation of `runtime/src/plugins/ff_pr/`.
+- **FF PR Hook Helpers & Initial Split (`ff_pr_internal.h` / `ff_pr_hooks_ff5.c`):** added shared `FfPrGame` enum, `ff_pr_is_game()`, guest pointer validation helpers, and `FF_PR_CACHE_ORIG` / `FF_PR_CACHE_ADDR` macros in `runtime/src/plugins/ff_pr/ff_pr_internal.h`, replaced literal `strcmp(g_game_profile->id, "ffX")` checks in `ff_pr_hooks.c`, cached previously uncached `dlsym` lookups, and extracted the FF V gameplay hooks into `runtime/src/plugins/ff_pr/ff_pr_hooks_ff5.c`.
+
+### Added
+- **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior.
 
 ## [1.1.0] - 2026-12-30
 

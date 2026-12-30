@@ -18,6 +18,20 @@ MASTER_PATH = "/games/crystal-recomp/games/ff6/romfs/Data/StreamingAssets/aa/Swi
 MSG_PATH = "/games/crystal-recomp/games/ff6/romfs/Data/StreamingAssets/aa/Switch/message_switch_assets_all.bundle"
 OUT_PATH = os.path.join(HERE, "..", "runtime", "src", "plugins", "ff_pr", "ff6_rage_info.h")
 
+# Verified from FF6 Switch master_assets_all.bundle condition table + Il2CppDumper ConditionType
+INIT_COND_NAMES = {
+    33: "Invisible",
+    88: "Poison",
+    89: "Darkness",
+    90: "Sap",
+    91: "Berserk",
+    92: "Reflect",
+    93: "Protect",
+    94: "Shell",
+    95: "Haste",
+    96: "Float",
+}
+
 EXCLUDED_RAGE_MIDS = {56, 65, 188}
 
 # FF6 AttributeType enum names (verified from Il2CppDumper Last.Defaine.AttributeType)
@@ -111,11 +125,26 @@ def main():
             if len(r) > max(ci_g, ci_a, ci_v) and r[ci_g].isdigit() and r[ci_a].isdigit() and r[ci_v].isdigit():
                 ag_map.setdefault(int(r[ci_g]), {})[int(r[ci_a])] = int(r[ci_v])
 
+    # condition_group (big table containing 3935,903,93,1,0): group_id -> list[condition_id]
+    raw_mb = mb.decode("latin-1")
+    cg_map = {}
+    cg_idx = raw_mb.find("id,group_id,condition_id,type_id,invocation_rate")
+    if cg_idx >= 0:
+        cg_end = raw_mb.find("\n", cg_idx)
+        for line in raw_mb[cg_end + 1:].splitlines():
+            parts = line.split(",")
+            if len(parts) < 5 or not parts[0].isdigit() or not parts[1].isdigit() or not parts[2].isdigit():
+                if parts and parts[0].strip() and not parts[0].strip().isdigit():
+                    break
+                continue
+            cg_map.setdefault(int(parts[1]), []).append(int(parts[2]))
+
     # Monster table
     mon_rows = find_csv(mb, "id,mes_id_name,cursor_x_position")
     mh = mon_rows[0]
     ci_id = mh.index("id")
     ci_name = mh.index("mes_id_name")
+    ci_init_cond = mh.index("initial_condition")
     ci_rage_grp = mh.index("rage_ability_random_group_id")
     ci_res_attr = mh.index("resistance_attribute")
 
@@ -159,11 +188,21 @@ def main():
             elif val == 4:
                 absorb.append(ename)
 
+        ic_id = int(r[ci_init_cond]) if r[ci_init_cond].isdigit() else 0
+        statuses = []
+        seen_st = set()
+        for cid in cg_map.get(ic_id, []):
+            sname = INIT_COND_NAMES.get(cid)
+            if sname and sname not in seen_st:
+                seen_st.add(sname)
+                statuses.append(sname)
+
         entries.append((
             mid,
             act_attr_mask,
             mname,
             actions_str,
+            ", ".join(statuses),
             ", ".join(weak),
             ", ".join(resist),
             ", ".join(immune),
@@ -183,6 +222,7 @@ def main():
         "    uint32_t action_attr_mask;",
         "    const char *name;",
         "    const char *actions;",
+        "    const char *statuses;",
         "    const char *weak;",
         "    const char *resist;",
         "    const char *immune;",
@@ -191,10 +231,11 @@ def main():
         "",
         f"static const Ff6RageInfoEntry k_ff6_rage_info[{len(entries)}] = {{",
     ]
-    for mid, act_attr_mask, mname, actions_str, weak, resist, immune, absorb in entries:
+    for mid, act_attr_mask, mname, actions_str, statuses_str, weak, resist, immune, absorb in entries:
         lines.append(
             f'    {{{mid}, 0x{act_attr_mask:x}u, "{c_escape(mname)}", "{c_escape(actions_str)}", '
-            f'"{c_escape(weak)}", "{c_escape(resist)}", "{c_escape(immune)}", "{c_escape(absorb)}"}},'
+            f'"{c_escape(statuses_str)}", "{c_escape(weak)}", "{c_escape(resist)}", '
+            f'"{c_escape(immune)}", "{c_escape(absorb)}"}},'
         )
     lines.append("};")
     lines.append(f"static const int k_ff6_rage_info_count = {len(entries)};")

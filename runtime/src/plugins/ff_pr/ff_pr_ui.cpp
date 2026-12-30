@@ -1427,6 +1427,9 @@ static void draw_ff6_rage_preview(VkExtent2D extent) {
                          ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
         ImGui::TextColored(ImVec4(0.45f, 0.94f, 0.74f, 1.0f), "Rage: %s", info->name);
         ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 0.96f), "%s", info->actions);
+        if (info->statuses[0]) {
+            ImGui::TextColored(ImVec4(0.45f, 0.86f, 1.00f, 0.98f), "Status: %s", info->statuses);
+        }
         if (info->weak[0]) {
             ImGui::TextColored(ImVec4(1.00f, 0.72f, 0.34f, 0.98f), "Weak: %s", info->weak);
         }

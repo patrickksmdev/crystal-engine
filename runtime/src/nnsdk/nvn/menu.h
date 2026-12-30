@@ -50,6 +50,7 @@ bool prism_menu_libra_bestiary(void);
 bool prism_menu_enemy_weak(void);
 bool prism_menu_enemy_loot(void);
 bool prism_menu_enemy_blue(void);
+bool prism_menu_enemy_rage(void);
 bool prism_menu_enemy_status(void);
 bool prism_menu_skip_logos(void);
 bool prism_menu_treasure_overlay(void);
@@ -119,6 +120,7 @@ typedef struct {
     uint8_t chanting; // currently chanting/casting
     uint8_t scanned;  // 1 if revealed (or require_libra is OFF)
     uint8_t has_blue_magic; // 1 if enemy can teach Blue Magic (FF5) / Lore (FF6)
+    uint8_t has_rage;       // FF6: 1 if Rage not yet learned by Gau, 2 if learned, 0 otherwise
     uint8_t in_bestiary; // 1 if enemy is already registered in PictureBook/Bestiary
     uint8_t stolen;   // 1 if Steal already succeeded on this enemy in the current battle
     uint8_t status_count;
@@ -144,10 +146,19 @@ typedef struct {
     uint8_t valid;
 } PrismBestiarySnapshot;
 
+typedef struct {
+    int32_t learned;
+    int32_t total;
+    uint8_t in_veldt;
+    uint8_t valid;
+} PrismRageSnapshot;
+
 void prism_treasure_set_snapshot(const PrismTreasureSnapshot *snap);
 void prism_treasure_clear(void);
 void prism_bestiary_set_snapshot(const PrismBestiarySnapshot *snap);
 void prism_bestiary_clear(void);
+void prism_rage_set_snapshot(const PrismRageSnapshot *snap);
+void prism_rage_clear(void);
 
 void prism_enemy_atb_set_snapshot(const PrismEnemyAtbEntry *entries, int count);
 void prism_enemy_atb_clear(void);

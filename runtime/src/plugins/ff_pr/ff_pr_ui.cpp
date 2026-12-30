@@ -41,6 +41,7 @@ std::atomic<bool> g_enemy_weak{false};           // FF1-FF6: show enemy elementa
 std::atomic<bool> g_enemy_status{false};         // FF1-FF6: show enemy active status icons
 std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/drop items
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
+std::atomic<bool> g_enemy_rage{false};           // FF6: indicate unlearned Gau Rage enemies + Veldt counter
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
@@ -57,6 +58,8 @@ std::mutex g_treasure_mu;
 PrismTreasureSnapshot g_treasure_snap{};
 std::mutex g_bestiary_mu;
 PrismBestiarySnapshot g_bestiary_snap{};
+std::mutex g_rage_mu;
+PrismRageSnapshot g_rage_snap{};
 std::mutex g_atb_mu;
 PrismEnemyAtbEntry g_atb_entries[PRISM_MAX_ENEMY_ATB];
 int g_atb_count = 0;
@@ -442,6 +445,8 @@ void load_setting(const std::string& key, const char* val) {
         g_enemy_loot.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_blue") {
         g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "enemy_rage") {
+        g_enemy_rage.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_missable") {
         g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
@@ -484,6 +489,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enemy_status=%d\n", g_enemy_status.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "enemy_rage=%d\n", g_enemy_rage.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -530,6 +536,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(false, std::memory_order_release);
             g_enemy_loot.store(false, std::memory_order_release);
             g_enemy_blue.store(false, std::memory_order_release);
+            g_enemy_rage.store(false, std::memory_order_release);
             g_enemy_missable.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
@@ -560,6 +567,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(has_status, std::memory_order_release);
             g_enemy_loot.store(has_loot, std::memory_order_release);
             g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_enemy_rage.store(false, std::memory_order_release);
             g_enemy_missable.store(false, std::memory_order_release);
             g_treasure_overlay.store(false, std::memory_order_release);
             g_bestiary_overlay.store(false, std::memory_order_release);
@@ -577,6 +585,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_enemy_status.store(has_status, std::memory_order_release);
             g_enemy_loot.store(has_loot, std::memory_order_release);
             g_enemy_blue.store(has_blue, std::memory_order_release);
+            g_enemy_rage.store(strcmp(g_game_profile->id, "ff6") == 0, std::memory_order_release);
             g_enemy_missable.store(has_missable, std::memory_order_release);
             g_treasure_overlay.store(has_treasure, std::memory_order_release);
             g_bestiary_overlay.store(has_bestiary, std::memory_order_release);
@@ -845,6 +854,17 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     &enemy_blue, false, fonts, scale,
                     strcmp(g_game_profile->id, "ff1") != 0 || ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
                 g_enemy_blue.store(enemy_blue, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+        }
+        if (strcmp(g_game_profile->id, "ff6") == 0) {
+            bool enemy_rage = g_enemy_rage.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##enemy_rage",
+                    "Show Rage (Gau) Indicator & Veldt Counter",
+                    "Display an emerald marker on enemies whose Rage Gau has not learned yet, and show Rages X/252 when on the Veldt.",
+                    &enemy_rage, false, fonts, scale, ff_pr_active_profile()->beast_field_instance != 0)) {
+                g_enemy_rage.store(enemy_rage, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -1139,6 +1159,7 @@ bool has_enemy_overlay() {
         !g_enemy_status.load(std::memory_order_relaxed) &&
         !g_enemy_loot.load(std::memory_order_relaxed) &&
         !g_enemy_blue.load(std::memory_order_relaxed) &&
+        !g_enemy_rage.load(std::memory_order_relaxed) &&
         !g_enemy_missable.load(std::memory_order_relaxed)) {
         return false;
     }
@@ -1210,8 +1231,12 @@ void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
 void draw_treasure_badge(VkExtent2D extent) {
     PrismTreasureSnapshot snap;
     PrismBestiarySnapshot bsnap;
+    PrismRageSnapshot rsnap;
     const bool show_tr = g_treasure_overlay.load(std::memory_order_relaxed);
     const bool show_bs = g_bestiary_overlay.load(std::memory_order_relaxed);
+    const bool show_rage = g_enemy_rage.load(std::memory_order_relaxed) &&
+                           g_game_profile && g_game_profile->id &&
+                           strcmp(g_game_profile->id, "ff6") == 0;
     {
         std::lock_guard lock(g_treasure_mu);
         snap = g_treasure_snap;
@@ -1220,9 +1245,14 @@ void draw_treasure_badge(VkExtent2D extent) {
         std::lock_guard lock(g_bestiary_mu);
         bsnap = g_bestiary_snap;
     }
+    {
+        std::lock_guard lock(g_rage_mu);
+        rsnap = g_rage_snap;
+    }
     const bool tr_ok = show_tr && snap.valid;
     const bool bs_ok = show_bs && bsnap.valid && bsnap.total > 0;
-    if (!tr_ok && !bs_ok) return;
+    const bool veldt_ok = show_rage && rsnap.valid && rsnap.in_veldt && rsnap.total > 0;
+    if (!tr_ok && !bs_ok && !veldt_ok) return;
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
     ImGui::SetNextWindowPos(ImVec2(pad, pad), ImGuiCond_Always, ImVec2(0.0f, 0.0f));
@@ -1251,14 +1281,26 @@ void draw_treasure_badge(VkExtent2D extent) {
                               : "";
         if (area_name[0]) {
             ImGui::TextColored(ImVec4(0.86f, 0.89f, 0.94f, 0.95f), "%s", area_name);
+            if (veldt_ok) {
+                ImGui::SameLine(0.0f, 6.0f * scale);
+                prism_ui::draw_badge("VELDT", IM_COL32(42, 200, 145, 52),
+                                       IM_COL32(110, 240, 190, 255), scale, 0.78f);
+            }
             if (is_missable) {
                 ImGui::SameLine(0.0f, 6.0f * scale);
                 prism_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
                                        IM_COL32(255, 198, 92, 255), scale, 0.78f);
             }
-        } else if (is_missable) {
-            prism_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
-                                   IM_COL32(255, 198, 92, 255), scale, 0.78f);
+        } else if (veldt_ok || is_missable) {
+            if (veldt_ok) {
+                prism_ui::draw_badge("VELDT", IM_COL32(42, 200, 145, 52),
+                                       IM_COL32(110, 240, 190, 255), scale, 0.78f);
+                if (is_missable) ImGui::SameLine(0.0f, 6.0f * scale);
+            }
+            if (is_missable) {
+                prism_ui::draw_badge("! MISSABLE", IM_COL32(255, 158, 42, 48),
+                                       IM_COL32(255, 198, 92, 255), scale, 0.78f);
+            }
         }
         if (tr_ok && snap.chests_total > 0) {
             bool done = snap.chests_opened >= snap.chests_total;
@@ -1277,6 +1319,12 @@ void draw_treasure_badge(VkExtent2D extent) {
             ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
                                     : ImVec4(0.76f, 0.68f, 0.98f, 1.0f),
                                "Bestiary: %d/%d", bsnap.found, bsnap.total);
+        }
+        if (veldt_ok) {
+            bool done = rsnap.learned >= rsnap.total;
+            ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
+                                    : ImVec4(0.42f, 0.92f, 0.74f, 1.0f),
+                               "Rages: %d/%d", rsnap.learned, rsnap.total);
         }
     }
     ImGui::End();
@@ -1303,10 +1351,13 @@ void draw_enemy_overlays(VkExtent2D extent) {
                            g_game_profile && g_game_profile->id &&
                            (strcmp(g_game_profile->id, "ff5") == 0 ||
                             strcmp(g_game_profile->id, "ff6") == 0);
+    const bool show_rage = g_enemy_rage.load(std::memory_order_relaxed) &&
+                           g_game_profile && g_game_profile->id &&
+                           strcmp(g_game_profile->id, "ff6") == 0;
     const bool show_missable = g_enemy_missable.load(std::memory_order_relaxed) &&
                                g_game_profile && g_game_profile->id &&
                                strcmp(g_game_profile->id, "ff1") != 0;
-    if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue && !show_missable) return;
+    if (!show_atb && !show_hp && !show_weak && !show_status && !show_loot && !show_blue && !show_rage && !show_missable) return;
     PrismEnemyAtbEntry local[PRISM_MAX_ENEMY_ATB];
     int count = 0;
     {
@@ -1421,6 +1472,20 @@ void draw_enemy_overlays(VkExtent2D extent) {
             ImU32 edge = unlearned ? IM_COL32(215, 242, 255, 255) : IM_COL32(175, 180, 190, 200);
             dl->AddConvexPolyFilled(pts, 4, fill);
             dl->AddPolyline(pts, 4, edge, ImDrawFlags_Closed, 1.25f * scale);
+        }
+        if (show_rage && e.has_rage != 0) {
+            const bool unlearned = (e.has_rage == 1);
+            const float r = 5.0f * scale;
+            const float left_shift = (show_blue && e.has_blue_magic != 0) ? (14.0f * scale) : 0.0f;
+            const float ox = cx - bar_w * 0.5f - pad - r - 4.0f * scale - left_shift;
+            const float oy = blue_anchor_y + (hp_h * 0.5f);
+            ImVec2 bmin(ox - r, oy - r);
+            ImVec2 bmax(ox + r, oy + r);
+            ImU32 fill = unlearned ? IM_COL32(42, 205, 145, 245) : IM_COL32(105, 118, 115, 190);
+            ImU32 edge = unlearned ? IM_COL32(210, 255, 238, 255) : IM_COL32(165, 178, 174, 185);
+            dl->AddRectFilled(bmin, bmax, fill, 2.0f * scale);
+            dl->AddRect(bmin, bmax, edge, 2.0f * scale, 0, 1.2f * scale);
+            bx0 = std::min(bx0, ox - r);
         }
         if (show_missable && e.monster_id > 0 && !e.in_bestiary &&
             ff_is_missable_monster(g_game_profile->id, e.monster_id)) {
@@ -1844,6 +1909,11 @@ bool prism_menu_enemy_blue(void) {
     return g_enemy_blue.load(std::memory_order_relaxed);
 }
 
+bool prism_menu_enemy_rage(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_enemy_rage.load(std::memory_order_relaxed);
+}
+
 bool prism_menu_treasure_overlay(void) {
     prism_menu_ensure_settings_loaded();
     return g_treasure_overlay.load(std::memory_order_relaxed);
@@ -1916,6 +1986,20 @@ void prism_bestiary_set_snapshot(const PrismBestiarySnapshot* snap) {
 void prism_bestiary_clear(void) {
     std::lock_guard lock(g_bestiary_mu);
     g_bestiary_snap = {};
+}
+
+void prism_rage_set_snapshot(const PrismRageSnapshot* snap) {
+    std::lock_guard lock(g_rage_mu);
+    if (!snap) {
+        g_rage_snap = {};
+        return;
+    }
+    g_rage_snap = *snap;
+}
+
+void prism_rage_clear(void) {
+    std::lock_guard lock(g_rage_mu);
+    g_rage_snap = {};
 }
 
 }  // extern "C"

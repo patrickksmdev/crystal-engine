@@ -437,6 +437,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .monster_get_id = 0x7102e947a0ull,
         .picbook_instance = 0x7102c3e390ull,
         .picbook_get_books = 0x7102c3e480ull,
+        .beast_field_instance = 0x7102e57030ull,
         .scan_target_off = 0x78u,
         .enemy_master_off = 0x60u,
         .weak_vtable_off = 0x348u,

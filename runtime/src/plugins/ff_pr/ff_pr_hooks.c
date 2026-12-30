@@ -1429,6 +1429,125 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
     return 0;
 }
 
+// FF6 Rage (Rampage): ability_id 800..1054 maps directly to monster_id = ability_id - 799
+// (252 valid Rages; monster IDs 56, 65, and 188 have no Rage ability entry).
+#define FF6_RAGE_TOTAL 252
+
+static inline int ff6_is_rage_monster(int32_t mid) {
+    return mid >= 1 && mid <= 255 && mid != 56 && mid != 65 && mid != 188;
+}
+
+static int32_t ff6_collect_learned_rages(uint64_t out_mask[4]) {
+    if (out_mask) {
+        out_mask[0] = out_mask[1] = out_mask[2] = out_mask[3] = 0;
+    }
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return 0;
+    if (g_user_data_mgr < 0x10000ull || g_user_data_mgr >= 0x8000000000ull) return 0;
+    uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
+    if (ch_list < 0x10000ull || ch_list >= 0x8000000000ull) return 0;
+    uint64_t ch_items = LD64(ch_list + 0x10);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
+    if (ch_items < 0x10000ull || ch_items >= 0x8000000000ull || ch_cnt <= 0 || ch_cnt > 32) return 0;
+    uint64_t mask[4] = {0, 0, 0, 0};
+    int32_t count = 0;
+    for (int32_t ci = 0; ci < ch_cnt; ci++) {
+        uint64_t ch = LD64(ch_items + 0x20 + (uint64_t)ci * 8);
+        if (ch < 0x10000ull || ch >= 0x8000000000ull) continue;
+        uint64_t ab_list = LD64(ch + 0x10);  // FF6: ownedAbilityList @ +0x10
+        if (ab_list < 0x10000ull || ab_list >= 0x8000000000ull) continue;
+        uint64_t ab_items = LD64(ab_list + 0x10);
+        int32_t n = (int32_t)LD32(ab_list + 0x18);
+        if (ab_items < 0x10000ull || ab_items >= 0x8000000000ull || n <= 0 || n > 512) continue;
+        for (int32_t ai = 0; ai < n; ai++) {
+            uint64_t oa = LD64(ab_items + 0x20 + (uint64_t)ai * 8);
+            if (oa < 0x10000ull || oa >= 0x8000000000ull) continue;
+            uint64_t sd = LD64(oa + 0x20);
+            if (sd < 0x10000ull || sd >= 0x8000000000ull) continue;
+            int32_t aid = (int32_t)LD32(sd + 0x10);
+            int32_t slv = (int32_t)LD32(sd + 0x18);
+            if (aid < 800 || aid > 1054) continue;
+            // FF6 PR pre-populates all 252 Rages in ownedAbilityList with skillLevel=0;
+            // only entries with skillLevel > 0 are actually learned.
+            if (slv <= 0) continue;
+            int32_t mid = aid - 799;
+            if (!ff6_is_rage_monster(mid)) continue;
+            uint64_t bit = 1ull << (uint32_t)(mid & 63);
+            if ((mask[mid >> 6] & bit) == 0) {
+                mask[mid >> 6] |= bit;
+                count++;
+            }
+        }
+    }
+    static int32_t s_last_count = -1;
+    if (count != s_last_count) {
+        s_last_count = count;
+        LOG("[ff6-rage] learned=%d/%d\n", count, FF6_RAGE_TOTAL);
+    }
+    if (out_mask) {
+        out_mask[0] = mask[0];
+        out_mask[1] = mask[1];
+        out_mask[2] = mask[2];
+        out_mask[3] = mask[3];
+    }
+    return count;
+}
+
+static uint8_t ff6_has_rage(int32_t mid, const uint64_t learned_mask[4]) {
+    if (!ff6_is_rage_monster(mid)) return 0;
+    return (learned_mask[mid >> 6] & (1ull << (uint32_t)(mid & 63))) ? 2 : 1;
+}
+
+static int ff6_query_in_veldt(Cpu *c) {
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return 0;
+    uint64_t fn_addr = ff_pr_active_profile()->beast_field_instance;
+    if (!fn_addr) return 0;
+    GuestFn get_inst = ff_resolve_addr(fn_addr);
+    if (!get_inst) return 0;
+    Cpu sv = *c;
+    c->x[0] = 0;
+    c->pc = fn_addr;
+    get_inst(c);
+    uint64_t bf = c->x[0];
+    *c = sv;
+    if (bf < 0x10000ull || bf >= 0x8000000000ull || (bf & 7ull) != 0) return 0;
+    int32_t attr = (int32_t)LD32(bf + 0x38);  // currentFootAttributeType
+    int in_v = 0;
+    GuestFn is_bf = ff_resolve_addr(0x7102e571c0ull);
+    if (is_bf) {
+        Cpu sv2 = *c;
+        c->x[0] = bf;
+        c->x[1] = 0;
+        c->pc = 0x7102e571c0ull;
+        is_bf(c);
+        in_v = (int)(c->x[0] & 1);
+        *c = sv2;
+    } else {
+        in_v = (attr == 31 || attr == 32) ? 1 : 0;
+    }
+    static int s_last_attr = -999;
+    static int s_last_inv = -1;
+    if (attr != s_last_attr || in_v != s_last_inv) {
+        s_last_attr = attr;
+        s_last_inv = in_v;
+        LOG("[ff6-rage] veldt=%d attr=%d bf=0x%llx\n", in_v, attr, (unsigned long long)bf);
+    }
+    return in_v;
+}
+
+static void ff6_rage_refresh(Cpu *c) {
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) {
+        prism_rage_clear();
+        return;
+    }
+    PrismRageSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.learned = ff6_collect_learned_rages(NULL);
+    snap.total = FF6_RAGE_TOTAL;
+    snap.in_veldt = (uint8_t)ff6_query_in_veldt(c);
+    snap.valid = 1u;
+    prism_rage_set_snapshot(&snap);
+}
+
 static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     switch (ctype) {
     case 4:   return PRISM_ST_NONE;      // Dying / Near Fatal (HP bar already turns red)
@@ -1690,7 +1809,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     ff_battle_se_mark_active();
     if (!prism_menu_enemy_atb() && !prism_menu_enemy_hp() &&
         !prism_menu_enemy_weak() && !prism_menu_enemy_loot() &&
-        !prism_menu_enemy_blue() && !prism_menu_debug_overlay()) return;
+        !prism_menu_enemy_blue() && !prism_menu_enemy_rage() &&
+        !prism_menu_debug_overlay()) return;
 
     GuestFn cam_get_all = ff_resolve_addr(ff_pr_active_profile()->cam_get_main);
     GuestFn cam_w2s     = ff_resolve_addr(ff_pr_active_profile()->cam_world_to_screen);
@@ -1757,6 +1877,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     PrismEnemyAtbEntry out[PRISM_MAX_ENEMY_ATB];
     int out_n = 0;
     uint32_t learned_blue_mask = prism_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
+    uint64_t learned_rage_mask[4] = {0, 0, 0, 0};
+    const int want_rage = (g_game_profile && g_game_profile->id &&
+                           strcmp(g_game_profile->id, "ff6") == 0 &&
+                           prism_menu_enemy_rage());
+    if (want_rage) {
+        ff6_collect_learned_rages(learned_rage_mask);
+    }
     for (int32_t i = 0; i < count && out_n < PRISM_MAX_ENEMY_ATB; i++) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
@@ -1806,7 +1933,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
         uint8_t scanned = 1;
         int32_t enemy_mid = 0;
-        if (prism_menu_require_libra() || prism_menu_enemy_blue()) {
+        if (prism_menu_require_libra() || prism_menu_enemy_blue() || want_rage) {
             enemy_mid = ff_get_enemy_monster_id(c, unit);
         }
         if (prism_menu_require_libra()) {
@@ -2014,6 +2141,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].scanned = scanned;
         out[out_n].has_blue_magic = (prism_menu_enemy_blue() && enemy_mid > 0)
                                         ? ff_has_blue_magic(enemy_mid, learned_blue_mask) : 0;
+        out[out_n].has_rage = (want_rage && enemy_mid > 0)
+                                  ? ff6_has_rage(enemy_mid, learned_rage_mask) : 0;
         out[out_n].in_bestiary = (out[out_n].monster_id > 0)
                                      ? (uint8_t)ff_is_monster_in_bestiary(c, out[out_n].monster_id) : 0;
         out_n++;
@@ -2951,6 +3080,9 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
         }
         ff_treasure_refresh(c, udm, 0);
         ff_bestiary_refresh(c, udm, 0);
+        if (strcmp(game_id, "ff6") == 0) {
+            ff6_rage_refresh(c);
+        }
     }
 }
 
@@ -3780,6 +3912,12 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
         ff5_update_intro_turbo_pause(g_user_data_mgr);
+        if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+            static uint32_t s_rage_tick = 0;
+            if ((s_rage_tick++ % 15u) == 0u) {
+                ff6_rage_refresh(c);
+            }
+        }
     }
     orig(c);
 }

@@ -37,6 +37,10 @@ if [ -f "$ROOT/tools/linux/prism-recomp.png" ]; then
     install -m 644 "$ROOT/tools/linux/prism-recomp.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/prism-recomp.png"
     ln -sf prism-recomp.png "$APPDIR/.DirIcon"
 fi
+if [ -f "$ROOT/tools/linux/io.github.patrickksmdev.PrismRecomp.appdata.xml" ]; then
+    mkdir -p "$APPDIR/usr/share/metainfo"
+    install -m 644 "$ROOT/tools/linux/io.github.patrickksmdev.PrismRecomp.appdata.xml" "$APPDIR/usr/share/metainfo/io.github.patrickksmdev.PrismRecomp.appdata.xml"
+fi
 if [ -f "$ROOT/recomplauncher.json" ]; then
     install -m 644 "$ROOT/recomplauncher.json" "$APPDIR/recomplauncher.json"
 fi

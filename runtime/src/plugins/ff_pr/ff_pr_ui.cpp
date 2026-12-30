@@ -5,6 +5,7 @@
 #include "game_profile.h"
 #include "plugins/ff_pr/missable_data.h"
 #include "plugins/ff_pr/missable_monsters.h"
+#include "plugins/ff_pr/ff6_rage_info.h"
 #include "nnsdk/nvn/menu.h"
 
 #include <algorithm>
@@ -45,6 +46,8 @@ std::atomic<bool> g_enemy_rage{false};           // FF6: indicate unlearned Gau 
 std::atomic<bool> g_ff6_veldt_skip_done{false};  // FF6: skip Veldt packs with no unlearned Rages
 std::atomic<bool> g_ff6_veldt_learn_all{false};  // FF6: learn Rages from all Veldt fights while Gau is away
 std::atomic<bool> g_ff6_veldt_instant_return{false}; // FF6: fill Gau ATB instantly when he returns on the Veldt
+std::atomic<bool> g_ff6_rage_preview{false};     // FF6: show compact Rage action/element tooltip in battle
+std::atomic<int32_t> g_ff6_selected_rage_mid{0};
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
@@ -456,6 +459,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_veldt_learn_all.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_veldt_instant_return") {
         g_ff6_veldt_instant_return.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_rage_preview") {
+        g_ff6_rage_preview.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_missable") {
         g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
@@ -502,6 +507,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_veldt_skip_done=%d\n", g_ff6_veldt_skip_done.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_veldt_learn_all=%d\n", g_ff6_veldt_learn_all.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_veldt_instant_return=%d\n", g_ff6_veldt_instant_return.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_rage_preview=%d\n", g_ff6_rage_preview.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -877,6 +883,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     "Display an emerald marker on enemies whose Rage Gau has not learned yet, and show Rages X/252 when on the Veldt.",
                     &enemy_rage, false, fonts, scale, ff_pr_active_profile()->beast_field_instance != 0)) {
                 g_enemy_rage.store(enemy_rage, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+            bool rage_prev = g_ff6_rage_preview.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##ff6_rage_preview",
+                    "Show Rage Preview Tooltip",
+                    "Display a compact card with the highlighted Rage's actions and elemental profile in battle.",
+                    &rage_prev, false, fonts, scale, false)) {
+                g_ff6_rage_preview.store(rage_prev, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -1378,7 +1393,60 @@ void draw_treasure_badge(VkExtent2D extent) {
     ImGui::PopStyleColor(2);
 }
 
+static const Ff6RageInfoEntry* ff6_find_rage_info(int32_t mid) {
+    int lo = 0, hi = k_ff6_rage_info_count - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) >> 1;
+        int32_t cur = (int32_t)k_ff6_rage_info[m].mid;
+        if (cur == mid) return &k_ff6_rage_info[m];
+        if (cur < mid) lo = m + 1;
+        else hi = m - 1;
+    }
+    return nullptr;
+}
+
+static void draw_ff6_rage_preview(VkExtent2D extent) {
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return;
+    if (!g_ff6_rage_preview.load(std::memory_order_relaxed)) return;
+    const int32_t mid = g_ff6_selected_rage_mid.load(std::memory_order_relaxed);
+    if (mid <= 0) return;
+    const Ff6RageInfoEntry* info = ff6_find_rage_info(mid);
+    if (!info) return;
+
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, 16.0f * scale),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.11f, 0.88f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.80f, 0.58f, 0.85f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 7.0f * scale));
+    if (ImGui::Begin("##prism_ff6_rage_preview", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextColored(ImVec4(0.45f, 0.94f, 0.74f, 1.0f), "Rage: %s", info->name);
+        ImGui::TextColored(ImVec4(0.92f, 0.94f, 0.98f, 0.96f), "%s", info->actions);
+        if (info->weak[0]) {
+            ImGui::TextColored(ImVec4(1.00f, 0.72f, 0.34f, 0.98f), "Weak: %s", info->weak);
+        }
+        if (info->resist[0]) {
+            ImGui::TextColored(ImVec4(0.56f, 0.80f, 1.00f, 0.95f), "Resist: %s", info->resist);
+        }
+        if (info->immune[0]) {
+            ImGui::TextColored(ImVec4(0.76f, 0.80f, 0.88f, 0.95f), "Immune: %s", info->immune);
+        }
+        if (info->absorb[0]) {
+            ImGui::TextColored(ImVec4(0.42f, 0.92f, 0.52f, 0.98f), "Absorb: %s", info->absorb);
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+}
+
 void draw_enemy_overlays(VkExtent2D extent) {
+    draw_ff6_rage_preview(extent);
     const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed) &&
                           g_game_profile && ff_pr_active_profile()->atb_update_gauge != 0;
     const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
@@ -1973,6 +2041,19 @@ bool prism_menu_ff6_veldt_learn_all(void) {
 bool prism_menu_ff6_veldt_instant_return(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_veldt_instant_return.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_rage_preview(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_rage_preview.load(std::memory_order_relaxed);
+}
+
+int32_t prism_menu_get_selected_rage_mid(void) {
+    return g_ff6_selected_rage_mid.load(std::memory_order_relaxed);
+}
+
+void prism_menu_set_selected_rage_mid(int32_t mid) {
+    g_ff6_selected_rage_mid.store(mid, std::memory_order_relaxed);
 }
 
 bool prism_menu_treasure_overlay(void) {

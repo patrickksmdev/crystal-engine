@@ -3895,6 +3895,18 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
         }
         ff_set_selected_mask(mask, "desc");
         ff_set_selected_cond_mask(cmask, "desc");
+        int32_t rage_mid = 0;
+        if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0 &&
+            ff_is_guest_ptr(owned)) {
+            uint64_t sd = LD64(owned + 0x20ull);
+            if (ff_is_guest_ptr(sd)) {
+                int32_t aid = (int32_t)LD32(sd + 0x10ull);
+                if (aid >= 800 && aid <= 1054) {
+                    rage_mid = aid - 799;
+                }
+            }
+        }
+        prism_menu_set_selected_rage_mid(rage_mid);
     }
     orig(c);
 }
@@ -4014,6 +4026,7 @@ static void ff_item_reset_hook(Cpu *c, uint64_t addr) {
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->item_reset == addr) {
         __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+    prism_menu_set_selected_rage_mid(0);
         __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
         ff_set_selected_mask(0u, "item_reset");
         ff_set_selected_cond_mask(0u, "item_reset");
@@ -4027,6 +4040,7 @@ static void ff_ability_close_hook(Cpu *c, uint64_t addr) {
     extern void prism_menu_set_battle_ability_open(bool open);
     prism_menu_set_battle_ability_open(false);
     __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+    prism_menu_set_selected_rage_mid(0);
     // Do NOT clear g_ff_selected_attr_mask here: Close() fires when confirming
     // a skill to transition into enemy target selection, where we want the
     // Weak badge to remain visible. We clear in NormalInit / target Reset.
@@ -4102,6 +4116,7 @@ static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
     orig(c);
     if (prof && prof->battle_cmd_normal_init == addr) {
         __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+    prism_menu_set_selected_rage_mid(0);
         int32_t hovered_id = ff_read_hovered_cmd_id(self);
         if (hovered_id == 1) {
             uint64_t char_data = ff_is_guest_ptr(self) ? LD64(self + 0x50ull) : 0;
@@ -4142,6 +4157,7 @@ static void ff_target_reset_hook(Cpu *c, uint64_t addr) {
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->target_reset == addr) {
         __atomic_store_n(&g_ff_submenu_open, 0, __ATOMIC_RELAXED);
+    prism_menu_set_selected_rage_mid(0);
         __atomic_store_n(&g_ff_selected_src, FF_SEL_NONE, __ATOMIC_RELAXED);
         ff_set_selected_mask(0u, "target_reset");
         ff_set_selected_cond_mask(0u, "target_reset");

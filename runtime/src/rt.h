@@ -23,8 +23,31 @@ static inline void __attribute__((format(printf, 1, 2))) rt_log(const char *fmt,
     va_end(ap);
 }
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+void prism_crash_set_fatal(const char *msg);
+#ifdef __cplusplus
+}
+#endif
+
+static inline void __attribute__((noreturn, format(printf, 1, 2))) rt_fatal(const char *fmt, ...) {
+    char b[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        size_t len = (size_t)n < sizeof b ? (size_t)n : sizeof b - 1;
+        while (len > 0 && (b[len - 1] == '\n' || b[len - 1] == '\r')) b[--len] = '\0';
+        prism_crash_set_fatal(b);
+    }
+    rt_log("FATAL: %s\n", n > 0 ? b : "(unknown)");
+    abort();
+}
+
 #define LOG(...) rt_log(__VA_ARGS__)
-#define FATAL(...) do { rt_log("FATAL: " __VA_ARGS__); abort(); } while (0)
+#define FATAL(...) rt_fatal(__VA_ARGS__)
 
 // Guest address space layout (1:1 guest == host on Linux x86-64)
 #define GUEST_LO          0x7100000000ull

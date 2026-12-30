@@ -97,6 +97,18 @@ static void crash_append_u64_dec(char *dst, size_t cap, size_t *io_pos, uint64_t
     *io_pos = p;
 }
 
+static char g_crash_fatal_reason[512];
+
+void prism_crash_set_fatal(const char *msg) {
+    if (!msg) return;
+    size_t i = 0;
+    while (msg[i] && i + 1 < sizeof(g_crash_fatal_reason)) {
+        g_crash_fatal_reason[i] = msg[i];
+        i++;
+    }
+    g_crash_fatal_reason[i] = '\0';
+}
+
 static void crash_emit_report(int fd, int sig, siginfo_t *si, Cpu *c, uint64_t epoch, void **bt, int nbt) {
     const GameProfile *prof = g_game_profile;
     crash_write_str(fd, "\n=== PRISM RECOMP CRASH REPORT ===\n");
@@ -136,6 +148,25 @@ static void crash_emit_report(int fd, int sig, siginfo_t *si, Cpu *c, uint64_t e
     crash_write_u64_dec(fd, heap_cap >> 20);
     crash_write_str(fd, " MB\n");
 
+    if (g_crash_fatal_reason[0]) {
+        crash_write_str(fd, "fatal: ");
+        crash_write_str(fd, g_crash_fatal_reason);
+        crash_write_str(fd, "\n");
+    }
+    const char *exc_class = NULL, *exc_msg = NULL;
+    void *const *orig_bt = NULL;
+    int orig_nbt = 0;
+    extern void eh_get_fatal_info(const char **, const char **, void *const **, int *);
+    eh_get_fatal_info(&exc_class, &exc_msg, &orig_bt, &orig_nbt);
+    if (exc_class) {
+        crash_write_str(fd, "exception: ");
+        crash_write_str(fd, exc_class);
+        if (exc_msg) {
+            crash_write_str(fd, ": ");
+            crash_write_str(fd, exc_msg);
+        }
+        crash_write_str(fd, "\n");
+    }
     if (c) {
         crash_write_str(fd, "guest: pc="); crash_write_u64_hex(fd, c->pc);
         crash_write_str(fd, " lr="); crash_write_u64_hex(fd, c->x[30]);
@@ -144,6 +175,10 @@ static void crash_emit_report(int fd, int sig, siginfo_t *si, Cpu *c, uint64_t e
         crash_write_str(fd, " x1="); crash_write_u64_hex(fd, c->x[1]);
         crash_write_str(fd, " x2="); crash_write_u64_hex(fd, c->x[2]);
         crash_write_str(fd, "\n");
+    }
+    if (orig_bt && orig_nbt > 0) {
+        crash_write_str(fd, "original_throw_backtrace:\n");
+        backtrace_symbols_fd((void *const *)orig_bt, orig_nbt, fd);
     }
     crash_write_str(fd, "backtrace:\n");
     if (nbt > 0) backtrace_symbols_fd(bt, nbt, fd);

@@ -63,6 +63,20 @@ static _Thread_local uint64_t g_last_throw_obj = 0;
 static _Thread_local void *g_last_throw_bt[24];
 static _Thread_local int g_last_throw_bt_n = 0;
 
+/* Published right before FATAL() so the async-signal-safe crash reporter can include
+ * the IL2CPP exception class, message, and original throw backtrace in crash_*.log. */
+static char g_fatal_exc_class[128];
+static char g_fatal_exc_msg[256];
+static void *g_fatal_exc_bt[24];
+static int g_fatal_exc_bt_n = 0;
+
+void eh_get_fatal_info(const char **out_class, const char **out_msg, void *const **out_bt, int *out_bt_n) {
+    if (out_class) *out_class = g_fatal_exc_class[0] ? g_fatal_exc_class : NULL;
+    if (out_msg) *out_msg = g_fatal_exc_msg[0] ? g_fatal_exc_msg : NULL;
+    if (out_bt) *out_bt = g_fatal_exc_bt;
+    if (out_bt_n) *out_bt_n = g_fatal_exc_bt_n;
+}
+
 static void eh_format_il2cpp_exc(uint64_t exc, const char **out_class, char *out_msg, size_t msg_cap) {
     *out_class = "?";
     out_msg[0] = '\0';
@@ -128,10 +142,16 @@ static void eh_raise(uint64_t exc, uint64_t tinfo, bool skip_top, bool is_new_th
     const char *kname = "?";
     char msg[256];
     eh_format_il2cpp_exc(exc, &kname, msg, sizeof(msg));
+    snprintf(g_fatal_exc_class, sizeof(g_fatal_exc_class), "%s", kname ? kname : "?");
+    snprintf(g_fatal_exc_msg, sizeof(g_fatal_exc_msg), "%s", msg);
+    g_fatal_exc_bt_n = 0;
     LOG("[eh] FATAL exception class=%s msg=\"%s\" exc=0x%llx tinfo=0x%llx\n",
         kname, msg, (unsigned long long)exc, (unsigned long long)tinfo);
     uint64_t obj = (exc >= 0x10000ull && !(exc & 7ull)) ? *(uint64_t *)(uintptr_t)exc : 0;
     if ((g_last_throw_exc == exc || (obj != 0 && obj == g_last_throw_obj)) && g_last_throw_bt_n > 0) {
+        int n = g_last_throw_bt_n < 24 ? g_last_throw_bt_n : 24;
+        memcpy(g_fatal_exc_bt, g_last_throw_bt, (size_t)n * sizeof(void *));
+        g_fatal_exc_bt_n = n;
         char **syms = backtrace_symbols(g_last_throw_bt, g_last_throw_bt_n);
         if (syms) {
             LOG("[eh] original throw backtrace:\n");

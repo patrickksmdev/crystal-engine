@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior; wired into `.github/workflows/release.yml` before building the release AppImage.
+- **Persistent Exception Details in Crash Reports (`main.c` / `hle_eh.c` / `rt.h`):** included `fatal:` reason, IL2CPP `exception:` class/message, and `original_throw_backtrace:` (captured before `finally` landing pads re-throw) directly inside `$PRISM_DATA/logs/crash_<game>_<epoch>.log` so diagnostics survive `session.log` overwrites.
 
 ### Fixed
 - **Guest Thread Slot Exhaustion (`hle_nn_os.c`):** recycled exited/destroyed `GuestThread` slots in `nn::os::CreateThread` (reaping finished host pthreads via `pthread_join`, reusing host-allocated guest stacks, clearing `gt->cpu` atomically on thread exit, and moving worker TLS slots past `TLS_BASE + 0x10000` with zero-init on reuse), fixing `FATAL: too many guest threads` aborts during long sessions once cumulative thread creations hit `256`.

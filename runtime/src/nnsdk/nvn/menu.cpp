@@ -2152,12 +2152,15 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const bool swkbd_open = g_swkbd_open.load(std::memory_order_acquire);
     const bool menu_open = g_open.load(std::memory_order_acquire);
     const bool has_toast = !menu_open && !swkbd_open && has_active_toast();
+    const PrismPlugin* plugin = prism_plugin_active();
     bool in_battle = g_in_battle.load(std::memory_order_relaxed);
     if (in_battle && !menu_open && !swkbd_open) {
         const int64_t last_ms = g_last_battle_tick_ms.load(std::memory_order_acquire);
         if (last_ms > 0 && (steady_now_ms() - last_ms) > 800) {
             g_in_battle.store(false, std::memory_order_release);
-            prism_enemy_atb_clear();
+            if (plugin && plugin->on_battle_timeout) {
+                plugin->on_battle_timeout();
+            }
             in_battle = false;
         }
     }
@@ -2170,7 +2173,6 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
         (g_turbo_force_paused.load(std::memory_order_relaxed) ||
          is_turbo_paused_by_menu(in_battle, held));
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
-    const PrismPlugin* plugin = prism_plugin_active();
     const bool has_atb = !menu_open && !swkbd_open && !battle_paused && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
     const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();

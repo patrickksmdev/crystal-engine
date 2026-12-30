@@ -1,5 +1,6 @@
 #include "hle.h"
 #include "game_profile.h"
+#include "plugins/ff_pr/ff_pr_api.h"
 #include "plugins/ff_pr/ff_pr_profile.h"
 #include "plugins/ff_pr/blue_magic_data.h"
 #include "plugins/ff_pr/ff6_rage_parties.h"
@@ -20,11 +21,6 @@
 // main_table.c, without editing generated/*.c or rebuilding libprism_game.so.
 // ---------------------------------------------------------------------------
 
-extern bool prism_menu_ff5_master_passives(void);
-extern bool prism_menu_ff5_master_stats(void);
-extern bool prism_menu_ff5_all_equip(void);
-extern bool prism_menu_ff5_free_commands(void);
-extern bool prism_menu_ff5_any_job_blue(void);
 extern void prism_crash_set_location(int32_t area_id, int32_t map_id, const char *area_name);
 
 static GuestFn ff5_resolve_orig(const char *sym_name) {

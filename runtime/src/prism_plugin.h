@@ -19,6 +19,9 @@ struct PrismPlugin {
     // Returns true when the active profile has battle hooks (ATB or turn-based).
     bool (*has_battle_hooks)();
 
+    // Optional callback invoked when the host's in-battle watchdog expires.
+    void (*on_battle_timeout)();
+
     // Renders plugin-specific cards inside the F1 Mods and Cheats tabs.
     void (*draw_mods_tab_cards)(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());
     void (*draw_cheats_tab_cards)(const prism_ui::UiFonts& fonts, float scale, void (*save_fn)());

@@ -76,15 +76,24 @@ set(IMGUI_SOURCES
     "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
 )
 
+option(PRISM_ENABLE_PLUGIN_FF_PR "Build the built-in FF I-VI Pixel Remaster plugin" ON)
+
+set(PRISM_PLUGIN_SOURCES)
+if(PRISM_ENABLE_PLUGIN_FF_PR)
+    list(APPEND PRISM_PLUGIN_SOURCES
+        runtime/src/plugins/ff_pr/ff_pr_profile.c
+        runtime/src/plugins/ff_pr/ff_pr_hooks.c
+        runtime/src/plugins/ff_pr/ff_pr_ui.cpp
+    )
+endif()
+
 add_executable(prism_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
     runtime/src/game_profile.c
     runtime/src/gamelib.c
-    runtime/src/plugins/ff_pr/ff_pr_profile.c
-    runtime/src/plugins/ff_pr/ff_pr_hooks.c
-    runtime/src/plugins/ff_pr/ff_pr_ui.cpp
+    ${PRISM_PLUGIN_SOURCES}
     runtime/src/launcher.cpp
     runtime/src/hle_libc.c
     runtime/src/hle_eh.c

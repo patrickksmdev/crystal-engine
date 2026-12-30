@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Host / Plugin Decoupling (`menu.h` / `PrismPlugin`):** moved FF I–VI specific setting getters, status icon enums, and overlay snapshot structs (`PrismEnemyAtbEntry`, `PrismTreasureSnapshot`, `PrismBestiarySnapshot`, `PrismRageSnapshot`) out of generic `runtime/src/nnsdk/nvn/menu.h` into `runtime/src/plugins/ff_pr/ff_pr_api.h`, and replaced the direct `prism_enemy_atb_clear()` call in `menu.cpp` with `PrismPlugin::on_battle_timeout`.
+- **Optional Built-In Plugin Build Flag (`CMakeLists.txt`):** added `PRISM_ENABLE_PLUGIN_FF_PR` (default `ON`) to control compilation of `runtime/src/plugins/ff_pr/`.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

@@ -1,3 +1,4 @@
+#include "plugins/ff_pr/ff_pr_api.h"
 #include "plugins/ff_pr/ff_pr_ui.h"
 #include "plugins/ff_pr/ff_pr_profile.h"
 #include "prism_plugin.h"
@@ -19,8 +20,7 @@
 
 #include "imgui.h"
 
-// Defined in nnsdk/nvn/menu.cpp & plugins/ff_pr/ff_pr_hooks.c
-extern "C" void prism_menu_ensure_settings_loaded(void);
+// Defined in plugins/ff_pr/ff_pr_hooks.c
 extern "C" void prism_ff5_request_live_refresh(void);
 extern "C" uint32_t ff_pr_get_selected_attr_mask(void);
 extern "C" uint64_t ff_pr_get_selected_cond_mask(void);
@@ -2048,6 +2048,7 @@ static const PrismPlugin kFfPrPlugin = {
     load_setting,
     save_settings,
     has_battle_hooks,
+    prism_enemy_atb_clear,
     draw_mods_tab_cards,
     draw_cheats_tab_cards,
     has_treasure_overlay,

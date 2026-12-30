@@ -1,704 +1,26 @@
 #include "hle.h"
 #include "game_profile.h"
 #include "plugins/ff_pr/ff_pr_api.h"
+#include "plugins/ff_pr/ff_pr_internal.h"
 #include "plugins/ff_pr/ff_pr_profile.h"
 #include "plugins/ff_pr/blue_magic_data.h"
 #include "plugins/ff_pr/ff6_rage_parties.h"
 #include "plugins/ff_pr/ff6_rage_info.h"
 #include "plugins/ff_pr/treasure_data.h"
 #include "plugins/ff_pr/bestiary_data.h"
-#include "gamelib.h"
-#include <dlfcn.h>
 #include <string.h>
 #include <time.h>
 
-// ---------------------------------------------------------------------------
-// FF5 Gameplay Mod Hooks (ELF PLT/GOT interposition)
-//
-// Direct ARM64 BL/B calls inside libprism_game.so compile to PLT32 calls
-// against the exported f_71xxxxxxxx symbols (bypassing rt_dispatch). Defining
-// matching symbols here intercepts BOTH direct calls and indirect calls via
-// main_table.c, without editing generated/*.c or rebuilding libprism_game.so.
-// ---------------------------------------------------------------------------
-
 extern void prism_crash_set_location(int32_t area_id, int32_t map_id, const char *area_name);
 
-static GuestFn ff5_resolve_orig(const char *sym_name) {
-    void *h = gamelib_handle();
-    GuestFn fn = h ? (GuestFn)dlsym(h, sym_name) : NULL;
-    return fn;
-}
-
-static uint64_t g_user_data_mgr = 0;
-
-// Safe fresh-pointer live refresh for FF V gameplay mods.
-// Never caches raw OwnedCharacterData* pointers across frames — instead, reads
-// the live OwnedCharacterList directly from g_user_data_mgr and validates classes.
-static uint64_t g_ff5_job_info = 0;
-static uint64_t g_ff5_job_info_klass = 0;
-static uint64_t g_ff5_owner_klass = 0;
-static volatile int g_ff5_live_refresh_pending = 0;
-static __thread int g_ff5_in_passive_hook = 0;
-static __thread int g_ff5_in_stat_hook = 0;
-
-void prism_ff5_request_live_refresh(void) {
-    __atomic_store_n(&g_ff5_live_refresh_pending, 1, __ATOMIC_RELEASE);
-}
-
-static void ff5_capture_types(uint64_t job_info, uint64_t owner_ref) {
-    int had_all = (g_ff5_job_info >= 0x10000ull &&
-                   g_ff5_job_info_klass >= 0x10000ull &&
-                   g_ff5_owner_klass >= 0x10000ull);
-    if (job_info >= 0x10000ull) {
-        uint64_t k = LD64(job_info);
-        if (k >= 0x10000ull) {
-            g_ff5_job_info = job_info;
-            g_ff5_job_info_klass = k;
-        }
-    }
-    if (owner_ref >= 0x10000ull) {
-        uint64_t owner = LD64(owner_ref);
-        if (owner >= 0x10000ull) {
-            uint64_t ok = LD64(owner);
-            if (ok >= 0x10000ull) g_ff5_owner_klass = ok;
-        }
-    }
-    if (!had_all &&
-        g_ff5_job_info >= 0x10000ull &&
-        g_ff5_job_info_klass >= 0x10000ull &&
-        g_ff5_owner_klass >= 0x10000ull &&
-        (prism_menu_ff5_any_job_blue() || prism_menu_ff5_master_passives())) {
-        prism_ff5_request_live_refresh();
-    }
-}
-
-static void ff5_run_live_refresh(Cpu *c) {
-    if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
-    if (!__atomic_load_n(&g_ff5_live_refresh_pending, __ATOMIC_ACQUIRE)) return;
-    if (g_user_data_mgr < 0x10000ull || g_ff5_job_info < 0x10000ull ||
-        g_ff5_job_info_klass < 0x10000ull || g_ff5_owner_klass < 0x10000ull) {
-        // Keep pending so it applies automatically once save/job types are ready.
-        return;
-    }
-    if (!__atomic_exchange_n(&g_ff5_live_refresh_pending, 0, __ATOMIC_ACQ_REL)) return;
-    if (LD64(g_ff5_job_info) != g_ff5_job_info_klass) {
-        LOG("[ff5-mod] live refresh skipped: job_info class changed\n");
-        return;
-    }
-    GuestFn fn_rm = ff5_resolve_orig("f_7102b21d90");
-    GuestFn fn_add = ff5_resolve_orig("f_7102b229b0");
-    GuestFn fn_stat = ff5_resolve_orig("f_7102b23600");
-    if (!fn_rm || !fn_add) return;
-
-    uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
-    if (ch_list < 0x10000ull) return;
-    uint64_t ch_items = LD64(ch_list + 0x10);
-    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
-    if (ch_items < 0x10000ull || ch_cnt <= 0 || ch_cnt > 16) return;
-
-    const bool want_master = prism_menu_ff5_master_passives();
-    const bool want_blue = prism_menu_ff5_any_job_blue();
-    const bool want_stats = prism_menu_ff5_master_stats();
-    GuestFn get_param = ff_pr_active_profile()->ff5_get_param_helper
-                            ? ff5_resolve_orig("f_7102c94cc0")
-                            : NULL;
-    static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
-
-    Cpu saved = *c;
-    uint64_t ref_sp = (saved.sp - 32ull) & ~15ull;
-    uint64_t ref_slot = ref_sp + 8ull;
-    int refreshed = 0;
-
-    g_ff5_in_passive_hook = 1;
-    g_ff5_in_stat_hook = 1;
-    for (int32_t ci = 0; ci < ch_cnt; ci++) {
-        uint64_t owner = LD64(ch_items + 0x20 + (uint64_t)ci * 8);
-        if (owner < 0x10000ull || LD64(owner) != g_ff5_owner_klass) continue;
-        uint64_t jparam = LD64(owner + 0x88);
-        uint32_t jid = (jparam >= 0x10000ull) ? LD32(jparam + 0x1c) : 0;
-        if (jid < 1u || jid > 22u) continue;
-
-        ST64(ref_slot, owner);
-        // Same sequence as the game's own ChangeJobPassive wrapper (0x7102b21d60):
-        // RemovePassive(jid) then AddPassive(jid), plus any enabled extra passives.
-        *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = jid; c->x[3] = 0;
-        c->pc = 0x7102b21d90ull; fn_rm(c);
-        if (jid != 1u && jid != 22u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = 1u; c->x[3] = 0;
-            c->pc = 0x7102b21d90ull; fn_rm(c);
-        }
-        if (jid != 19u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = 19u; c->x[3] = 0;
-            c->pc = 0x7102b21d90ull; fn_rm(c);
-        }
-        *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = jid; c->x[3] = 0;
-        c->pc = 0x7102b229b0ull; fn_add(c);
-        if (want_master && jid != 1u && jid != 22u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = 1u; c->x[3] = 0;
-            c->pc = 0x7102b229b0ull; fn_add(c);
-        }
-        if (want_blue && jid != 19u) {
-            *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = 19u; c->x[3] = 0;
-            c->pc = 0x7102b229b0ull; fn_add(c);
-        }
-        if (fn_stat) {
-            *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = jid; c->x[3] = 0;
-            c->pc = 0x7102b23600ull; fn_stat(c);
-            if (want_stats && jid != 1u && jid != 22u && get_param) {
-                uint64_t param_container = LD64(owner + 0x80);
-                if (param_container >= 0x10000ull) {
-                    *c = saved; c->sp = ref_sp; c->x[0] = param_container; c->x[1] = 0;
-                    c->pc = ff_pr_active_profile()->ff5_get_param_helper; get_param(c);
-                    uint64_t param_obj = c->x[0];
-                    if (param_obj >= 0x10000ull) {
-                        int32_t job_stats[4];
-                        for (int k = 0; k < 4; k++) job_stats[k] = (int32_t)LD32(param_obj + kStatOffsets[k]);
-                        *c = saved; c->sp = ref_sp; c->x[0] = g_ff5_job_info; c->x[1] = ref_slot; c->x[2] = 1u; c->x[3] = 0;
-                        c->pc = 0x7102b23600ull; fn_stat(c);
-                        for (int k = 0; k < 4; k++) {
-                            int32_t cur = (int32_t)LD32(param_obj + kStatOffsets[k]);
-                            if (job_stats[k] > cur) ST32(param_obj + kStatOffsets[k], (uint32_t)job_stats[k]);
-                        }
-                    }
-                }
-            }
-        }
-        refreshed++;
-    }
-    g_ff5_in_passive_hook = 0;
-    g_ff5_in_stat_hook = 0;
-    *c = saved;
-    LOG("[ff5-mod] fresh live refresh applied for %d/%d character(s) (master=%d blue=%d stats=%d)\n",
-        refreshed, ch_cnt, want_master ? 1 : 0, want_blue ? 1 : 0, want_stats ? 1 : 0);
-}
-
-static void ff5_passive_hook(Cpu *c, uint64_t addr, const char *sym_name, const char *label) {
-    static int log_count = 0;
-    GuestFn orig = ff5_resolve_orig(sym_name);
-    if (!orig) return;
-
-    if (!g_game_profile || ff_pr_active_profile()->ff5_add_passive == 0 || g_ff5_in_passive_hook) {
-        orig(c);
-        return;
-    }
-    ff5_capture_types(c->x[0], c->x[1]);
-    uint32_t job_id = (uint32_t)c->x[2];
-    const bool do_master = (job_id != 1u && job_id != 22u && prism_menu_ff5_master_passives());
-    const bool do_blue = (job_id != 19u && prism_menu_ff5_any_job_blue());
-    if (!do_master && !do_blue) {
-        orig(c);
-        return;
-    }
-
-    uint64_t orig_x0 = c->x[0];
-    uint64_t orig_x1 = c->x[1];
-    uint64_t orig_x30 = c->x[30];
-    uint64_t orig_sp = c->sp;
-    uint64_t owner = orig_x1 ? LD64(orig_x1) : 0;
-    uint64_t eq_list = owner ? LD64(owner + 0x20) : 0;
-    int32_t cnt_before = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
-    g_ff5_in_passive_hook = 1;
-    orig(c);
-    eq_list = owner ? LD64(owner + 0x20) : 0;
-    int32_t cnt_after_job = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
-    if (do_master) {
-        c->x[0] = orig_x0;
-        c->x[1] = orig_x1;
-        c->x[2] = 1u;  // Freelancer (Suppin): apply/remove all mastered job passives
-        c->x[30] = orig_x30;
-        c->sp = orig_sp;
-        c->pc = addr;
-        orig(c);
-    }
-    if (do_blue) {
-        c->x[0] = orig_x0;
-        c->x[1] = orig_x1;
-        c->x[2] = 19u;  // Blue Mage (MSG_JOB_NAME_15): apply/remove innate Learning passive
-        c->x[30] = orig_x30;
-        c->sp = orig_sp;
-        c->pc = addr;
-        orig(c);
-    }
-    eq_list = owner ? LD64(owner + 0x20) : 0;
-    int32_t cnt_after_master = eq_list ? (int32_t)LD32(eq_list + 0x18) : -1;
-    c->x[30] = orig_x30;
-    c->sp = orig_sp;
-    g_ff5_in_passive_hook = 0;
-    if (log_count++ < 20) {
-        LOG("[ff5-mod] %s passives for job %u (master=%d blue=%d eq_abilities: %d -> %d -> %d)\n",
-            label, job_id, do_master ? 1 : 0, do_blue ? 1 : 0,
-            cnt_before, cnt_after_job, cnt_after_master);
-    }
-}
-
-__attribute__((visibility("default")))
-void f_7102b229b0(Cpu *c) {  // JobInfomationData::AddPassive
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102b229b0");
-    if (!g_game_profile || ff_pr_active_profile()->ff5_add_passive != 0x7102b229b0ull) {
-        if (orig) orig(c);
-        return;
-    }
-    ff5_passive_hook(c, 0x7102b229b0ull, "f_7102b229b0", "Add");
-}
-
-__attribute__((visibility("default")))
-void f_7102b21d90(Cpu *c) {  // JobInfomationData::RemovePassive
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102b21d90");
-    if (!g_game_profile || ff_pr_active_profile()->ff5_remove_passive != 0x7102b21d90ull) {
-        if (orig) orig(c);
-        return;
-    }
-    ff5_passive_hook(c, 0x7102b21d90ull, "f_7102b21d90", "Remove");
-}
-
-__attribute__((visibility("default")))
-void f_7102b23600(Cpu *c) {  // JobInfomationData::ChangeParameter
-    static __thread int in_hook = 0;
-    static int stat_log_count = 0;
-    static GuestFn orig = NULL;
-    static GuestFn get_param = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102b23600");
-    if (!orig) return;
-
-    if (!g_game_profile || ff_pr_active_profile()->ff5_change_parameter != 0x7102b23600ull || g_ff5_in_stat_hook) {
-        orig(c);
-        return;
-    }
-    ff5_capture_types(c->x[0], c->x[1]);
-    uint32_t job_id = (uint32_t)c->x[2];
-    if (job_id == 1u || job_id == 22u || !prism_menu_ff5_master_stats()) {
-        orig(c);
-        return;
-    }
-
-    uint64_t orig_x0 = c->x[0];
-    uint64_t orig_x1 = c->x[1];
-    uint64_t orig_x30 = c->x[30];
-    uint64_t orig_sp = c->sp;
-    g_ff5_in_stat_hook = 1;
-    // 1) Apply current job's stat corrections normally.
-    orig(c);
-    // 2) Read the 4 job-stat correction ints via the game's Parameter helper.
-    static const uint64_t kStatOffsets[4] = {0x28, 0x2c, 0x30, 0x50};
-    int32_t saved_stats[4] = {0, 0, 0, 0};
-    int have_param = 0;
-    uint64_t param_obj = 0;
-    if (!get_param && ff_pr_active_profile()->ff5_get_param_helper) {
-        get_param = ff5_resolve_orig("f_7102c94cc0");
-    }
-    if (get_param && orig_x1) {
-        uint64_t owner = LD64(orig_x1);
-        uint64_t param_container = owner ? LD64(owner + 0x80) : 0;
-        if (param_container) {
-            c->x[0] = param_container;
-            c->x[1] = 0;
-            c->x[30] = orig_x30;
-            c->sp = orig_sp;
-            c->pc = ff_pr_active_profile()->ff5_get_param_helper;
-            get_param(c);
-            param_obj = c->x[0];
-            if (param_obj) {
-                for (int i = 0; i < 4; i++) {
-                    saved_stats[i] = (int32_t)LD32(param_obj + kStatOffsets[i]);
-                }
-                have_param = 1;
-            }
-        }
-    }
-    if (have_param) {
-        // 3) Re-run as Freelancer (jobId=1) to compute max(mastered jobs) corrections.
-        c->x[0] = orig_x0;
-        c->x[1] = orig_x1;
-        c->x[2] = 1u;
-        c->x[30] = orig_x30;
-        c->sp = orig_sp;
-        c->pc = 0x7102b23600ull;
-        orig(c);
-        // 4) Keep the maximum of current job vs mastered jobs for each stat.
-        for (int i = 0; i < 4; i++) {
-            int32_t cur = (int32_t)LD32(param_obj + kStatOffsets[i]);
-            if (saved_stats[i] > cur) {
-                ST32(param_obj + kStatOffsets[i], (uint32_t)saved_stats[i]);
-            }
-        }
-        if (stat_log_count++ < 20) {
-            LOG("[ff5-mod] Applied mastered stat bonuses for job %u (job=%d/%d/%d/%d -> final=%d/%d/%d/%d)\n",
-                job_id,
-                saved_stats[0], saved_stats[1], saved_stats[2], saved_stats[3],
-                (int32_t)LD32(param_obj + kStatOffsets[0]),
-                (int32_t)LD32(param_obj + kStatOffsets[1]),
-                (int32_t)LD32(param_obj + kStatOffsets[2]),
-                (int32_t)LD32(param_obj + kStatOffsets[3]));
-        }
-    }
-    c->x[30] = orig_x30;
-    c->sp = orig_sp;
-    g_ff5_in_stat_hook = 0;
-}
-
-__attribute__((visibility("default")))
-void f_7102b26950(Cpu *c) {  // JobInfomationData::CanEquipped
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102b26950");
-    if (g_game_profile && ff_pr_active_profile()->ff5_can_equipped == 0x7102b26950ull &&
-        prism_menu_ff5_all_equip()) {
-        c->x[0] = 1u;
-        return;
-    }
-    if (orig) orig(c);
-}
-
-__attribute__((visibility("default")))
-void f_7102bfd130(Cpu *c) {  // CommandSortData::IsPossibleMultiAbilityJob
-    static GuestFn orig = NULL;
-    static int multi_log_count = 0;
-    if (!orig) orig = ff5_resolve_orig("f_7102bfd130");
-    // When called from SortBattleCommand (0x7102bfcea4), keep vanilla sorting to
-    // avoid comparator exceptions / HLE_HEAP exhaustion when loading saves with
-    // custom or duplicated command lists.
-    if (c->x[30] == 0x7102bfcea8ull) {
-        if (orig) orig(c);
-        return;
-    }
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        if (multi_log_count++ < 10) {
-            LOG("[ff5-mod] IsPossibleMultiAbilityJob(job=%u) -> 1\n", (uint32_t)c->x[1]);
-        }
-        c->x[0] = 1u;
-        return;
-    }
-    if (orig) orig(c);
-}
-
-static __thread int g_ff5_in_remove_job_cmd = 0;
-
-__attribute__((visibility("default")))
-void f_7102d25920(Cpu *c) {  // OwnedCharacterClient::RemoveJobCommand
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102d25920");
-    if (!orig) return;
-    g_ff5_in_remove_job_cmd++;
-    orig(c);
-    g_ff5_in_remove_job_cmd--;
-}
-
-static void ff5_list_add_unique_int(Cpu *c, uint64_t list_ptr, int32_t value, const char *label) {
-    static int add_log_count = 0;
-    if (!list_ptr) return;
-    uint64_t items = LD64(list_ptr + 0x10);
-    int32_t size = (int32_t)LD32(list_ptr + 0x18);
-    if (!items || size < 0 || size > 4096) return;
-    int32_t cap = (int32_t)LD32(items + 0x18);
-    for (int32_t i = 0; i < size; i++) {
-        if ((int32_t)LD32(items + 0x20 + (uint64_t)i * 4) == value) return;
-    }
-    if (size < cap) {
-        ST32(items + 0x20 + (uint64_t)size * 4, (uint32_t)value);
-        ST32(list_ptr + 0x18, (uint32_t)(size + 1));
-        if (add_log_count++ < 10) {
-            LOG("[ff5-mod] Injected %d into %s (size %d -> %d, cap %d)\n",
-                value, label, size, size + 1, cap);
-        }
-        return;
-    }
-    // Slow path: list is full, grow via List<int>.Add(value, MethodInfo*).
-    // 0x7105394928 is a GOT slot holding the MethodInfo** metadata pointer.
-    GuestFn list_add = ff5_resolve_orig("f_7103b28430");
-    uint64_t mi_slot = LD64(0x7105394928ull);
-    uint64_t mi = (mi_slot >= 0x10000ull) ? LD64(mi_slot) : 0;
-    if (mi_slot >= 0x10000ull && (mi < 0x10000ull || (mi >> 28) == 0xaull)) {
-        GuestFn init_meta = ff5_resolve_orig("f_710110c380");
-        if (init_meta) {
-            uint64_t orig_x0 = c->x[0];
-            uint64_t orig_x30 = c->x[30];
-            uint64_t orig_sp = c->sp;
-            c->x[0] = mi_slot;
-            c->pc = 0x710110c380ull;
-            init_meta(c);
-            c->x[0] = orig_x0;
-            c->x[30] = orig_x30;
-            c->sp = orig_sp;
-            mi = LD64(mi_slot);
-        }
-    }
-    uint64_t klass = (mi >= 0x10000ull) ? LD64(mi + 0x18) : 0;
-    uint64_t rgctx = (klass >= 0x10000ull) ? LD64(klass + 0xc0) : 0;
-    if (list_add && mi >= 0x10000ull && rgctx >= 0x10000ull) {
-        uint64_t orig_x0 = c->x[0];
-        uint64_t orig_x30 = c->x[30];
-        uint64_t orig_sp = c->sp;
-        c->x[0] = list_ptr;
-        c->x[1] = (uint32_t)value;
-        c->x[2] = mi;
-        c->x[30] = orig_x30;
-        c->sp = orig_sp;
-        c->pc = 0x7103b28430ull;
-        list_add(c);
-        c->x[0] = orig_x0;
-        c->x[30] = orig_x30;
-        c->sp = orig_sp;
-        if (add_log_count++ < 10) {
-            LOG("[ff5-mod] Grew & injected %d into %s (size %d -> %d)\n",
-                value, label, size, (int32_t)LD32(list_ptr + 0x18));
-        }
-    }
-}
-
-// FF V job_id -> intrinsic change_command_2 content_id (873 + cmd_id).
-// Used so Free Command Slots still exposes a job's signature command at job Lv.0.
-static const int32_t kFf5JobPrimaryCmdContent[23] = {
-    0,   // 0
-    0,   // 1  Freelancer
-    885, // 2  Knight (cmd 12)
-    881, // 3  Monk (cmd 8)
-    949, // 4  Thief (cmd 76)
-    929, // 5  White Mage (cmd 56)
-    935, // 6  Black Mage (cmd 62)
-    880, // 7  Blue Mage (cmd 7)
-    891, // 8  Red Mage (cmd 18)
-    896, // 9  Time Mage (cmd 23)
-    909, // 10 Summoner (cmd 36)
-    887, // 11 Berserker (cmd 14)
-    914, // 12 Mystic Knight (cmd 41)
-    946, // 13 Beastmaster (cmd 73)
-    0,   // 14 Geomancer (cmd 0)
-    893, // 15 Ninja (cmd 20)
-    941, // 16 Bard (cmd 68)
-    906, // 17 Dragoon (cmd 33)
-    916, // 18 Dancer (cmd 43)
-    951, // 19 Samurai (cmd 78)
-    923, // 20 Chemist (cmd 50)
-    903, // 21 Ranger (cmd 30)
-    0,   // 22 Mime
-};
-
-static int32_t ff5_get_char_job_primary_cmd(Cpu *c, uint64_t ch) {
-    if (!ch) return 0;
-    static GuestFn get_job_id = NULL;
-    if (!get_job_id) get_job_id = ff5_resolve_orig("f_7102e60530");
-    if (!get_job_id) return 0;
-    uint64_t orig_x0 = c->x[0];
-    uint64_t orig_x1 = c->x[1];
-    uint64_t orig_x30 = c->x[30];
-    uint64_t orig_sp = c->sp;
-    c->x[0] = ch;
-    c->x[1] = 0;
-    c->pc = 0x7102e60530ull;
-    get_job_id(c);
-    uint32_t job_id = (uint32_t)c->x[0];
-    c->x[0] = orig_x0;
-    c->x[1] = orig_x1;
-    c->x[30] = orig_x30;
-    c->sp = orig_sp;
-    if (job_id < 23u) return kFf5JobPrimaryCmdContent[job_id];
-    return 0;
-}
-
-static int ff5_list_contains_int(uint64_t list_ptr, int32_t value) {
-    if (!list_ptr) return 0;
-    uint64_t items = LD64(list_ptr + 0x10);
-    int32_t size = (int32_t)LD32(list_ptr + 0x18);
-    if (!items || size <= 0 || size > 4096) return 0;
-    for (int32_t i = 0; i < size; i++) {
-        if ((int32_t)LD32(items + 0x20 + (uint64_t)i * 4) == value) return 1;
-    }
-    return 0;
-}
-
-__attribute__((visibility("default")))
-void f_71029a3a30(Cpu *c) {  // JobInfomationProvider::GetLearnedAbilityAllIds
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_71029a3a30");
-    if (!orig) return;
-    uint64_t ch = c->x[1];
-    orig(c);
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        uint64_t list_ptr = c->x[0];
-        // Mark Item (876) as learned so AbilityChangeController enables it.
-        ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedAbilityAllIds");
-        // Also include the current job's primary command (e.g. Black Magic at Lv.0).
-        int32_t primary_cmd = ff5_get_char_job_primary_cmd(c, ch);
-        if (primary_cmd > 0) {
-            ff5_list_add_unique_int(c, list_ptr, primary_cmd, "GetLearnedAbilityAllIds(job)");
-        }
-        c->x[0] = list_ptr;
-    }
-}
-
-__attribute__((visibility("default")))
-void f_71029a3910(Cpu *c) {  // JobInfomationProvider::GetLearnedJobAbilitys
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_71029a3910");
-    if (!orig) return;
-    uint64_t ch = c->x[1];
-    orig(c);
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        uint64_t list_ptr = c->x[0];
-        // Ensure Item (876, type=7, cmd=3) is in the selectable ability list.
-        ff5_list_add_unique_int(c, list_ptr, 876, "GetLearnedJobAbilitys");
-        // Also include the current job's primary command (e.g. Black Magic at Lv.0).
-        int32_t primary_cmd = ff5_get_char_job_primary_cmd(c, ch);
-        if (primary_cmd > 0) {
-            ff5_list_add_unique_int(c, list_ptr, primary_cmd, "GetLearnedJobAbilitys(job)");
-        }
-        c->x[0] = list_ptr;
-    }
-}
-
-__attribute__((visibility("default")))
-void f_7102d26dc0(Cpu *c) {  // OwnedCharacterClient::SetJobAbility(this, charId, slotIndex, contentId)
-    static GuestFn orig = NULL;
-    static GuestFn add_ability = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102d26dc0");
-    if (!orig) return;
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        uint32_t char_id = (uint32_t)c->x[1];
-        uint32_t content_id = (uint32_t)c->x[3];
-        if (content_id == 876u && char_id > 0u && char_id < 64u) {
-            if (!add_ability) add_ability = ff5_resolve_orig("f_7102d11b70");
-            if (add_ability) {
-                uint64_t orig_x0 = c->x[0];
-                uint64_t orig_x1 = c->x[1];
-                uint64_t orig_x2 = c->x[2];
-                uint64_t orig_x3 = c->x[3];
-                uint64_t orig_x30 = c->x[30];
-                uint64_t orig_sp = c->sp;
-                c->x[0] = orig_x0;
-                c->x[1] = char_id;
-                c->x[2] = content_id;
-                c->x[3] = 0;
-                c->x[30] = orig_x30;
-                c->sp = orig_sp;
-                c->pc = 0x7102d11b70ull;
-                add_ability(c);
-                c->x[0] = orig_x0;
-                c->x[1] = orig_x1;
-                c->x[2] = orig_x2;
-                c->x[3] = orig_x3;
-                c->x[30] = orig_x30;
-                c->sp = orig_sp;
-                c->pc = 0x7102d26dc0ull;
-            }
-        }
-    }
-    orig(c);
-}
-
-__attribute__((visibility("default")))
-void f_710294f610(Cpu *c) {  // <>c__DisplayClass34_0::<SelectListInit>b__1 (A-button confirm)
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_710294f610");
-    if (!orig) return;
-    uint64_t temp_ab_list = 0;
-    int32_t temp_content_id = 0;
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        uint64_t self = c->x[0];
-        uint64_t ctrl = self ? LD64(self + 0x10) : 0;
-        uint64_t ch = self ? LD64(self + 0x18) : 0;
-        uint64_t cursor = ctrl ? LD64(ctrl + 0x88) : 0;
-        uint64_t list = ctrl ? LD64(ctrl + 0x60) : 0;
-        if (ch && cursor && list) {
-            uint32_t idx = LD32(cursor + 0x18);
-            uint32_t len = LD32(list + 0x18);
-            if (idx < len) {
-                uint64_t item = LD64(list + 0x20 + (uint64_t)idx * 8);
-                int32_t content_id = item ? (int32_t)LD32(item + 0x14) : 0;
-                uint64_t ab_list = LD64(ch + 0x68);
-                if (content_id == 876) {
-                    // Mimic-style check at 0x710294f6e0 only allows 876 (Item) for JobId 22
-                    // unless it is in character.OwnedAbilityIdList (ch + 0x68).
-                    ff5_list_add_unique_int(c, ab_list, 876, "char.abilityIds");
-                    c->x[0] = self;
-                } else if (content_id > 0 && ab_list &&
-                           content_id == ff5_get_char_job_primary_cmd(c, ch) &&
-                           !ff5_list_contains_int(ab_list, content_id)) {
-                    // Temporarily allow equipping the current job's intrinsic command at Lv.0
-                    // without permanently unlocking it for other jobs.
-                    ff5_list_add_unique_int(c, ab_list, content_id, "char.abilityIds(temp)");
-                    temp_ab_list = ab_list;
-                    temp_content_id = content_id;
-                    c->x[0] = self;
-                }
-            }
-        }
-    }
-    orig(c);
-    if (temp_ab_list && temp_content_id > 0) {
-        int32_t size = (int32_t)LD32(temp_ab_list + 0x18);
-        uint64_t items = LD64(temp_ab_list + 0x10);
-        if (items && size > 0 && (int32_t)LD32(items + 0x20 + (uint64_t)(size - 1) * 4) == temp_content_id) {
-            ST32(temp_ab_list + 0x18, (uint32_t)(size - 1));
-        }
-    }
-}
-
-static void ff5_change_cmd_hook(Cpu *c, const char *sym_name, int slot) {
-    static int cmd_log_count = 0;
-    GuestFn orig = ff5_resolve_orig(sym_name);
-    if (!orig) return;
-    orig(c);
-    if (g_ff5_in_remove_job_cmd) return;
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands()) {
-        uint32_t orig_cmd = (uint32_t)c->x[0];
-        if (orig_cmd != 0u) {
-            if (cmd_log_count++ < 20) {
-                LOG("[ff5-mod] Job.get_ChangeCommand%d: %u -> 0\n", slot, orig_cmd);
-            }
-            c->x[0] = 0u;
-        }
-    }
-}
-
-__attribute__((visibility("default")))
-void f_7102b0cdd0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand2
-    ff5_change_cmd_hook(c, "f_7102b0cdd0", 2);
-}
-
-__attribute__((visibility("default")))
-void f_7102b0ce50(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand3
-    ff5_change_cmd_hook(c, "f_7102b0ce50", 3);
-}
-
-__attribute__((visibility("default")))
-void f_7102b0ced0(Cpu *c) {  // Last.Data.Master.Job::get_ChangeCommand4
-    ff5_change_cmd_hook(c, "f_7102b0ced0", 4);
-}
-
-__attribute__((visibility("default")))
-void f_7102d6d5e0(Cpu *c) {  // StatusDetailsController::GetCommandInsertInfo(jobId) -> (insertIdx, slotCount)
-    static GuestFn orig = NULL;
-    if (!orig) orig = ff5_resolve_orig("f_7102d6d5e0");
-    if (!orig) return;
-    uint32_t job_id = (uint32_t)c->x[0];
-    if (g_game_profile && ff_pr_active_profile()->ff5_free_cmd_enabled &&
-        prism_menu_ff5_free_commands() && job_id != 22u) {
-        // With Free Command Slots, all 3 non-Attack slots come from ch+0x70:
-        // item1 = insert_index = 1, item2 = 3 so RemoveRange(1, 3 + Count - 4)
-        // removes everything after Attack (including the trailing Item).
-        c->x[0] = 1ull | (3ull << 32);
-        return;
-    }
-    orig(c);
-}
+uint64_t g_ff_pr_user_data_mgr = 0;
 
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
 // ---------------------------------------------------------------------------
 #include "nnsdk/nvn/menu.h"
 
-static GuestFn ff_resolve_addr(uint64_t addr) {
-    char sym[32];
-    snprintf(sym, sizeof(sym), "f_%llx", (unsigned long long)addr);
-    return ff5_resolve_orig(sym);
-}
+static inline GuestFn ff_resolve_addr(uint64_t addr) { return ff_pr_resolve_addr(addr); }
 
 static int ff_is_enemy_unit(uint64_t unit_ptr) {
     if (!unit_ptr) return 0;
@@ -727,7 +49,7 @@ static int ff_is_unit_removed(uint64_t unit_ptr) {
         !g_game_profile) return 0;
     const uint32_t info_off = ff_pr_active_profile()->unit_info_off;
     if (!info_off) return 0;
-    if (strcmp(g_game_profile->id, "ff5") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF5)) {
         uint8_t withdrawn = LD8(unit_ptr + info_off + 0x0c);
         uint8_t removed   = LD8(unit_ptr + info_off + 0x0d);
         return (withdrawn | removed) != 0;
@@ -1353,9 +675,9 @@ static void ff_user_data_chars_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     if (c->x[0] >= 0x10000ull && g_game_profile &&
-        ((strcmp(g_game_profile->id, "ff5") == 0 && addr == 0x7102bbd190ull) ||
-         (strcmp(g_game_profile->id, "ff6") == 0 && addr == 0x7102d46f10ull))) {
-        g_user_data_mgr = c->x[0];
+        ((ff_pr_is_game(FF_PR_GAME_FF5) && addr == 0x7102bbd190ull) ||
+         (ff_pr_is_game(FF_PR_GAME_FF6) && addr == 0x7102d46f10ull))) {
+        g_ff_pr_user_data_mgr = c->x[0];
     }
     orig(c);
 }
@@ -1364,9 +686,9 @@ __attribute__((visibility("default"))) void f_7102bbd190(Cpu *c) { ff_user_data_
 __attribute__((visibility("default"))) void f_7102d46f10(Cpu *c) { ff_user_data_chars_hook(c, 0x7102d46f10ull); }  // FF6 UserDataManager::get_OwnedCharacterList
 
 static uint32_t ff_get_learned_blue_mask(void) {
-    if (!g_game_profile || !g_game_profile->id || g_user_data_mgr < 0x10000ull) return 0;
-    const int is_ff6 = (strcmp(g_game_profile->id, "ff6") == 0);
-    if (!is_ff6 && strcmp(g_game_profile->id, "ff5") != 0) return 0;
+    if (!g_game_profile || !g_game_profile->id || g_ff_pr_user_data_mgr < 0x10000ull) return 0;
+    const int is_ff6 = (ff_pr_is_game(FF_PR_GAME_FF6));
+    if (!is_ff6 && !ff_pr_is_game(FF_PR_GAME_FF5)) return 0;
     const int32_t *ab_ids = is_ff6 ? k_ff6_blue_ab_ids : k_ff5_blue_ab_ids;
     const int ab_cnt = is_ff6 ? (int)(sizeof(k_ff6_blue_ab_ids) / sizeof(k_ff6_blue_ab_ids[0]))
                               : (int)(sizeof(k_ff5_blue_ab_ids) / sizeof(k_ff5_blue_ab_ids[0]));
@@ -1375,7 +697,7 @@ static uint32_t ff_get_learned_blue_mask(void) {
     //        which numerically collides with Blue Magic abilityIds 383..412!)
     //   FF6: ownedAbilityList = +0x10
     const uint32_t ab_list_off = is_ff6 ? 0x10u : 0x20u;
-    uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
+    uint64_t ch_list = LD64(g_ff_pr_user_data_mgr + 0x30);
     if (ch_list < 0x10000ull) return 0;
     uint64_t ch_items = LD64(ch_list + 0x10);
     int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
@@ -1410,10 +732,10 @@ static uint8_t ff_has_blue_magic(int32_t mid, uint32_t learned_mask) {
     if (!g_game_profile || !g_game_profile->id || mid <= 0) return 0;
     const BlueMagicEntry *ents = NULL;
     int cnt = 0;
-    if (strcmp(g_game_profile->id, "ff5") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF5)) {
         ents = k_ff5_blue_entries;
         cnt = (int)(sizeof(k_ff5_blue_entries) / sizeof(k_ff5_blue_entries[0]));
-    } else if (strcmp(g_game_profile->id, "ff6") == 0) {
+    } else if (ff_pr_is_game(FF_PR_GAME_FF6)) {
         ents = k_ff6_blue_entries;
         cnt = (int)(sizeof(k_ff6_blue_entries) / sizeof(k_ff6_blue_entries[0]));
     } else {
@@ -1439,9 +761,9 @@ static int32_t ff6_collect_learned_rages(uint64_t out_mask[4]) {
     if (out_mask) {
         out_mask[0] = out_mask[1] = out_mask[2] = out_mask[3] = 0;
     }
-    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return 0;
-    if (g_user_data_mgr < 0x10000ull || g_user_data_mgr >= 0x8000000000ull) return 0;
-    uint64_t ch_list = LD64(g_user_data_mgr + 0x30);
+    if (!ff_pr_is_game(FF_PR_GAME_FF6)) return 0;
+    if (g_ff_pr_user_data_mgr < 0x10000ull || g_ff_pr_user_data_mgr >= 0x8000000000ull) return 0;
+    uint64_t ch_list = LD64(g_ff_pr_user_data_mgr + 0x30);
     if (ch_list < 0x10000ull || ch_list >= 0x8000000000ull) return 0;
     uint64_t ch_items = LD64(ch_list + 0x10);
     int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
@@ -1563,7 +885,7 @@ static int32_t ff6_count_available_rages(uint64_t bf, const uint64_t learned_mas
 
 static int ff6_query_veldt_state(Cpu *c, uint64_t *out_bf) {
     if (out_bf) *out_bf = 0;
-    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return 0;
+    if (!ff_pr_is_game(FF_PR_GAME_FF6)) return 0;
     uint64_t fn_addr = ff_pr_active_profile()->beast_field_instance;
     if (!fn_addr) return 0;
     GuestFn get_inst = ff_resolve_addr(fn_addr);
@@ -1626,7 +948,7 @@ __attribute__((visibility("default"))) void f_7102a99a20(Cpu *c) {
     if (!orig) return;
     uint64_t self = c->x[0];
     if (g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         prism_menu_ff6_instant_blitz() &&
         self >= 0x10000ull && self < 0x8000000000ull && (self & 7ull) == 0) {
         uint64_t list = LD64(self + 0xE0ull);  // currentSpecialCommandIdList
@@ -1645,7 +967,7 @@ __attribute__((visibility("default"))) void f_7102a99a20(Cpu *c) {
 __attribute__((visibility("default"))) void f_71028bfe40(Cpu *c) {  // FF6 RemoveGauInBattle (Leap)
     GuestFn orig = ff_resolve_addr(0x71028bfe40ull);
     if (!orig) return;
-    if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF6)) {
         if (!g_ff6_gau_is_away) {
             g_ff6_gau_is_away = 1;
             g_ff6_gau_leap_battle = 1;
@@ -1663,7 +985,7 @@ __attribute__((visibility("default"))) void f_71028c2a20(Cpu *c) {  // FF6 Chang
     GuestFn orig = ff_resolve_addr(0x71028c2a20ull);
     if (!orig) return;
     orig(c);
-    if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF6)) {
         g_ff6_gau_returning_enemy = 1;
         g_ff6_gau_return_boosted = 0;
         LOG("[ff6-rage] ChangeEnemyPartyGau fired (Gau returning as enemy)\n");
@@ -1674,7 +996,7 @@ __attribute__((visibility("default"))) void f_71028c36b0(Cpu *c) {  // FF6 JoinG
     GuestFn orig = ff_resolve_addr(0x71028c36b0ull);
     if (!orig) return;
     orig(c);
-    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return;
+    if (!ff_pr_is_game(FF_PR_GAME_FF6)) return;
     if (prism_menu_ff6_veldt_learn_all() && g_ff6_gau_is_away) {
         GuestFn obj_new = ff_resolve_addr(0x7101114fd0ull);  // il2cpp_object_new
         GuestFn ctor    = ff_resolve_addr(0x7102967db0ull);  // LearningRampage helper .ctor
@@ -1723,7 +1045,7 @@ __attribute__((visibility("default"))) void f_71028c36b0(Cpu *c) {  // FF6 JoinG
 }
 
 static void ff6_rage_refresh(Cpu *c) {
-    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) {
+    if (!ff_pr_is_game(FF_PR_GAME_FF6)) {
         prism_rage_clear();
         return;
     }
@@ -1815,7 +1137,7 @@ __attribute__((visibility("default"))) void f_7102e58410(Cpu *c) {  // FF6 Beast
     if (!orig) return;
     uint64_t bf = c->x[0];
     if (g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         ff_pr_active_profile()->beast_field_create_party == 0x7102e58410ull &&
         prism_menu_ff6_veldt_skip_done() &&
         bf >= 0x10000ull && bf < 0x8000000000ull && (bf & 7ull) == 0) {
@@ -1961,7 +1283,7 @@ __attribute__((visibility("default"))) void f_7102affcb0(Cpu *c) {
     GuestFn orig = ff_resolve_addr(0x7102affcb0ull);
     if (!orig) return;
     if (g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         prism_menu_ff6_runic_ignore_allies()) {
         uint64_t act = c->x[1];
         if (act >= 0x10000ull && act < 0x8000000000ull && (act & 7ull) == 0) {
@@ -1974,7 +1296,7 @@ __attribute__((visibility("default"))) void f_7102affcb0(Cpu *c) {
     }
     orig(c);
     if (g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         c->x[0] >= 0x10000ull && c->x[0] < 0x8000000000ull &&
         (c->x[0] & 7ull) == 0 && LD32(c->x[0] + 0x18ull) > 0) {
         g_ff6_runic_absorbed_pending = 1;
@@ -2035,7 +1357,7 @@ __attribute__((visibility("default"))) void f_7102affb80(Cpu *c) {  // MagicSeal
     int should_keep = 0;
     uint64_t unit = 0;
     if (g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         prism_menu_ff6_runic_keep_on_act() &&
         !g_ff6_readding_runic &&
         self >= 0x10000ull && self < 0x8000000000ull && (self & 7ull) == 0) {
@@ -2063,7 +1385,7 @@ __attribute__((visibility("default"))) void f_7102d9b0e0(Cpu *c) {
     orig(c);
     if ((c->x[0] & 1) == 0 &&
         g_game_profile && g_game_profile->id &&
-        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_is_game(FF_PR_GAME_FF6) &&
         prism_menu_ff6_runic_any_weapon() &&
         cmd >= 0x10000ull && cmd < 0x8000000000ull && (cmd & 7ull) == 0) {
         uint64_t arr = LD64(cmd + 0x18ull);
@@ -2264,7 +1586,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     orig(c);
 
     if (!g_game_profile || ff_pr_active_profile()->atb_update_gauge != addr) return;
-    if (strcmp(g_game_profile->id, "ff5") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF5)) {
         ff5_run_live_refresh(c);
     }
     if (!atb_this) return;
@@ -2287,7 +1609,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     int party_alive = 0;
     uint64_t ff6_runic_unit = 0;
     const int is_ff6 = (g_game_profile && g_game_profile->id &&
-                        strcmp(g_game_profile->id, "ff6") == 0);
+                        ff_pr_is_game(FF_PR_GAME_FF6));
     if (is_ff6 && prism_menu_ff6_instant_bushido()) {
         ff6_accelerate_bushido_chant(atb_this);
     }
@@ -2426,7 +1748,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     uint32_t learned_blue_mask = prism_menu_enemy_blue() ? ff_get_learned_blue_mask() : 0;
     uint64_t learned_rage_mask[4] = {0, 0, 0, 0};
     const int want_rage = (g_game_profile && g_game_profile->id &&
-                           strcmp(g_game_profile->id, "ff6") == 0 &&
+                           ff_pr_is_game(FF_PR_GAME_FF6) &&
                            prism_menu_enemy_rage());
     if (want_rage) {
         ff6_collect_learned_rages(learned_rage_mask);
@@ -2437,7 +1759,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         uint64_t unit = LD64(ent + 0x08);
         if (!unit || !ff_is_enemy_unit(unit) || ff_is_unit_removed(unit)) continue;
         if (g_game_profile && g_game_profile->id &&
-            strcmp(g_game_profile->id, "ff6") == 0 &&
+            ff_pr_is_game(FF_PR_GAME_FF6) &&
             g_ff6_gau_returning_enemy && !g_ff6_gau_return_boosted &&
             g_ff6_last_in_veldt &&
             prism_menu_ff6_veldt_instant_return()) {
@@ -3611,7 +2933,7 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
 static void ff5_update_intro_turbo_pause(uint64_t udm) {
     extern void prism_menu_set_turbo_force_paused(bool paused);
     static int s_last_paused = -1;
-    if (!g_game_profile || strcmp(g_game_profile->id, "ff5") != 0) return;
+    if (!ff_pr_is_game(FF_PR_GAME_FF5)) return;
     if (udm < 0x10000ull || (udm & 7ull) != 0) return;
     int32_t area_id = (int32_t)LD32(udm + 0x7c);
     int32_t map_id  = (int32_t)LD32(udm + 0x80);
@@ -3641,7 +2963,7 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
     uint64_t udm = c->x[0];
     orig(c);
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
-        g_user_data_mgr = udm;
+        g_ff_pr_user_data_mgr = udm;
         if (strcmp(game_id, "ff5") == 0) {
             ff5_run_live_refresh(c);
             ff5_update_intro_turbo_pause(udm);
@@ -3660,7 +2982,7 @@ static void ff_udm_update_chest_hook(Cpu *c, uint64_t addr, const char *game_id)
     uint64_t udm = c->x[0];
     orig(c);
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
-        g_user_data_mgr = udm;
+        g_ff_pr_user_data_mgr = udm;
         ff_treasure_refresh(c, udm, 1);
         ff_bestiary_refresh(c, udm, 1);
     }
@@ -3714,7 +3036,7 @@ __attribute__((visibility("default"))) void f_7102f10b20(Cpu *c) { ff_encounter_
 __attribute__((visibility("default"))) void f_7102d4f730(Cpu *c) {  // FF5 Last.UI.MenuManager::Update
     GuestFn orig = ff_resolve_addr(0x7102d4f730ull);
     if (!orig) return;
-    if (g_game_profile && strcmp(g_game_profile->id, "ff5") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF5)) {
         ff5_run_live_refresh(c);
     }
     orig(c);
@@ -3917,7 +3239,7 @@ __attribute__((visibility("default"))) void f_71031fb530(Cpu *c) { ff_get_is_esc
 // Returns false when "Shadow Never Leaves" is enabled so Shadow never randomly
 // leaves after battles while scripted story exits (SecedeShadow) remain intact.
 __attribute__((visibility("default"))) void f_71028c39b0(Cpu *c) {
-    if (g_game_profile && strcmp(g_game_profile->id, "ff6") == 0 && prism_menu_ff6_keep_shadow()) {
+    if (ff_pr_is_game(FF_PR_GAME_FF6) && prism_menu_ff6_keep_shadow()) {
         LOG("[ff6-mod] blocked Shadow random departure (IsShadowCanSecede -> 0)\n");
         c->x[0] = 0u;
         return;
@@ -3931,7 +3253,7 @@ __attribute__((visibility("default"))) void f_71028c39b0(Cpu *c) {
 // Haste via StartConditionEffect) plays before EffectEntityController's ICalcResult or
 // effectAssetLoader is initialized, or after battle teardown clears them.
 __attribute__((visibility("default"))) void f_7102b767d0(Cpu *c) {
-    if (g_game_profile && strcmp(g_game_profile->id, "ff6") == 0) {
+    if (ff_pr_is_game(FF_PR_GAME_FF6)) {
         GuestFn get_inst = ff_resolve_addr(0x7102efaef0ull); // BattlePlugManager::Instance
         if (get_inst) {
             Cpu tmp = *c;
@@ -4165,7 +3487,7 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
             }
         }
         int32_t rage_mid = 0;
-        if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0 &&
+        if (ff_pr_is_game(FF_PR_GAME_FF6) &&
             ff_is_guest_ptr(owned)) {
             uint64_t sd = LD64(owned + 0x20ull);
             if (ff_is_guest_ptr(sd)) {
@@ -4479,7 +3801,7 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             // In FF5, keep turbo paused from the title screen straight into the
             // New Game intro (map_20250 loads before user_data_get_area_id fires).
             // Cleared automatically once a non-intro map or party>=2 is active.
-            prism_menu_set_turbo_force_paused(g_game_profile && strcmp(g_game_profile->id, "ff5") == 0);
+            prism_menu_set_turbo_force_paused(ff_pr_is_game(FF_PR_GAME_FF5));
             prism_menu_notify_shop_menu_open();
         } else if (prof->save_window_update == addr && ff_is_guest_ptr(c->x[0])) {
             if (LD8(c->x[0] + 0x20u) != 0u) {
@@ -4508,8 +3830,8 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
     if (prof && prof->map_ui_update == addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
-        ff5_update_intro_turbo_pause(g_user_data_mgr);
-        if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+        ff5_update_intro_turbo_pause(g_ff_pr_user_data_mgr);
+        if (ff_pr_is_game(FF_PR_GAME_FF6)) {
             static uint32_t s_rage_tick = 0;
             if ((s_rage_tick++ % 15u) == 0u) {
                 ff6_rage_refresh(c);
@@ -4835,8 +4157,8 @@ static uint64_t ff3_build_default_name_str(uint64_t str_klass, int slot, const c
 }
 
 __attribute__((visibility("default"))) void f_71029e15f0(Cpu *c) {
-    GuestFn orig = ff5_resolve_orig("f_71029e15f0");
-    if (orig && g_game_profile && strcmp(g_game_profile->id, "ff3") == 0) {
+    FF_PR_CACHE_ORIG(orig, "f_71029e15f0");
+    if (orig && ff_pr_is_game(FF_PR_GAME_FF3)) {
         static const char *const kFf3Names[4] = { "Luneth", "Arc", "Refia", "Ingus" };
         int32_t char_id = (int32_t)c->x[4];
         uint64_t desc_str = c->x[1];

@@ -83,6 +83,7 @@ if(PRISM_ENABLE_PLUGIN_FF_PR)
     list(APPEND PRISM_PLUGIN_SOURCES
         runtime/src/plugins/ff_pr/ff_pr_profile.c
         runtime/src/plugins/ff_pr/ff_pr_hooks.c
+        runtime/src/plugins/ff_pr/ff_pr_hooks_ff5.c
         runtime/src/plugins/ff_pr/ff_pr_ui.cpp
     )
 endif()

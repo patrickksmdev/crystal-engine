@@ -1622,6 +1622,30 @@ static void ff6_record_veldt_seen_mid(int32_t mid) {
     }
 }
 
+// FF6 Sabin Blitz (KeyInput.BattleInfomationController::SpecialAbilityInputUpdate):
+// Advance currentSpecialInputIndex (+0xD8) to count - 1 so pressing Confirm once
+// executes the selected Blitz immediately without entering the directional sequence.
+__attribute__((visibility("default"))) void f_7102a99a20(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102a99a20ull);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    if (g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        prism_menu_ff6_instant_blitz() &&
+        self >= 0x10000ull && self < 0x8000000000ull && (self & 7ull) == 0) {
+        uint64_t list = LD64(self + 0xE0ull);  // currentSpecialCommandIdList
+        if (list >= 0x10000ull && list < 0x8000000000ull && (list & 7ull) == 0) {
+            int32_t count = (int32_t)LD32(list + 0x18ull);
+            int32_t cur_idx = (int32_t)LD32(self + 0xD8ull);
+            if (count > 0 && count <= 32 && cur_idx < count - 1) {
+                ST32(self + 0xD8ull, (uint32_t)(count - 1));
+                LOG("[ff6-blitz] ready for confirm (steps=%d)\n", count);
+            }
+        }
+    }
+    orig(c);
+}
+
 __attribute__((visibility("default"))) void f_71028bfe40(Cpu *c) {  // FF6 RemoveGauInBattle (Leap)
     GuestFn orig = ff_resolve_addr(0x71028bfe40ull);
     if (!orig) return;

@@ -47,6 +47,7 @@ std::atomic<bool> g_ff6_veldt_skip_done{false};  // FF6: skip Veldt packs with n
 std::atomic<bool> g_ff6_veldt_learn_all{false};  // FF6: learn Rages from all Veldt fights while Gau is away
 std::atomic<bool> g_ff6_veldt_instant_return{false}; // FF6: fill Gau ATB instantly when he returns on the Veldt
 std::atomic<bool> g_ff6_rage_preview{false};     // FF6: show compact Rage action/element tooltip in battle
+std::atomic<bool> g_ff6_instant_blitz{false};    // FF6: auto-complete Sabin Blitz directional input
 std::atomic<int32_t> g_ff6_selected_rage_mid{0};
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
@@ -461,6 +462,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_veldt_instant_return.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_rage_preview") {
         g_ff6_rage_preview.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_instant_blitz") {
+        g_ff6_instant_blitz.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_missable") {
         g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
@@ -508,6 +511,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_veldt_learn_all=%d\n", g_ff6_veldt_learn_all.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_veldt_instant_return=%d\n", g_ff6_veldt_instant_return.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_rage_preview=%d\n", g_ff6_rage_preview.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_instant_blitz=%d\n", g_ff6_instant_blitz.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1021,6 +1025,23 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff6_keep_shadow.store(keep_shadow, std::memory_order_release);
             if (save_fn) save_fn();
         }
+        bool instant_blitz = g_ff6_instant_blitz.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff6_instant_blitz",
+                "Instant Blitz (Sabin)",
+                "Skip the directional input sequence so pressing Confirm once executes the selected Blitz immediately.",
+                &instant_blitz, false, fonts, scale, false)) {
+            g_ff6_instant_blitz.store(instant_blitz, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_ff6_gau_mods", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("GAU / VELDT MODS", fonts, scale, false);
         bool skip_done = g_ff6_veldt_skip_done.load(std::memory_order_relaxed);
         if (prism_ui::setting_toggle_row(
                 "##ff6_veldt_skip_done",
@@ -2049,6 +2070,11 @@ bool prism_menu_ff6_veldt_instant_return(void) {
 bool prism_menu_ff6_rage_preview(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_rage_preview.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_instant_blitz(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_instant_blitz.load(std::memory_order_relaxed);
 }
 
 int32_t prism_menu_get_selected_rage_mid(void) {

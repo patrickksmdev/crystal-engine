@@ -3816,6 +3816,11 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             if (ff_is_guest_ptr(ctrl) && LD8(ctrl + 0x18u) != 0u) {
                 prism_menu_notify_shop_menu_open();
             }
+        } else if (prof->expand_minimap_update == addr && ff_is_guest_ptr(c->x[0])) {
+            uint64_t ctrl = LD64(c->x[0] + 0x20u);
+            if (ff_is_guest_ptr(ctrl) && LD8(ctrl + 0x38u) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
         }
     }
     orig(c);
@@ -4056,6 +4061,13 @@ __attribute__((visibility("default"))) void f_710296e570(Cpu *c) { ff_overlay_me
 __attribute__((visibility("default"))) void f_7102d0bbb0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d0bbb0ull); }  // FF4
 __attribute__((visibility("default"))) void f_7102f66310(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f66310ull); }  // FF5
 __attribute__((visibility("default"))) void f_7102c556b0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102c556b0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102ad2eb0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ad2eb0ull); }  // FF1 ExpandMinimapUIManager::UpdateController
+__attribute__((visibility("default"))) void f_7102c45350(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102c45350ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102949680(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102949680ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102d2ea90(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d2ea90ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102d95a70(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d95a70ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102b99100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b99100ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102821b50(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102821b50ull); }  // FF1 LoadGameWindowController::SetActive
 __attribute__((visibility("default"))) void f_710287aa60(Cpu *c) { ff_load_game_set_active_hook(c, 0x710287aa60ull); }  // FF2

@@ -1508,8 +1508,8 @@ static void draw_ff6_runic_badge(VkExtent2D extent) {
     float cx = extent.width * 0.5f;
     float cy = 58.0f * scale;
     if (nx >= 0.0f && nx <= 1.0f && ny >= 0.0f && ny <= 1.0f) {
-        cx = std::min(extent.width - 16.0f * scale, nx * extent.width + 38.0f * scale);
-        cy = std::max(16.0f * scale, ny * extent.height - 32.0f * scale);
+        cx = nx * extent.width;
+        cy = std::max(16.0f * scale, ny * extent.height - 84.0f * scale);
     }
 
     ImDrawList* dl = ImGui::GetBackgroundDrawList();

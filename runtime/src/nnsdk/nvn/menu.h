@@ -51,6 +51,7 @@ bool prism_menu_enemy_weak(void);
 bool prism_menu_enemy_loot(void);
 bool prism_menu_enemy_blue(void);
 bool prism_menu_enemy_rage(void);
+bool prism_menu_ff6_veldt_skip_done(void);
 bool prism_menu_enemy_status(void);
 bool prism_menu_skip_logos(void);
 bool prism_menu_treasure_overlay(void);

@@ -1622,6 +1622,123 @@ static void ff6_rage_refresh(Cpu *c) {
     prism_rage_set_snapshot(&snap);
 }
 
+static int ff6_party_has_unlearned_rage(int32_t party_id, const uint64_t learned_mask[4]) {
+    const Ff6RagePartyEntry *rp = ff6_find_rage_party(party_id);
+    if (!rp) return 0;
+    for (int k = 0; k < (int)rp->count; k++) {
+        if (ff6_has_rage((int32_t)rp->mids[k], learned_mask) == 1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ff6_group_has_unlearned_rage(uint64_t holder, const uint64_t learned_mask[4]) {
+    if (holder < 0x10000ull || holder >= 0x8000000000ull || (holder & 7ull) != 0) return 0;
+    uint64_t plist = LD64(holder + 0x10);
+    if (plist < 0x10000ull || plist >= 0x8000000000ull || (plist & 7ull) != 0) return 0;
+    uint64_t pitems = LD64(plist + 0x10);
+    int32_t pcnt = (int32_t)LD32(plist + 0x18);
+    if (pitems < 0x10000ull || pitems >= 0x8000000000ull || pcnt <= 0 || pcnt > 64) return 0;
+    for (int32_t j = 0; j < pcnt; j++) {
+        uint64_t pt = LD64(pitems + 0x20 + (uint64_t)j * 8ull);
+        if (pt < 0x10000ull || pt >= 0x8000000000ull || (pt & 7ull) != 0) continue;
+        if (ff6_party_has_unlearned_rage((int32_t)LD32(pt + 0x18), learned_mask)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ff6_find_next_incomplete_group(uint64_t bf, int32_t cur_group,
+                                          const uint64_t learned_mask[4],
+                                          int32_t *out_group) {
+    if (bf < 0x10000ull || bf >= 0x8000000000ull || (bf & 7ull) != 0) return 0;
+    uint64_t dict = LD64(bf + 0x28);
+    if (dict < 0x10000ull || dict >= 0x8000000000ull || (dict & 7ull) != 0) return 0;
+    uint64_t entries = LD64(dict + 0x18);
+    int32_t count = (int32_t)LD32(dict + 0x20);
+    if (entries < 0x10000ull || entries >= 0x8000000000ull || count <= 0 || count > 256) return 0;
+
+    int has_after = 0, best_after = 0x7fffffff;
+    int has_wrap = 0, best_wrap = 0x7fffffff;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t ent = entries + 0x20 + (uint64_t)i * 24ull;
+        if ((int32_t)LD32(ent + 0x00) < 0) continue;
+        int32_t gid = (int32_t)LD32(ent + 0x08);
+        uint64_t holder = LD64(ent + 0x10);
+        if (!ff6_group_has_unlearned_rage(holder, learned_mask)) continue;
+        if (gid > cur_group) {
+            if (!has_after || gid < best_after) {
+                has_after = 1;
+                best_after = gid;
+            }
+        }
+        if (!has_wrap || gid < best_wrap) {
+            has_wrap = 1;
+            best_wrap = gid;
+        }
+    }
+    if (has_after) {
+        *out_group = best_after;
+        return 1;
+    }
+    if (has_wrap) {
+        *out_group = best_wrap;
+        return 1;
+    }
+    return 0;
+}
+
+__attribute__((visibility("default"))) void f_7102e58410(Cpu *c) {  // FF6 BeastFieldEncount::CreateLotteryMonsterParty
+    GuestFn orig = ff_resolve_addr(0x7102e58410ull);
+    if (!orig) return;
+    uint64_t bf = c->x[0];
+    if (g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        ff_pr_active_profile()->beast_field_create_party == 0x7102e58410ull &&
+        prism_menu_ff6_veldt_skip_done() &&
+        bf >= 0x10000ull && bf < 0x8000000000ull && (bf & 7ull) == 0) {
+        uint64_t learned_mask[4] = {0, 0, 0, 0};
+        ff6_collect_learned_rages(learned_mask);
+        int32_t cur_group = (int32_t)LD32(bf + 0x14);  // seekGroupId
+        int32_t next_group = 0;
+        if (ff6_find_next_incomplete_group(bf, cur_group, learned_mask, &next_group)) {
+            if (next_group != cur_group + 1) {
+                LOG("[ff6-rage] skip veldt pack %d -> %d\n", cur_group, next_group);
+            }
+            GuestFn mp_get_id = ff_resolve_addr(0x7102cd7b70ull);  // MonsterParty::get_Id
+            Cpu sv = *c;
+            for (int tries = 0; tries < 16; tries++) {
+                // CreateLotteryMonsterParty immediately calls SearchGroupId(seekGroupId + 1)
+                ST32(bf + 0x14, (uint32_t)(next_group - 1));
+                *c = sv;
+                orig(c);
+                uint64_t mp = c->x[0];
+                if (!mp_get_id || mp < 0x10000ull || mp >= 0x8000000000ull || (mp & 7ull) != 0) {
+                    return;
+                }
+                Cpu sv2 = *c;
+                c->x[0] = mp;
+                c->x[1] = 0;
+                c->pc = 0x7102cd7b70ull;
+                mp_get_id(c);
+                int32_t pid = (int32_t)c->x[0];
+                *c = sv2;
+                if (ff6_party_has_unlearned_rage(pid, learned_mask)) {
+                    if (tries > 0) {
+                        LOG("[ff6-rage] rerolled pack %d to incomplete party %d (tries=%d)\n",
+                            next_group, pid, tries + 1);
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+    }
+    orig(c);
+}
+
 static uint8_t ff_map_condition_icon(int32_t ctype, int32_t sys_type) {
     switch (ctype) {
     case 4:   return PRISM_ST_NONE;      // Dying / Near Fatal (HP bar already turns red)

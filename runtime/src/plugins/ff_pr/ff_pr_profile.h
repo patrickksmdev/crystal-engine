@@ -53,6 +53,7 @@ typedef struct FfPrProfile {
     uint64_t picbook_instance;      // Last.Management.PictureBookClient::Instance
     uint64_t picbook_get_books;     // Last.Management.PictureBookClient::GetPictureBooks
     uint64_t beast_field_instance;  // FF6: Last.Map.Encount.BeastFieldEncount::Instance()
+    uint64_t beast_field_create_party; // FF6: BeastFieldEncount::CreateLotteryMonsterParty()
     uint32_t scan_target_off;       // ScanBattleFunction::targetUnitData offset
     uint32_t enemy_master_off;      // BattleEnemyData::MonsterMaster offset
     uint32_t weak_vtable_off;       // CharacterParameterBase::ConfirmedResistanceAttributeList vtable offset

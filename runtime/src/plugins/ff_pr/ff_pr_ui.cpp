@@ -42,6 +42,7 @@ std::atomic<bool> g_enemy_status{false};         // FF1-FF6: show enemy active s
 std::atomic<bool> g_enemy_loot{false};           // FF1-FF6: show enemy steal/drop items
 std::atomic<bool> g_enemy_blue{false};           // FF5/FF6: indicate Blue Magic / Lore enemies
 std::atomic<bool> g_enemy_rage{false};           // FF6: indicate unlearned Gau Rage enemies + Veldt counter
+std::atomic<bool> g_ff6_veldt_skip_done{false};  // FF6: skip Veldt packs with no unlearned Rages
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
 std::atomic<int> g_rare_drop_mode{0};            // FF1-FF6: 0=Off, 1=Rare Pool, 2=Rarest Only
@@ -447,6 +448,8 @@ void load_setting(const std::string& key, const char* val) {
         g_enemy_blue.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_rage") {
         g_enemy_rage.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_veldt_skip_done") {
+        g_ff6_veldt_skip_done.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_missable") {
         g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
@@ -490,6 +493,7 @@ void save_settings(FILE* f) {
     fprintf(f, "enemy_loot=%d\n", g_enemy_loot.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_blue=%d\n", g_enemy_blue.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_rage=%d\n", g_enemy_rage.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_veldt_skip_done=%d\n", g_ff6_veldt_skip_done.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -992,6 +996,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "Prevent Shadow from randomly leaving the party after battles (scripted story exits remain intact).",
                 &keep_shadow, false, fonts, scale, false)) {
             g_ff6_keep_shadow.store(keep_shadow, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool skip_done = g_ff6_veldt_skip_done.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff6_veldt_skip_done",
+                "Skip Completed Veldt Packs",
+                "Skip already-completed Veldt packs and reroll formations within a pack until one with an unlearned Rage is selected.",
+                &skip_done, false, fonts, scale, ff_pr_active_profile()->beast_field_create_party != 0)) {
+            g_ff6_veldt_skip_done.store(skip_done, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -1919,6 +1932,11 @@ bool prism_menu_enemy_blue(void) {
 bool prism_menu_enemy_rage(void) {
     prism_menu_ensure_settings_loaded();
     return g_enemy_rage.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_veldt_skip_done(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_veldt_skip_done.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_treasure_overlay(void) {

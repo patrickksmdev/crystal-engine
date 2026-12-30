@@ -1953,6 +1953,133 @@ static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons
     return out_n;
 }
 
+static int g_saw_party_alive = 0;
+
+static int g_ff6_runic_absorbed_pending = 0;
+
+// FF6 Celes Runic (MagicSealSwordConditionFunction::ForciblyTarget, virtual Slot 18):
+// When enabled, ally actions bypass Runic so only enemy spells are absorbed.
+// Also records when Runic genuinely intercepts a spell so Keep Runic When Acting
+// lets Runic expire normally after absorbing magic.
+__attribute__((visibility("default"))) void f_7102affcb0(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102affcb0ull);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        prism_menu_ff6_runic_ignore_allies()) {
+        uint64_t act = c->x[1];
+        if (act >= 0x10000ull && act < 0x8000000000ull && (act & 7ull) == 0) {
+            uint64_t attacker = LD64(act + 0x10ull);  // BattleActData.AttackUnitData
+            if (attacker >= 0x10000ull && attacker < 0x8000000000ull && ff_is_player_unit(attacker)) {
+                c->x[0] = 0;  // return null -> do not intercept ally spell
+                return;
+            }
+        }
+    }
+    orig(c);
+    if (g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        c->x[0] >= 0x10000ull && c->x[0] < 0x8000000000ull &&
+        (c->x[0] & 7ull) == 0 && LD32(c->x[0] + 0x18ull) > 0) {
+        g_ff6_runic_absorbed_pending = 1;
+    }
+}
+
+// FF6 Celes Runic (MagicSealSwordConditionFunction::Remove, virtual Slot 16):
+// Keep Runic active when Celes takes another action while alive in battle
+// (still clears after absorbing a spell, on KO, or at battle end).
+static int ff6_unit_is_alive(uint64_t unit) {
+    if (unit < 0x10000ull || unit >= 0x8000000000ull || (unit & 7ull) != 0) return 0;
+    uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
+    uint64_t param = (info >= 0x10000ull && info < 0x8000000000ull) ? LD64(info + 0x10ull) : 0;
+    if (param < 0x10000ull || param >= 0x8000000000ull) return 1;
+    return ((int32_t)LD32(param + 0x14ull) > 0) ? 1 : 0;
+}
+
+static int g_ff6_readding_runic = 0;
+
+static void ff6_readd_runic_condition(Cpu *c, uint64_t self, uint64_t unit) {
+    if (g_ff6_readding_runic) return;
+    uint64_t cond = LD64(self + 0x38ull);
+    int32_t cond_id = 57;
+    if (cond >= 0x10000ull && cond < 0x8000000000ull) {
+        uint64_t arr = LD64(cond + 0x18ull);
+        if (arr >= 0x10000ull && arr < 0x8000000000ull && LD32(arr + 0x18ull) > 0) {
+            int32_t cid = (int32_t)LD32(arr + 0x20ull);
+            if (cid > 0 && cid < 1000) cond_id = cid;
+        }
+    }
+    GuestFn get_bc = ff_resolve_addr(0x7102efaef0ull);   // BattleProgress/Client getter
+    GuestFn add_cond = ff_resolve_addr(0x7102c1ec40ull); // InterruptAddCondition(unit, int id)
+    if (!get_bc || !add_cond) return;
+    Cpu sv = *c;
+    c->x[0] = 0;
+    c->pc = 0x7102efaef0ull;
+    get_bc(c);
+    uint64_t bc = c->x[0];
+    uint64_t mgr = (bc >= 0x10000ull && bc < 0x8000000000ull) ? LD64(bc + 0x80ull) : 0;
+    if (mgr >= 0x10000ull && mgr < 0x8000000000ull) {
+        g_ff6_readding_runic = 1;
+        c->x[0] = mgr;
+        c->x[1] = unit;
+        c->x[2] = (uint32_t)cond_id;
+        c->x[3] = 0;
+        c->pc = 0x7102c1ec40ull;
+        add_cond(c);
+        g_ff6_readding_runic = 0;
+        LOG("[ff6-runic] re-applied Runic condition (id=%d)\n", cond_id);
+    }
+    *c = sv;
+}
+
+__attribute__((visibility("default"))) void f_7102affb80(Cpu *c) {  // MagicSealSwordConditionFunction::Remove
+    GuestFn orig = ff_resolve_addr(0x7102affb80ull);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    int should_keep = 0;
+    uint64_t unit = 0;
+    if (g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        prism_menu_ff6_runic_keep_on_act() &&
+        !g_ff6_readding_runic &&
+        self >= 0x10000ull && self < 0x8000000000ull && (self & 7ull) == 0) {
+        uint8_t targeted = LD8(self + 0xB8ull);  // isTargeted (set when absorbing a spell)
+        unit = LD64(self + 0x10ull);
+        if (g_ff6_runic_absorbed_pending || targeted) {
+            g_ff6_runic_absorbed_pending = 0;
+        } else if (g_saw_party_alive && ff6_unit_is_alive(unit)) {
+            should_keep = 1;
+        }
+    }
+    if (should_keep) {
+        ff6_readd_runic_condition(c, self, unit);
+        return;
+    }
+    orig(c);
+}
+
+// FF6 Celes Runic without sword (CommandUtility::IsAvailable):
+// Allow Runic (command id 16) even when no sword is equipped.
+__attribute__((visibility("default"))) void f_7102d9b0e0(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102d9b0e0ull);
+    if (!orig) return;
+    uint64_t cmd = c->x[1];
+    orig(c);
+    if ((c->x[0] & 1) == 0 &&
+        g_game_profile && g_game_profile->id &&
+        strcmp(g_game_profile->id, "ff6") == 0 &&
+        prism_menu_ff6_runic_any_weapon() &&
+        cmd >= 0x10000ull && cmd < 0x8000000000ull && (cmd & 7ull) == 0) {
+        uint64_t arr = LD64(cmd + 0x18ull);
+        if (arr >= 0x10000ull && arr < 0x8000000000ull) {
+            uint32_t len = LD32(arr + 0x18ull);
+            if (len > 0 && (int32_t)LD32(arr + 0x20ull) == 16) {  // Runic command ID
+                c->x[0] = 1;
+            }
+        }
+    }
+}
+
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
     uint64_t vt = LD64(param);
@@ -2017,8 +2144,6 @@ static void ff6_accelerate_bushido_chant(uint64_t atb_this) {
         }
     }
 }
-
-static int g_saw_party_alive = 0;
 
 // Battle SE cleanup (FF1-FF6):
 // Turbo speeds up Unity/vsync and GetSystemTick while nn::audio runs at 1x real time.
@@ -2602,6 +2727,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
         g_saw_party_alive = 0;
         g_ff6_gau_leap_battle = 0;
         g_ff6_gau_return_boosted = 0;
+        g_ff6_runic_absorbed_pending = 0;
         prism_menu_set_ff6_runic_active(false);
         ff_scanned_clear();
         ff_battle_se_stop_all(c, 1);

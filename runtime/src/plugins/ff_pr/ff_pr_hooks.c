@@ -1603,6 +1603,104 @@ static int ff6_query_veldt_state(Cpu *c, uint64_t *out_bf) {
     return in_v;
 }
 
+// FF6 Gau Leap / Veldt return tracking (shared by Learn All While Away & Instant Gau Return).
+static uint64_t g_ff6_veldt_seen_mids[4] = {0, 0, 0, 0};
+static int g_ff6_gau_is_away = 0;
+static int g_ff6_gau_leap_battle = 0;
+static int g_ff6_gau_returning_enemy = 0;
+static int g_ff6_gau_return_boosted = 0;
+static int g_ff6_last_in_veldt = 0;
+
+static void ff6_record_veldt_seen_mid(int32_t mid) {
+    if (!g_ff6_gau_is_away || !g_ff6_last_in_veldt) return;
+    if (!ff6_is_rage_monster(mid)) return;
+    uint64_t bit = 1ull << (uint32_t)(mid & 63);
+    if ((g_ff6_veldt_seen_mids[mid >> 6] & bit) == 0) {
+        g_ff6_veldt_seen_mids[mid >> 6] |= bit;
+        LOG("[ff6-rage] recorded Veldt enemy mid=%d while Gau away\n", mid);
+    }
+}
+
+__attribute__((visibility("default"))) void f_71028bfe40(Cpu *c) {  // FF6 RemoveGauInBattle (Leap)
+    GuestFn orig = ff_resolve_addr(0x71028bfe40ull);
+    if (!orig) return;
+    if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+        if (!g_ff6_gau_is_away) {
+            g_ff6_gau_is_away = 1;
+            g_ff6_gau_leap_battle = 1;
+            g_ff6_gau_returning_enemy = 0;
+            g_ff6_gau_return_boosted = 0;
+            g_ff6_veldt_seen_mids[0] = g_ff6_veldt_seen_mids[1] = 0;
+            g_ff6_veldt_seen_mids[2] = g_ff6_veldt_seen_mids[3] = 0;
+            LOG("[ff6-rage] Gau leaped (tracking Veldt encounters until return)\n");
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_71028c2a20(Cpu *c) {  // FF6 ChangeEnemyPartyGau
+    GuestFn orig = ff_resolve_addr(0x71028c2a20ull);
+    if (!orig) return;
+    orig(c);
+    if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0) {
+        g_ff6_gau_returning_enemy = 1;
+        g_ff6_gau_return_boosted = 0;
+        LOG("[ff6-rage] ChangeEnemyPartyGau fired (Gau returning as enemy)\n");
+    }
+}
+
+__attribute__((visibility("default"))) void f_71028c36b0(Cpu *c) {  // FF6 JoinGauInBattle
+    GuestFn orig = ff_resolve_addr(0x71028c36b0ull);
+    if (!orig) return;
+    orig(c);
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return;
+    if (prism_menu_ff6_veldt_learn_all() && g_ff6_gau_is_away) {
+        GuestFn obj_new = ff_resolve_addr(0x7101114fd0ull);  // il2cpp_object_new
+        GuestFn ctor    = ff_resolve_addr(0x7102967db0ull);  // LearningRampage helper .ctor
+        GuestFn teach   = ff_resolve_addr(0x7102972ce0ull);  // teach Rage abilityId
+        uint64_t cls_slot = LD64(0x710569cf08ull);
+        uint64_t cls_ptr  = (cls_slot >= 0x10000ull && cls_slot < 0x8000000000ull) ? LD64(cls_slot) : 0;
+        if (obj_new && ctor && teach && cls_ptr >= 0x10000ull && cls_ptr < 0x8000000000ull) {
+            Cpu sv = *c;
+            c->x[0] = cls_ptr;
+            c->pc = 0x7101114fd0ull;
+            obj_new(c);
+            uint64_t helper = c->x[0];
+            if (helper >= 0x10000ull && helper < 0x8000000000ull) {
+                c->x[0] = helper;
+                c->x[1] = 0;
+                c->pc = 0x7102967db0ull;
+                ctor(c);
+
+                uint64_t learned_mask[4] = {0, 0, 0, 0};
+                ff6_collect_learned_rages(learned_mask);
+                int32_t taught = 0;
+                for (int32_t mid = 1; mid <= 255; mid++) {
+                    if (!ff6_is_rage_monster(mid)) continue;
+                    uint64_t bit = 1ull << (uint32_t)(mid & 63);
+                    if ((g_ff6_veldt_seen_mids[mid >> 6] & bit) == 0) continue;
+                    if ((learned_mask[mid >> 6] & bit) != 0) continue;
+                    c->x[0] = helper;
+                    c->x[1] = 12u;  // Gau CharacterStatusId
+                    c->x[2] = (uint32_t)(mid + 799);
+                    c->x[3] = 0;
+                    c->pc = 0x7102972ce0ull;
+                    teach(c);
+                    taught++;
+                }
+                LOG("[ff6-rage] JoinGauInBattle: taught %d extra Rage(s) from Veldt battles\n", taught);
+            }
+            *c = sv;
+        }
+    }
+    g_ff6_gau_is_away = 0;
+    g_ff6_gau_leap_battle = 0;
+    g_ff6_gau_returning_enemy = 0;
+    g_ff6_gau_return_boosted = 0;
+    g_ff6_veldt_seen_mids[0] = g_ff6_veldt_seen_mids[1] = 0;
+    g_ff6_veldt_seen_mids[2] = g_ff6_veldt_seen_mids[3] = 0;
+}
+
 static void ff6_rage_refresh(Cpu *c) {
     if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) {
         prism_rage_clear();
@@ -1615,6 +1713,7 @@ static void ff6_rage_refresh(Cpu *c) {
     snap.total = FF6_RAGE_TOTAL;
     uint64_t bf = 0;
     snap.in_veldt = (uint8_t)ff6_query_veldt_state(c, &bf);
+    g_ff6_last_in_veldt = (int)snap.in_veldt;
     if (bf) {
         snap.available = ff6_count_available_rages(bf, learned_mask);
     }
@@ -2080,6 +2179,19 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
         uint64_t unit = LD64(ent + 0x08);
         if (!unit || !ff_is_enemy_unit(unit) || ff_is_unit_removed(unit)) continue;
+        if (g_game_profile && g_game_profile->id &&
+            strcmp(g_game_profile->id, "ff6") == 0 &&
+            g_ff6_gau_returning_enemy && !g_ff6_gau_return_boosted &&
+            g_ff6_last_in_veldt &&
+            prism_menu_ff6_veldt_instant_return()) {
+            const float full_gauge = 100.0f;
+            uint32_t raw_full = 0;
+            memcpy(&raw_full, &full_gauge, sizeof(float));
+            ST32(ent + 0x10, raw_full);
+            g_ff6_gau_return_boosted = 1;
+            int32_t g_mid = ff_get_enemy_monster_id(c, unit);
+            LOG("[ff6-rage] Gau return enemy ATB boosted to 100 (mid=%d)\n", g_mid);
+        }
         float gauge = 0.0f;
         uint32_t raw_g = LD32(ent + 0x10);
         memcpy(&gauge, &raw_g, sizeof(float));
@@ -2124,8 +2236,12 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
         uint8_t scanned = 1;
         int32_t enemy_mid = 0;
-        if (prism_menu_require_libra() || prism_menu_enemy_blue() || want_rage) {
+        if (prism_menu_require_libra() || prism_menu_enemy_blue() || want_rage ||
+            (g_ff6_gau_is_away && prism_menu_ff6_veldt_learn_all())) {
             enemy_mid = ff_get_enemy_monster_id(c, unit);
+            if (enemy_mid > 0) {
+                ff6_record_veldt_seen_mid(enemy_mid);
+            }
         }
         if (prism_menu_require_libra()) {
             ff_bestiary_sync_once(c);
@@ -2348,6 +2464,8 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->atb_clear == addr) {
         g_saw_party_alive = 0;
+        g_ff6_gau_leap_battle = 0;
+        g_ff6_gau_return_boosted = 0;
         ff_scanned_clear();
         ff_battle_se_stop_all(c, 1);
         prism_set_in_battle(false);

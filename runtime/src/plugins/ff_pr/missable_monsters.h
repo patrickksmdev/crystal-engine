@@ -93,20 +93,39 @@ static inline int ff_is_missable_monster(const char *game_id, int32_t monster_id
         case 21:
         case 22:
         case 23:
+        case 30:
         case 31:
         case 32:
+        case 41:
+        case 42:
+        case 44:
         case 46:
         case 48:
         case 67:
         case 73:
         case 78:
         case 79:
+        case 105:
+        case 106:
+        case 107:
+        case 108:
+        case 109:
+        case 110:
+        case 111:
+        case 119:
+        case 120:
         case 121:
         case 124:
         case 126:
         case 127:
         case 128:
         case 129:
+        case 160:
+        case 161:
+        case 163:
+        case 164:
+        case 165:
+        case 166:
         case 490:
         case 491:
         case 492:
@@ -134,8 +153,13 @@ static inline int ff_is_missable_monster(const char *game_id, int32_t monster_id
     if (strcmp(game_id, "ff6") == 0) {
         switch (monster_id) {
         case 4:
+        case 9:
+        case 11:
         case 13:
+        case 15:
+        case 16:
         case 33:
+        case 45:
         case 46:
         case 66:
         case 72:
@@ -146,14 +170,24 @@ static inline int ff_is_missable_monster(const char *game_id, int32_t monster_id
         case 118:
         case 131:
         case 132:
+        case 134:
         case 137:
+        case 150:
+        case 158:
         case 161:
         case 165:
+        case 172:
+        case 173:
+        case 178:
         case 180:
+        case 187:
+        case 193:
         case 200:
         case 204:
         case 217:
+        case 226:
         case 230:
+        case 255:
         case 358:
         case 362:
         case 551:

@@ -3,6 +3,7 @@
 #include "plugins/ff_pr/ff_pr_profile.h"
 #include "plugins/ff_pr/blue_magic_data.h"
 #include "plugins/ff_pr/ff6_rage_parties.h"
+#include "plugins/ff_pr/ff6_rage_info.h"
 #include "plugins/ff_pr/treasure_data.h"
 #include "plugins/ff_pr/bestiary_data.h"
 #include "gamelib.h"
@@ -2448,7 +2449,7 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         out[out_n].scanned = scanned;
         out[out_n].has_blue_magic = (prism_menu_enemy_blue() && enemy_mid > 0)
                                         ? ff_has_blue_magic(enemy_mid, learned_blue_mask) : 0;
-        out[out_n].has_rage = (want_rage && enemy_mid > 0)
+        out[out_n].has_rage = (want_rage && g_ff6_last_in_veldt && enemy_mid > 0)
                                   ? ff6_has_rage(enemy_mid, learned_rage_mask) : 0;
         out[out_n].in_bestiary = (out[out_n].monster_id > 0)
                                      ? (uint8_t)ff_is_monster_in_bestiary(c, out[out_n].monster_id) : 0;
@@ -3851,6 +3852,18 @@ static int ff_item_is_undead_effective(Cpu *c, const FfPrProfile *prof,
     return 1;
 }
 
+static uint32_t ff6_rage_action_attr_mask(int32_t mid) {
+    int lo = 0, hi = k_ff6_rage_info_count - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) >> 1;
+        int32_t cur = (int32_t)k_ff6_rage_info[m].mid;
+        if (cur == mid) return k_ff6_rage_info[m].action_attr_mask;
+        if (cur < mid) lo = m + 1;
+        else hi = m - 1;
+    }
+    return 0u;
+}
+
 static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -3893,8 +3906,6 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
                 }
             }
         }
-        ff_set_selected_mask(mask, "desc");
-        ff_set_selected_cond_mask(cmask, "desc");
         int32_t rage_mid = 0;
         if (g_game_profile && g_game_profile->id && strcmp(g_game_profile->id, "ff6") == 0 &&
             ff_is_guest_ptr(owned)) {
@@ -3903,9 +3914,12 @@ static void ff_ability_set_desc_hook(Cpu *c, uint64_t addr) {
                 int32_t aid = (int32_t)LD32(sd + 0x10ull);
                 if (aid >= 800 && aid <= 1054) {
                     rage_mid = aid - 799;
+                    mask |= ff6_rage_action_attr_mask(rage_mid);
                 }
             }
         }
+        ff_set_selected_mask(mask, "desc");
+        ff_set_selected_cond_mask(cmask, "desc");
         prism_menu_set_selected_rage_mid(rage_mid);
     }
     orig(c);

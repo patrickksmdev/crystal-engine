@@ -72,6 +72,18 @@ def main():
             if name and name != "None":
                 ab_names[aid] = name
 
+    # Ability table: ability_id -> attribute_id bitmask (plus attribute_group_id)
+    ab_rows = find_csv(mb, "id,sort_id,ability_lv")
+    ah = ab_rows[0]
+    ci_ab_id = ah.index("id")
+    ci_ab_attr = ah.index("attribute_id")
+    ab_attr_mask = {}
+    for r in ab_rows[1:]:
+        if len(r) > max(ci_ab_id, ci_ab_attr) and r[ci_ab_id].isdigit() and r[ci_ab_attr].isdigit():
+            attr = int(r[ci_ab_attr])
+            if 1 <= attr <= 23:
+                ab_attr_mask[int(r[ci_ab_id])] = 1 << attr
+
     # ability_random_group: group_id -> list[(ability_id, rate)]
     rg_rows = find_csv(mb, "id,group_id,ability_id")
     rg_map = {}
@@ -119,7 +131,9 @@ def main():
         acts = rg_map.get(rg_id, [])
         merged = []
         idx_by_name = {}
+        act_attr_mask = 0
         for aid, rate in acts:
+            act_attr_mask |= ab_attr_mask.get(aid, 0)
             aname = ab_names.get(aid, f"#{aid}")
             if aname in idx_by_name:
                 i = idx_by_name[aname]
@@ -147,6 +161,7 @@ def main():
 
         entries.append((
             mid,
+            act_attr_mask,
             mname,
             actions_str,
             ", ".join(weak),
@@ -165,6 +180,7 @@ def main():
         "// Action breakdown and elemental profile for each FF6 Rage.",
         "typedef struct {",
         "    uint8_t mid;",
+        "    uint32_t action_attr_mask;",
         "    const char *name;",
         "    const char *actions;",
         "    const char *weak;",
@@ -175,9 +191,9 @@ def main():
         "",
         f"static const Ff6RageInfoEntry k_ff6_rage_info[{len(entries)}] = {{",
     ]
-    for mid, mname, actions_str, weak, resist, immune, absorb in entries:
+    for mid, act_attr_mask, mname, actions_str, weak, resist, immune, absorb in entries:
         lines.append(
-            f'    {{{mid}, "{c_escape(mname)}", "{c_escape(actions_str)}", '
+            f'    {{{mid}, 0x{act_attr_mask:x}u, "{c_escape(mname)}", "{c_escape(actions_str)}", '
             f'"{c_escape(weak)}", "{c_escape(resist)}", "{c_escape(immune)}", "{c_escape(absorb)}"}},'
         )
     lines.append("};")

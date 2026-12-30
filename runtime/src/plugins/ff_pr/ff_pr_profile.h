@@ -118,6 +118,12 @@ typedef struct FfPrProfile {
     uint64_t audio_play_se;                // AudioManager::PlaySe(int, float, float, float) -> int
     uint64_t audio_stop_se;                // AudioManager::Stop(int, float)
     uint64_t battle_start_win_result;      // Last.Battle.BattleController::StartWinResult()
+
+    // Defensive teardown guard (FF1-FF6; EntityMeshRenderer::get_material + EffectReaction::End)
+    uint64_t entity_get_material;          // EntityMeshRenderer::get_material()
+    uint32_t entity_renderer_off;          // EntityMeshRenderer::meshRenderer offset (0x30 FF1-FF4, 0x40 FF5, 0x38 FF6)
+    uint64_t effect_reaction_end;          // Last.Battle.Effect.EffectReaction::End()
+    uint32_t effect_attack_renderer_off;   // EffectReaction::attackRenderer offset (emr[] = +8, playerEmr[] = +16)
 } FfPrProfile;
 
 const FfPrProfile *ff_pr_profile_find_by_build_id(const char *build_id);

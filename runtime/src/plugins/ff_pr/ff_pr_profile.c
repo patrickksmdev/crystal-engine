@@ -75,6 +75,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x71029f50a0ull,
         .audio_stop_se = 0x71029f00e0ull,
         .battle_start_win_result = 0x7102c028f0ull,
+        .entity_get_material = 0x7103021970ull,
+        .entity_renderer_off = 0x30u,
+        .effect_reaction_end = 0x710317b540ull,
+        .effect_attack_renderer_off = 0x430u,
     },
     {
         .id = "ff2",
@@ -150,6 +154,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x7102921060ull,
         .audio_stop_se = 0x710291c0b0ull,
         .battle_start_win_result = 0x7102a48460ull,
+        .entity_get_material = 0x7102f19050ull,
+        .entity_renderer_off = 0x30u,
+        .effect_reaction_end = 0x7102fd3ac0ull,
+        .effect_attack_renderer_off = 0x430u,
     },
     {
         .id = "ff3",
@@ -227,6 +235,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x710298d100ull,
         .audio_stop_se = 0x71029998a0ull,
         .battle_start_win_result = 0x7102b58240ull,
+        .entity_get_material = 0x7102e5c2f0ull,
+        .entity_renderer_off = 0x30u,
+        .effect_reaction_end = 0x71032ce130ull,
+        .effect_attack_renderer_off = 0x438u,
     },
     {
         .id = "ff4",
@@ -307,6 +319,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x710293bdd0ull,
         .audio_stop_se = 0x7102936e20ull,
         .battle_start_win_result = 0x7102a21530ull,
+        .entity_get_material = 0x7102c59de0ull,
+        .entity_renderer_off = 0x30u,
+        .effect_reaction_end = 0x7102eee620ull,
+        .effect_attack_renderer_off = 0x438u,
     },
     {
         .id = "ff5",
@@ -393,6 +409,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x71029fcab0ull,
         .audio_stop_se = 0x71029f7860ull,
         .battle_start_win_result = 0x7102ba6400ull,
+        .entity_get_material = 0x7102f1d660ull,
+        .entity_renderer_off = 0x40u,
+        .effect_reaction_end = 0x71036486d0ull,
+        .effect_attack_renderer_off = 0x468u,
     },
     {
         .id = "ff6",
@@ -472,6 +492,10 @@ static const FfPrProfile kFfPrProfiles[] = {
         .audio_play_se = 0x7102b20a30ull,
         .audio_stop_se = 0x7102b30d40ull,
         .battle_start_win_result = 0x7102c316d0ull,
+        .entity_get_material = 0x7102cc6e80ull,
+        .entity_renderer_off = 0x38u,
+        .effect_reaction_end = 0x71036300c0ull,
+        .effect_attack_renderer_off = 0x470u,
     },
 };
 

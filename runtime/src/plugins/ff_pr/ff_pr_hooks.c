@@ -3890,6 +3890,80 @@ __attribute__((visibility("default"))) void f_7102ccd760(Cpu *c) { ff_battle_pau
 __attribute__((visibility("default"))) void f_7102ff0170(Cpu *c) { ff_battle_pause_update_hook(c, 0x7102ff0170ull); }  // FF5 BattlePauseController::UpdateSelect
 __attribute__((visibility("default"))) void f_7102ef9f40(Cpu *c) { ff_battle_pause_update_hook(c, 0x7102ef9f40ull); }  // FF6 BattlePauseController::UpdateSelect
 
+// Guard EntityMeshRenderer::get_material() against destroyed native Renderer objects
+// during battle-to-title teardown (prevents uncaught NullReferenceException in EffectReaction::End).
+static void ff_entity_get_material_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->entity_get_material == addr && prof->entity_renderer_off) {
+        uint64_t self = c->x[0];
+        if (!ff_is_guest_ptr(self)) {
+            c->x[0] = 0;
+            return;
+        }
+        uint64_t renderer = LD64(self + prof->entity_renderer_off);
+        if (!ff_is_guest_ptr(renderer) || LD64(renderer + 0x10) == 0) {
+            c->x[0] = 0;
+            return;
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_7103021970(Cpu *c) { ff_entity_get_material_hook(c, 0x7103021970ull); }  // FF1 EntityMeshRenderer::get_material
+__attribute__((visibility("default"))) void f_7102f19050(Cpu *c) { ff_entity_get_material_hook(c, 0x7102f19050ull); }  // FF2 EntityMeshRenderer::get_material
+__attribute__((visibility("default"))) void f_7102e5c2f0(Cpu *c) { ff_entity_get_material_hook(c, 0x7102e5c2f0ull); }  // FF3 EntityMeshRenderer::get_material
+__attribute__((visibility("default"))) void f_7102c59de0(Cpu *c) { ff_entity_get_material_hook(c, 0x7102c59de0ull); }  // FF4 EntityMeshRenderer::get_material
+__attribute__((visibility("default"))) void f_7102f1d660(Cpu *c) { ff_entity_get_material_hook(c, 0x7102f1d660ull); }  // FF5 EntityMeshRenderer::get_material
+__attribute__((visibility("default"))) void f_7102cc6e80(Cpu *c) { ff_entity_get_material_hook(c, 0x7102cc6e80ull); }  // FF6 EntityMeshRenderer::get_material
+
+static int ff_emr_is_dead(uint64_t emr, uint32_t renderer_off) {
+    if (!ff_is_guest_ptr(emr)) return 0;
+    if (LD64(emr + 0x10) == 0) return 1;
+    uint64_t renderer = LD64(emr + renderer_off);
+    if (ff_is_guest_ptr(renderer) && LD64(renderer + 0x10) == 0) return 1;
+    return 0;
+}
+
+static int ff_emr_array_has_dead(uint64_t arr, uint32_t renderer_off) {
+    if (!ff_is_guest_ptr(arr)) return 0;
+    uint32_t len = LD32(arr + 0x18);
+    if (len > 64u) return 0;
+    for (uint32_t i = 0; i < len; i++) {
+        if (ff_emr_is_dead(LD64(arr + 0x20 + (uint64_t)i * 8u), renderer_off)) return 1;
+    }
+    return 0;
+}
+
+// Guard EffectReaction::End() when target renderers are already destroyed during
+// battle-to-title teardown (avoids StopDamageColorShader(null) / get_material crash).
+static void ff_effect_reaction_end_hook(Cpu *c, uint64_t addr) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (prof && prof->effect_reaction_end == addr &&
+        prof->effect_attack_renderer_off && prof->entity_renderer_off) {
+        uint64_t self = c->x[0];
+        if (!ff_is_guest_ptr(self)) return;
+        uint32_t ar_off = prof->effect_attack_renderer_off;
+        uint32_t r_off = prof->entity_renderer_off;
+        if (ff_emr_is_dead(LD64(self + ar_off), r_off) ||
+            ff_emr_array_has_dead(LD64(self + ar_off + 8u), r_off) ||
+            ff_emr_array_has_dead(LD64(self + ar_off + 16u), r_off)) {
+            return;
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default"))) void f_710317b540(Cpu *c) { ff_effect_reaction_end_hook(c, 0x710317b540ull); }  // FF1 EffectReaction::End
+__attribute__((visibility("default"))) void f_7102fd3ac0(Cpu *c) { ff_effect_reaction_end_hook(c, 0x7102fd3ac0ull); }  // FF2 EffectReaction::End
+__attribute__((visibility("default"))) void f_71032ce130(Cpu *c) { ff_effect_reaction_end_hook(c, 0x71032ce130ull); }  // FF3 EffectReaction::End
+__attribute__((visibility("default"))) void f_7102eee620(Cpu *c) { ff_effect_reaction_end_hook(c, 0x7102eee620ull); }  // FF4 EffectReaction::End
+__attribute__((visibility("default"))) void f_71036486d0(Cpu *c) { ff_effect_reaction_end_hook(c, 0x71036486d0ull); }  // FF5 EffectReaction::End
+__attribute__((visibility("default"))) void f_71036300c0(Cpu *c) { ff_effect_reaction_end_hook(c, 0x71036300c0ull); }  // FF6 EffectReaction::End
+
 __attribute__((visibility("default"))) void f_7102d79100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d79100ull); }  // FF1 TitleMenuCommandController::UpdateController
 __attribute__((visibility("default"))) void f_7102f55730(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f55730ull); }  // FF1 SaveWindowManager::UpdateController
 __attribute__((visibility("default"))) void f_7102fb0ee0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102fb0ee0ull); }  // FF2

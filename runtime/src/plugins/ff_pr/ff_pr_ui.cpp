@@ -48,6 +48,11 @@ std::atomic<bool> g_ff6_veldt_learn_all{false};  // FF6: learn Rages from all Ve
 std::atomic<bool> g_ff6_veldt_instant_return{false}; // FF6: fill Gau ATB instantly when he returns on the Veldt
 std::atomic<bool> g_ff6_rage_preview{false};     // FF6: show compact Rage action/element tooltip in battle
 std::atomic<bool> g_ff6_instant_blitz{false};    // FF6: auto-complete Sabin Blitz directional input
+std::atomic<bool> g_ff6_runic_indicator{false};  // FF6: show RUNIC ACTIVE badge when Celes Runic is up
+std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charge wait time
+std::atomic<bool> g_ff6_runic_active{false};
+std::atomic<float> g_ff6_runic_norm_x{-1.0f};
+std::atomic<float> g_ff6_runic_norm_y{-1.0f};
 std::atomic<int32_t> g_ff6_selected_rage_mid{0};
 std::atomic<bool> g_enemy_missable{false};       // FF2-FF6: indicate missable Bestiary enemies
 std::atomic<bool> g_drop_100{false};             // FF1-FF6: force 100% monster drop rate
@@ -464,6 +469,10 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_rage_preview.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_instant_blitz") {
         g_ff6_instant_blitz.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_runic_indicator") {
+        g_ff6_runic_indicator.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_instant_bushido") {
+        g_ff6_instant_bushido.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_missable") {
         g_enemy_missable.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "treasure_overlay") {
@@ -512,6 +521,8 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_veldt_instant_return=%d\n", g_ff6_veldt_instant_return.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_rage_preview=%d\n", g_ff6_rage_preview.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_instant_blitz=%d\n", g_ff6_instant_blitz.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_runic_indicator=%d\n", g_ff6_runic_indicator.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_instant_bushido=%d\n", g_ff6_instant_bushido.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_missable=%d\n", g_enemy_missable.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "treasure_overlay=%d\n", g_treasure_overlay.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "bestiary_overlay=%d\n", g_bestiary_overlay.load(std::memory_order_relaxed) ? 1 : 0);
@@ -898,6 +909,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 g_ff6_rage_preview.store(rage_prev, std::memory_order_release);
                 if (save_fn) save_fn();
             }
+            bool runic_ind = g_ff6_runic_indicator.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##ff6_runic_indicator",
+                    "Show Runic Active Indicator (Celes)",
+                    "Display a compact RUNIC ACTIVE badge in battle while Celes's Runic stance is active.",
+                    &runic_ind, false, fonts, scale, false)) {
+                g_ff6_runic_indicator.store(runic_ind, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
         }
         if (strcmp(g_game_profile->id, "ff1") != 0) {
             bool enemy_missable = g_enemy_missable.load(std::memory_order_relaxed);
@@ -1032,6 +1052,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "Skip the directional input sequence so pressing Confirm once executes the selected Blitz immediately.",
                 &instant_blitz, false, fonts, scale, false)) {
             g_ff6_instant_blitz.store(instant_blitz, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool instant_bushido = g_ff6_instant_bushido.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff6_instant_bushido",
+                "Instant Bushido (Cyan)",
+                "Skip the charge wait timer on Cyan's Bushido techniques so they execute immediately.",
+                &instant_bushido, false, fonts, scale, false)) {
+            g_ff6_instant_bushido.store(instant_bushido, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -1469,8 +1498,46 @@ static void draw_ff6_rage_preview(VkExtent2D extent) {
     ImGui::PopStyleColor(2);
 }
 
+static void draw_ff6_runic_badge(VkExtent2D extent) {
+    if (!g_game_profile || !g_game_profile->id || strcmp(g_game_profile->id, "ff6") != 0) return;
+    if (!g_ff6_runic_indicator.load(std::memory_order_relaxed)) return;
+    if (!g_ff6_runic_active.load(std::memory_order_relaxed)) return;
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
+    const float nx = g_ff6_runic_norm_x.load(std::memory_order_relaxed);
+    const float ny = g_ff6_runic_norm_y.load(std::memory_order_relaxed);
+    float cx = extent.width * 0.5f;
+    float cy = 58.0f * scale;
+    if (nx >= 0.0f && nx <= 1.0f && ny >= 0.0f && ny <= 1.0f) {
+        cx = std::min(extent.width - 16.0f * scale, nx * extent.width + 38.0f * scale);
+        cy = std::max(16.0f * scale, ny * extent.height - 32.0f * scale);
+    }
+
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const float r = 11.0f * scale;
+    // Soft outer halo
+    dl->AddCircleFilled(ImVec2(cx, cy), r * 1.18f, IM_COL32(150, 105, 255, 70), 20);
+    // Shield silhouette (violet crystal shield)
+    ImVec2 shield6[6] = {
+        ImVec2(cx,             cy - r * 0.95f),
+        ImVec2(cx + r * 0.78f, cy - r * 0.45f),
+        ImVec2(cx + r * 0.60f, cy + r * 0.36f),
+        ImVec2(cx,             cy + r * 0.95f),
+        ImVec2(cx - r * 0.60f, cy + r * 0.36f),
+        ImVec2(cx - r * 0.78f, cy - r * 0.45f),
+    };
+    dl->AddConvexPolyFilled(shield6, 6, IM_COL32(62, 34, 128, 235));
+    dl->AddPolyline(shield6, 6, IM_COL32(210, 178, 255, 255), ImDrawFlags_Closed, 1.5f * scale);
+    // Inner glowing rune blade + crossguard
+    const float t = std::max(1.4f, 1.7f * scale);
+    dl->AddLine(ImVec2(cx, cy - r * 0.56f), ImVec2(cx, cy + r * 0.56f),
+                IM_COL32(236, 224, 255, 255), t);
+    dl->AddLine(ImVec2(cx - r * 0.32f, cy + r * 0.14f), ImVec2(cx + r * 0.32f, cy + r * 0.14f),
+                IM_COL32(190, 220, 255, 255), t * 0.85f);
+}
+
 void draw_enemy_overlays(VkExtent2D extent) {
     draw_ff6_rage_preview(extent);
+    draw_ff6_runic_badge(extent);
     const bool show_atb = g_enemy_atb.load(std::memory_order_relaxed) &&
                           g_game_profile && ff_pr_active_profile()->atb_update_gauge != 0;
     const bool show_hp = g_enemy_hp.load(std::memory_order_relaxed);
@@ -2075,6 +2142,30 @@ bool prism_menu_ff6_rage_preview(void) {
 bool prism_menu_ff6_instant_blitz(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_instant_blitz.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_runic_indicator(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_runic_indicator.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_instant_bushido(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_instant_bushido.load(std::memory_order_relaxed);
+}
+
+void prism_menu_set_ff6_runic_active(bool active) {
+    g_ff6_runic_active.store(active, std::memory_order_relaxed);
+    if (!active) {
+        g_ff6_runic_norm_x.store(-1.0f, std::memory_order_relaxed);
+        g_ff6_runic_norm_y.store(-1.0f, std::memory_order_relaxed);
+    }
+}
+
+void prism_menu_set_ff6_runic_state(bool active, float norm_x, float norm_y) {
+    g_ff6_runic_norm_x.store(norm_x, std::memory_order_relaxed);
+    g_ff6_runic_norm_y.store(norm_y, std::memory_order_relaxed);
+    g_ff6_runic_active.store(active, std::memory_order_relaxed);
 }
 
 int32_t prism_menu_get_selected_rage_mid(void) {

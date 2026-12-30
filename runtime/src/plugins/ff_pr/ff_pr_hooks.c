@@ -1953,6 +1953,71 @@ static uint8_t ff_read_enemy_statuses(Cpu *c, uint64_t param, uint8_t *out_icons
     return out_n;
 }
 
+static int ff6_param_has_runic(Cpu *c, uint64_t param) {
+    if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
+    uint64_t vt = LD64(param);
+    if (vt < 0x10000ull || vt >= 0x8000000000ull) return 0;
+    uint64_t cond_voff = ff_pr_active_profile()->weak_vtable_off - 0x20u;
+    uint64_t fn_ptr = LD64(vt + cond_voff);
+    uint64_t mi_ptr = LD64(vt + cond_voff + 8);
+    if (fn_ptr < 0x10000ull) return 0;
+    GuestFn fn = ff_resolve_addr(fn_ptr);
+    if (!fn) fn = dispatch_lookup(fn_ptr);
+    if (!fn) return 0;
+
+    Cpu sv = *c;
+    c->x[0] = param;
+    c->x[1] = mi_ptr;
+    c->pc = fn_ptr;
+    fn(c);
+    uint64_t clist = c->x[0];
+    *c = sv;
+    if (clist < 0x10000ull || clist >= 0x8000000000ull) return 0;
+    uint64_t items = LD64(clist + 0x10);
+    int32_t cnt = (int32_t)LD32(clist + 0x18);
+    if (items < 0x10000ull || items >= 0x8000000000ull || cnt <= 0 || cnt > 64) return 0;
+    for (int32_t i = 0; i < cnt; i++) {
+        uint64_t cond = LD64(items + 0x20 + (uint64_t)i * 8);
+        if (cond < 0x10000ull || cond >= 0x8000000000ull) continue;
+        uint64_t arr = LD64(cond + 0x18);
+        uint32_t arr_len = (arr >= 0x10000ull && arr < 0x8000000000ull) ? LD32(arr + 0x18) : 0;
+        int32_t ctype = (arr_len >= 4) ? (int32_t)LD32(arr + 0x24) : (int32_t)LD32(cond + 0x10);
+        if (ctype == 612) return 1;  // ConditionType.MagicSealSword (Runic)
+    }
+    return 0;
+}
+
+static void ff6_accelerate_bushido_chant(uint64_t atb_this) {
+    if (atb_this < 0x10000ull || atb_this >= 0x8000000000ull) return;
+    uint64_t clist = LD64(atb_this + 0x40ull);  // List<BattleProgressATB.ChantingInfo>
+    if (clist < 0x10000ull || clist >= 0x8000000000ull) return;
+    uint64_t items = LD64(clist + 0x10ull);
+    int32_t cnt = (int32_t)LD32(clist + 0x18ull);
+    if (items < 0x10000ull || items >= 0x8000000000ull || cnt <= 0 || cnt > 32) return;
+    for (int32_t i = 0; i < cnt; i++) {
+        uint64_t elem = items + 0x20ull + (uint64_t)i * 16ull;  // struct { actData@0x0, float time@0x8 }
+        uint64_t act = LD64(elem + 0x00ull);
+        if (act < 0x10000ull || act >= 0x8000000000ull) continue;
+        uint64_t ab_list = LD64(act + 0x58ull);  // BattleActData.abilityList
+        if (ab_list < 0x10000ull || ab_list >= 0x8000000000ull) continue;
+        uint64_t ab_items = LD64(ab_list + 0x10ull);
+        int32_t ab_cnt = (int32_t)LD32(ab_list + 0x18ull);
+        if (ab_items < 0x10000ull || ab_items >= 0x8000000000ull || ab_cnt <= 0 || ab_cnt > 16) continue;
+        uint64_t ab = LD64(ab_items + 0x20ull);
+        if (ab < 0x10000ull || ab >= 0x8000000000ull) continue;
+        uint64_t arr = LD64(ab + 0x18ull);
+        uint32_t arr_len = (arr >= 0x10000ull && arr < 0x8000000000ull) ? LD32(arr + 0x18ull) : 0;
+        if (arr_len > 4u && (int32_t)LD32(arr + 0x30ull) == 601) {  // AbilityType.Hissatsu (Bushido)
+            float cur_t = 0.0f;
+            uint32_t raw_t = LD32(elem + 0x08ull);
+            memcpy(&cur_t, &raw_t, sizeof(float));
+            if (cur_t > 0.0f) {
+                ST32(elem + 0x08ull, 0u);
+            }
+        }
+    }
+}
+
 static int g_saw_party_alive = 0;
 
 // Battle SE cleanup (FF1-FF6):
@@ -2099,6 +2164,13 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     // keep BattleProgressATB alive or remove dead party members without
     // calling Clear() immediately.
     int party_alive = 0;
+    uint64_t ff6_runic_unit = 0;
+    const int is_ff6 = (g_game_profile && g_game_profile->id &&
+                        strcmp(g_game_profile->id, "ff6") == 0);
+    if (is_ff6 && prism_menu_ff6_instant_bushido()) {
+        ff6_accelerate_bushido_chant(atb_this);
+    }
+    const int check_ff6_runic = (is_ff6 && prism_menu_ff6_runic_indicator());
     for (int32_t i = 0; i < count; i++) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
@@ -2110,7 +2182,15 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         int32_t cur_hp = (int32_t)LD32(param + 0x14);
         int32_t max_hp = (int32_t)LD32(param + 0x1c);
         if (max_hp <= 0) continue;
-        if (cur_hp > 0) party_alive++;
+        if (cur_hp > 0) {
+            party_alive++;
+            if (check_ff6_runic && !ff6_runic_unit && ff6_param_has_runic(c, param)) {
+                ff6_runic_unit = unit;
+            }
+        }
+    }
+    if (is_ff6 && !ff6_runic_unit) {
+        prism_menu_set_ff6_runic_state(false, -1.0f, -1.0f);
     }
     if (party_alive > 0) {
         g_saw_party_alive = 1;
@@ -2187,6 +2267,37 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     if (cam_w < 1.0f || cam_h < 1.0f) {
         *c = saved;
         return;
+    }
+
+    if (is_ff6 && ff6_runic_unit) {
+        float rx = -1.0f, ry = -1.0f;
+        uint64_t rinfo = LD64(ff6_runic_unit + ff_pr_active_profile()->unit_info_off);
+        uint64_t rent = rinfo ? LD64(rinfo + ff_pr_active_profile()->info_entity_off) : 0;
+        if (rent) {
+            c->x[0] = rent; c->x[1] = 0; c->pc = ff_pr_active_profile()->comp_get_transform;
+            comp_get_tr(c);
+            uint64_t rtr = c->x[0];
+            if (rtr) {
+                c->x[0] = rtr; c->x[1] = 0; c->pc = ff_pr_active_profile()->trans_get_position;
+                tr_get_pos(c);
+                float rwx = 0.0f, rwy = 0.0f, rwz = 0.0f;
+                memcpy(&rwx, &c->v[0], 4);
+                memcpy(&rwy, &c->v[1], 4);
+                memcpy(&rwz, &c->v[2], 4);
+                c->x[0] = battle_cam;
+                memset(&c->v[0], 0, 16); memcpy(&c->v[0], &rwx, 4);
+                memset(&c->v[1], 0, 16); memcpy(&c->v[1], &rwy, 4);
+                memset(&c->v[2], 0, 16); memcpy(&c->v[2], &rwz, 4);
+                c->x[1] = 0; c->pc = ff_pr_active_profile()->cam_world_to_screen;
+                cam_w2s(c);
+                float rsx = 0.0f, rsy = 0.0f;
+                memcpy(&rsx, &c->v[0], 4);
+                memcpy(&rsy, &c->v[1], 4);
+                rx = rsx / cam_w;
+                ry = 1.0f - (rsy / cam_h);
+            }
+        }
+        prism_menu_set_ff6_runic_state(true, rx, ry);
     }
 
     PrismEnemyAtbEntry out[PRISM_MAX_ENEMY_ATB];
@@ -2491,6 +2602,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
         g_saw_party_alive = 0;
         g_ff6_gau_leap_battle = 0;
         g_ff6_gau_return_boosted = 0;
+        prism_menu_set_ff6_runic_active(false);
         ff_scanned_clear();
         ff_battle_se_stop_all(c, 1);
         prism_set_in_battle(false);

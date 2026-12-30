@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
+### Fixed
+- **Lingering Battle SEs in Turbo Mode (`FF1`–`FF6`):** tracked SE serials started via `AudioManager::PlaySe` during battle and faded them out (`0.08s`) on `BattleController::StartWinResult` (with `BattleProgressATB::Clear` / `BattleProgressTurn::Clear` fallback for escapes and no-result battles) when Turbo was used, preventing long skill/boss-death effects from bleeding past the battle fanfare or stacking across consecutive fights.
+- **Battle Victory Menu Turbo Pause (`FF1`–`FF6`):** hooked `ResultUIManager::UpdateController` (guarded by post-`StartWinResult` state) to keep Turbo paused at `1x` during the victory screen when `Pause Turbo in Menus` is enabled, even after the 800 ms `in_battle` watchdog flips `false`.
+- **In-Game Battle Pause Overlays & Turbo (`FF1`–`FF6`):** hooked `BattlePauseController::UpdateSelect` (`isActivePauseMenu @ 0x71`) to immediately hide enemy and map/bestiary overlays and keep Turbo paused while the battle pause screen is open.
+- **Map/Bestiary Overlay on Victory Screen (`FF1`–`FF6`):** suppressed the map/treasure/bestiary overlay while the battle menu or result screen heartbeat is active so it only appears after returning to the map.
+- **Battle-to-Title Teardown Crash (`FF1`–`FF6`):** guarded `EntityMeshRenderer::get_material()` (per-game `meshRenderer` offset: `0x30` FF1–FF4, `0x40` FF5, `0x38` FF6) and `EffectReaction::End()` against destroyed native Unity `Renderer` / `EntityMeshRenderer` objects (`m_CachedPtr == 0`), fixing uncaught `NullReferenceException` crashes (`get_material` / `StopDamageColorShader(null)`) when returning to the title screen mid-animation.
+
 ## [1.0.0] - 2026-12-29
 
 ### Added

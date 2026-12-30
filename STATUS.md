@@ -1,6 +1,6 @@
 # Prism Recomp — STATUS
 
-Technical state snapshot as of **2026-12-29** (latest release: `v1.0.1`).
+Technical state snapshot as of **2026-12-30** (latest release: `v1.1.0`).
 - User-facing overview, features & compatibility table: [README.md](README.md)
 - Release history: [CHANGELOG.md](CHANGELOG.md)
 - Contributor/agent rules & commands: [AGENTS.md](AGENTS.md)

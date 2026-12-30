@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **Gau / Veldt Overlays & QoL (`FF6`):**
+  - **Unlearned Rage Indicator & Veldt Counter:** displays an emerald square on Veldt enemies whose Rage Gau has not learned yet (`saveData.skillLevel > 0`, restricted to `BeastFieldEncount::IsBeastField()`) and shows `VELDT` + `Rages: X/Y (252)` synchronized with unlocked formations from `BeastFieldEncount.openGroupList` (generated via `tools/gen_ff6_rage_parties.py` → `ff6_rage_parties.h`).
+  - **Rage Preview Tooltip & Elemental Badges:** compact battle card showing action probabilities, innate statuses (`Protect`, `Shell`, `Haste`, `Reflect`, `Float`, etc.), and elemental profile (`Weak`/`Resist`/`Immune`/`Absorb`) generated via `tools/gen_ff6_rage_info.py` → `ff6_rage_info.h`, while feeding `action_attr_mask` into the existing enemy elemental badge pipeline.
+  - **`GAU / VELDT MODS` card:** dedicated UI group with `Skip Completed Veldt Packs` (skips completed groups and rerolls incomplete formations within a pack via `CreateLotteryMonsterParty`), `Learn All Rages While Gau Is Away` (tracks encountered Veldt enemies between `RemoveGauInBattle` and `JoinGauInBattle`), and `Instant Gau Return (Full ATB)` (fills the returning enemy Gau's ATB after `ChangeEnemyPartyGau`).
+- **Sabin Instant Blitz (`FF6`):** added `Instant Blitz (Sabin)` toggle hooking `KeyInput.BattleInfomationController::SpecialAbilityInputUpdate` so pressing Confirm once after choosing a Blitz satisfies the final input step immediately.
+- **Cyan Instant Bushido (`FF6`):** added `Instant Bushido (Cyan)` toggle clearing `BattleProgressATB.ChantingInfo.time` for `AbilityType.Hissatsu (601)` abilities so techniques execute without waiting.
+- **Celes Runic Icon & Mods (`FF6`):**
+  - **Runic Active Indicator:** dynamic violet shield-and-blade icon floating above the sprite of any ally with `ConditionType.MagicSealSword (612)` (independent of party order or custom name).
+  - **`CELES / RUNIC MODS` card:** `Runic Ignores Ally Spells` (`MagicSealSwordConditionFunction::ForciblyTarget`), `Keep Runic When Acting` (`MagicSealSwordConditionFunction::Remove` + `InterruptAddCondition`, still expiring after absorbing a spell, on KO, or at battle end), and `Runic Without Sword` (`CommandUtility::IsAvailable` for command ID `16`).
+
+### Fixed
+- **Missing Missable Areas (`FF5` / `FF6`):** added missing permanently missable areas (including FF6 Phantom Train `22`, Dreamscape `19`/`23`/`51`/`52`, Imperial Palace `41`, Crumbling House `49`, Burning Home `56`, Imperial Observation Post `62`; and FF5 Fire-Powered Ship `26`, Big Bridge `54`, Xezat's Fleet `56`, Barrier Tower `57`, Fork Tower `66`/`67`/`68`, Forest of Moore `79`/`86`) and regenerated `missable_monsters.h` (`FF5`: 38 → 57, `FF6`: 24 → 39).
+
 ## [1.0.1] - 2026-12-29
 
 ### Fixed

@@ -52,6 +52,9 @@ jobs:
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install unicorn capstone
 
+      - name: Run architecture & data integrity tests
+        run: python3 -m unittest discover -s tests -v
+
       - name: Build host runtime (prism_recomp)
         run: |
           cmake -S . -B build -G Ninja \

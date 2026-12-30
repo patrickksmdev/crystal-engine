@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **FF PR Hook Helpers & Initial Split (`ff_pr_internal.h` / `ff_pr_hooks_ff5.c`):** added shared `FfPrGame` enum, `ff_pr_is_game()`, guest pointer validation helpers, and `FF_PR_CACHE_ORIG` / `FF_PR_CACHE_ADDR` macros in `runtime/src/plugins/ff_pr/ff_pr_internal.h`, replaced literal `strcmp(g_game_profile->id, "ffX")` checks in `ff_pr_hooks.c`, cached previously uncached `dlsym` lookups, and extracted the FF V gameplay hooks into `runtime/src/plugins/ff_pr/ff_pr_hooks_ff5.c`.
 
 ### Added
-- **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior.
+- **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior; wired into `.github/workflows/release.yml` before building the release AppImage.
 
 ## [1.1.0] - 2026-12-30
 

@@ -1668,6 +1668,7 @@ __attribute__((visibility("default"))) void f_7102adf7b0(Cpu *c) {
 // FF4 AbilityRandomGroup::get_InvocationRate
 // - Group 1, Ability 220: Edward Sing dud (25%) -> 0 when Sing 100% is ON
 // - Group 2, Ability 230: Tellah RecallFailure (20%) -> 0 when Recall No-Fail is ON
+// - Group 4, Ability 222: Rosa Pray failure (50%) -> 0 when Pray 100% is ON
 __attribute__((visibility("default"))) void f_7102cd9980(Cpu *c) {
     GuestFn orig = ff_resolve_addr(0x7102cd9980ull);
     if (!orig) return;
@@ -1676,7 +1677,8 @@ __attribute__((visibility("default"))) void f_7102cd9980(Cpu *c) {
     if (!ff_pr_is_game(FF_PR_GAME_FF4) || !ff_pr_ptr_valid(self)) return;
     const bool want_sing   = prism_menu_ff4_edward_sing_100();
     const bool want_recall = prism_menu_ff4_recall_no_fail();
-    if (!want_sing && !want_recall) return;
+    const bool want_pray   = prism_menu_ff4_rosa_pray_100();
+    if (!want_sing && !want_recall && !want_pray) return;
 
     GuestFn get_grp = ff_resolve_addr(0x7102cd98c0ull);  // AbilityRandomGroup::get_GroupId
     GuestFn get_ab  = ff_resolve_addr(0x7102cd9920ull);  // AbilityRandomGroup::get_AbilityId
@@ -1693,7 +1695,8 @@ __attribute__((visibility("default"))) void f_7102cd9980(Cpu *c) {
     *c = sv;
 
     if ((want_sing && grp_id == 1 && ab_id == 220) ||
-        (want_recall && grp_id == 2 && ab_id == 230)) {
+        (want_recall && grp_id == 2 && ab_id == 230) ||
+        (want_pray && grp_id == 4 && ab_id == 222)) {
         c->x[0] = 0;
     }
 }

@@ -32,6 +32,7 @@ std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat 
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
 std::atomic<bool> g_ff5_any_job_blue{false};     // FF5: learn Blue Magic on any job
+std::atomic<bool> g_ff5_job_mastered_toast{false}; // FF5: show toast after battle when equipped Job reaches ★
 std::atomic<bool> g_ff6_keep_shadow{false};      // FF6: prevent Shadow from randomly leaving after battles
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
 std::atomic<bool> g_enemy_hp{false};             // FF1-FF6: show world-space enemy HP bars
@@ -449,6 +450,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff5_any_job_blue") {
         g_ff5_any_job_blue.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff5_job_mastered_toast") {
+        g_ff5_job_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_keep_shadow") {
         g_ff6_keep_shadow.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_atb") {
@@ -543,6 +546,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_any_job_blue=%d\n", g_ff5_any_job_blue.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_job_mastered_toast=%d\n", g_ff5_job_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_keep_shadow=%d\n", g_ff6_keep_shadow.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
@@ -937,6 +941,17 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     &enemy_blue, false, fonts, scale,
                     strcmp(g_game_profile->id, "ff1") != 0 || ff_pr_active_profile()->map_ui_get_treasure_flag != 0)) {
                 g_enemy_blue.store(enemy_blue, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+        }
+        if (strcmp(g_game_profile->id, "ff5") == 0) {
+            bool job_toast = g_ff5_job_mastered_toast.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##ff5_job_mastered_toast",
+                    "Job Mastered Notification",
+                    "Show a post-battle toast when a character finishes mastering their equipped Job.",
+                    &job_toast, false, fonts, scale, false)) {
+                g_ff5_job_mastered_toast.store(job_toast, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -2232,6 +2247,11 @@ bool prism_menu_ff5_free_commands(void) {
 bool prism_menu_ff5_any_job_blue(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff5_any_job_blue.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff5_job_mastered_toast(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff5_job_mastered_toast.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_enemy_atb(void) {

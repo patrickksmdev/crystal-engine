@@ -17,6 +17,8 @@ uint64_t g_ff_pr_user_data_mgr = 0;
 static int g_bestiary_refresh_pending = 0;
 static int g_ff6_esper_check_pending = 0;
 static int g_ff6_esper_snap_battle = 0;
+static int g_ff5_job_check_pending = 0;
+static int g_ff5_job_snap_battle = 0;
 
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
@@ -1528,6 +1530,145 @@ static void ff6_check_esper_mastered(Cpu *c, int allow_toast) {
     }
 }
 
+static const char *ff5_job_name(int32_t job_id) {
+    static const char *kNames[23] = {
+        "", "Freelancer", "Thief", "Monk", "Red Mage",
+        "White Mage", "Black Mage", "Knight", "Ninja",
+        "Ranger", "Geomancer", "Dragoon", "Bard",
+        "Summoner", "Berserker", "Samurai", "Time Mage",
+        "Chemist", "Dancer", "Blue Mage", "Mystic Knight",
+        "Beastmaster", "Mime"
+    };
+    return (job_id > 0 && job_id < 23) ? kNames[job_id] : "";
+}
+
+// FF5 Job Mastered post-battle notification:
+// Snapshots each character's (jobId, IsJobMaster) at battle start and shows a toast
+// on map return when any character transitions from unmastered -> mastered.
+static void ff5_check_job_mastered(Cpu *c, int allow_toast) {
+    if (!ff_pr_is_game(FF_PR_GAME_FF5) || !prism_menu_ff5_job_mastered_toast()) return;
+    if (!ff_pr_ptr_valid(g_ff_pr_user_data_mgr)) return;
+
+    GuestFn get_prov_mgr = ff_resolve_addr(0x7102de78f0ull);  // Serial.ProviderManager::get_Instance
+    GuestFn is_master_fn = ff_resolve_addr(0x71029a3db0ull);  // JobInfomationProvider::IsJobMaster
+    GuestFn is_suppin_fn = ff_resolve_addr(0x71029a3dd0ull);  // JobInfomationProvider::IsSuppinJob
+    if (!get_prov_mgr || !is_master_fn) return;
+
+    uint64_t ch_list = LD64(g_ff_pr_user_data_mgr + 0x30ull);
+    if (!ff_pr_ptr_valid(ch_list)) return;
+    uint64_t ch_items = LD64(ch_list + 0x10ull);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18ull);
+    if (!ff_pr_ptr_valid(ch_items) || ch_cnt <= 0 || ch_cnt > 32) return;
+
+    Cpu saved = *c;
+    c->x[0] = 0; c->x[1] = 0; c->pc = 0x7102de78f0ull;
+    get_prov_mgr(c);
+    uint64_t prov_mgr = c->x[0];
+    *c = saved;
+    if (!ff_pr_ptr_valid(prov_mgr)) return;
+
+    uint64_t job_prov = LD64(prov_mgr + 0xC0ull);  // ProviderManager::<JobInfomationProvider>
+    if (!ff_pr_ptr_valid(job_prov)) return;
+
+    typedef struct {
+        int32_t char_id;
+        int32_t job_id;
+        uint8_t mastered;
+        uint8_t used;
+    } Ff5JobSlot;
+    static Ff5JobSlot s_slots[32];
+
+    char toast_buf[256];
+    size_t toast_pos = 0;
+    int mastered_count = 0;
+
+    for (int32_t i = 0; i < ch_cnt; i++) {
+        uint64_t ch = LD64(ch_items + 0x20ull + (uint64_t)i * 8ull);
+        if (!ff_pr_ptr_valid(ch)) continue;
+        uint64_t save_data = LD64(ch + 0x88ull);  // OwnedCharacterData::saveData (FF5)
+        if (!ff_pr_ptr_valid(save_data)) continue;
+
+        int32_t char_id = (int32_t)LD32(save_data + 0x10ull);
+        int32_t job_id  = (int32_t)LD32(save_data + 0x1Cull);
+
+        int slot_idx = -1;
+        for (int s = 0; s < 32; s++) {
+            if (s_slots[s].used && s_slots[s].char_id == char_id) {
+                slot_idx = s;
+                break;
+            }
+            if (!s_slots[s].used && slot_idx < 0) {
+                slot_idx = s;
+            }
+        }
+        if (slot_idx < 0) continue;
+
+        uint8_t is_suppin = 0;
+        if (job_id > 0 && is_suppin_fn) {
+            Cpu sv1 = *c;
+            c->x[0] = job_prov;
+            c->x[1] = (uint64_t)(uint32_t)job_id;
+            c->x[2] = 0;
+            c->pc = 0x71029a3dd0ull;
+            is_suppin_fn(c);
+            is_suppin = (uint8_t)(c->x[0] & 1u);
+            *c = sv1;
+        }
+
+        uint8_t mastered = 0;
+        if (job_id > 0 && !is_suppin) {
+            Cpu sv2 = *c;
+            c->x[0] = job_prov;
+            c->x[1] = ch;
+            c->x[2] = (uint64_t)(uint32_t)job_id;
+            c->x[3] = 0;
+            c->pc = 0x71029a3db0ull;
+            is_master_fn(c);
+            mastered = (uint8_t)(c->x[0] & 1u);
+            *c = sv2;
+        }
+
+        if (allow_toast && s_slots[slot_idx].used &&
+            job_id > 0 && !is_suppin && s_slots[slot_idx].job_id == job_id &&
+            s_slots[slot_idx].mastered == 0 && mastered == 1) {
+            char cname[64] = {0};
+            uint64_t name_str = LD64(save_data + 0x20ull);
+            if (ff_pr_ptr_valid(name_str)) {
+                ff_il2cpp_str_to_utf8(name_str, cname, sizeof(cname));
+            }
+            if (!cname[0]) snprintf(cname, sizeof(cname), "Char #%d", char_id);
+            const char *jname = ff5_job_name(job_id);
+
+            int n = 0;
+            if (mastered_count == 0) {
+                n = snprintf(toast_buf + toast_pos, sizeof(toast_buf) - toast_pos,
+                             jname[0] ? "JOB MASTERED: %s (%s)" : "JOB MASTERED: %s",
+                             cname, jname);
+            } else if (toast_pos + 8 < sizeof(toast_buf)) {
+                n = snprintf(toast_buf + toast_pos, sizeof(toast_buf) - toast_pos,
+                             jname[0] ? ", %s (%s)" : ", %s",
+                             cname, jname);
+            }
+            if (n > 0) {
+                size_t add = (size_t)n;
+                if (toast_pos + add >= sizeof(toast_buf)) toast_pos = sizeof(toast_buf) - 1;
+                else toast_pos += add;
+            }
+            mastered_count++;
+            LOG("[ff5-job] mastered: %s (%s, id=%d)\n", cname, jname[0] ? jname : "?", job_id);
+        }
+
+        s_slots[slot_idx].used = 1;
+        s_slots[slot_idx].char_id = char_id;
+        s_slots[slot_idx].job_id = job_id;
+        s_slots[slot_idx].mastered = mastered;
+    }
+
+    if (allow_toast && mastered_count > 0 && toast_buf[0]) {
+        prism_menu_show_toast(toast_buf, 3500u);
+    }
+}
+
 // FF6 Retroactive Esper Bonus (virtual floor on ConfirmedPower/Vitality/Agility/Magic):
 // Never mutates saveData; computes delta = max(0, (lv - start_lv) * esper_bonus - actual_additional)
 // so previously earned level-up bonuses are never double-stacked and hybrid builds are preserved.
@@ -1916,6 +2057,8 @@ static void ff_start_win_result_hook(Cpu *c, uint64_t addr) {
         __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
         if (ff_pr_is_game(FF_PR_GAME_FF6)) {
             __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
+        } else if (ff_pr_is_game(FF_PR_GAME_FF5)) {
+            __atomic_store_n(&g_ff5_job_check_pending, 1, __ATOMIC_RELEASE);
         }
     }
     orig(c);
@@ -1980,6 +2123,10 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     if (is_ff6 && !g_ff6_esper_snap_battle) {
         g_ff6_esper_snap_battle = 1;
         ff6_check_esper_mastered(c, 0);
+    }
+    if (ff_pr_is_game(FF_PR_GAME_FF5) && !g_ff5_job_snap_battle) {
+        g_ff5_job_snap_battle = 1;
+        ff5_check_job_mastered(c, 0);
     }
     if (is_ff6 && prism_menu_ff6_instant_bushido()) {
         ff6_accelerate_bushido_chant(atb_this);
@@ -2427,6 +2574,9 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
         if (ff_pr_is_game(FF_PR_GAME_FF6)) {
             g_ff6_esper_snap_battle = 0;
             __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
+        } else if (ff_pr_is_game(FF_PR_GAME_FF5)) {
+            g_ff5_job_snap_battle = 0;
+            __atomic_store_n(&g_ff5_job_check_pending, 1, __ATOMIC_RELEASE);
         }
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
@@ -4255,6 +4405,10 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
         ff5_update_intro_turbo_pause(g_ff_pr_user_data_mgr);
+        if (ff_pr_is_game(FF_PR_GAME_FF5) &&
+            __atomic_exchange_n(&g_ff5_job_check_pending, 0, __ATOMIC_ACQ_REL)) {
+            ff5_check_job_mastered(c, 1);
+        }
         if (__atomic_exchange_n(&g_bestiary_refresh_pending, 0, __ATOMIC_ACQ_REL) &&
             ff_is_guest_ptr(g_ff_pr_user_data_mgr)) {
             ff_bestiary_refresh(c, g_ff_pr_user_data_mgr, 1);

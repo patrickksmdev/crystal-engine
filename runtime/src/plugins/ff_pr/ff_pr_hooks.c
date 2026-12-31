@@ -2089,6 +2089,28 @@ __attribute__((visibility("default"))) void f_710293bdd0(Cpu *c) { ff_audio_play
 __attribute__((visibility("default"))) void f_71029fcab0(Cpu *c) { ff_audio_play_se_hook(c, 0x71029fcab0ull); }  // FF5 AudioManager::PlaySe
 __attribute__((visibility("default"))) void f_7102b20a30(Cpu *c) { ff_audio_play_se_hook(c, 0x7102b20a30ull); }  // FF6 AudioManager::PlaySe
 
+typedef struct {
+    uint64_t char_data;
+    uint32_t attr_mask;
+} Ff5MagicSwordEntry;
+
+static Ff5MagicSwordEntry g_ff5_ms_entries[8];
+static int g_ff5_ms_count = 0;
+
+static uint32_t ff5_read_unit_magic_sword_attr_mask(uint64_t unit, const FfPrProfile *prof);
+
+static uint32_t ff5_lookup_magic_sword_attr_mask(uint64_t char_data) {
+    if (!char_data) return 0u;
+    int n = g_ff5_ms_count;
+    if (n > 8) n = 8;
+    for (int i = 0; i < n; i++) {
+        if (g_ff5_ms_entries[i].char_data == char_data) {
+            return g_ff5_ms_entries[i].attr_mask;
+        }
+    }
+    return 0u;
+}
+
 static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -2103,12 +2125,14 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
 
     uint64_t dict = LD64(atb_this + ff_pr_active_profile()->atb_dict_off);
     if (!dict) {
+        g_ff5_ms_count = 0;
         prism_enemy_atb_clear();
         return;
     }
     uint64_t entries = LD64(dict + 0x18);
     int32_t count = (int32_t)LD32(dict + 0x20);
     if (!entries || count <= 0 || count > 64) {
+        g_ff5_ms_count = 0;
         prism_enemy_atb_clear();
         return;
     }
@@ -2135,12 +2159,25 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
         ff4_accelerate_player_chant(atb_this);
     }
     const int check_ff6_runic = (is_ff6 && prism_menu_ff6_runic_indicator());
+    const int is_ff5 = ff_pr_is_game(FF_PR_GAME_FF5);
+    const FfPrProfile *prof = ff_pr_active_profile();
+    int ff5_ms_n = 0;
     for (int32_t i = 0; i < count; i++) {
         uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
         if ((int32_t)LD32(ent + 0x00) < 0) continue;
         uint64_t unit = LD64(ent + 0x08);
         if (!unit || !ff_is_player_unit(unit)) continue;
-        uint64_t info = LD64(unit + ff_pr_active_profile()->unit_info_off);
+        if (is_ff5 && ff5_ms_n < 8) {
+            // BattlePlayerData.<ownedCharacterData> @ +0x68
+            // Read before BaseMaxHp check (FF5 PlayerCharacterParameter derives MaxHP from job/level).
+            uint64_t ocd = LD64(unit + 0x68ull);
+            if (ff_pr_ptr_valid(ocd)) {
+                g_ff5_ms_entries[ff5_ms_n].char_data = ocd;
+                g_ff5_ms_entries[ff5_ms_n].attr_mask = ff5_read_unit_magic_sword_attr_mask(unit, prof);
+                ff5_ms_n++;
+            }
+        }
+        uint64_t info = LD64(unit + prof->unit_info_off);
         uint64_t param = info ? LD64(info + 0x10) : 0;
         if (!param) continue;
         int32_t cur_hp = (int32_t)LD32(param + 0x14);
@@ -2152,6 +2189,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
                 ff6_runic_unit = unit;
             }
         }
+    }
+    if (is_ff5) {
+        g_ff5_ms_count = ff5_ms_n;
     }
     if (is_ff6 && !ff6_runic_unit) {
         prism_menu_set_ff6_runic_state(false, -1.0f, -1.0f);
@@ -2576,6 +2616,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
             __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
         } else if (ff_pr_is_game(FF_PR_GAME_FF5)) {
             g_ff5_job_snap_battle = 0;
+            g_ff5_ms_count = 0;
             __atomic_store_n(&g_ff5_job_check_pending, 1, __ATOMIC_RELEASE);
         }
         prism_set_in_battle(false);
@@ -4201,6 +4242,35 @@ static uint32_t ff_read_equipped_weapon_attr_mask(uint64_t char_data, const FfPr
     return mask;
 }
 
+static uint32_t ff5_read_unit_magic_sword_attr_mask(uint64_t unit, const FfPrProfile *prof) {
+    if (!prof || !prof->unit_info_off || !ff_is_guest_ptr(unit)) return 0u;
+    // Verified in FF5 Il2CppDumper + IsUseMagicSwordEffectAct (0x7102ae1b00):
+    //   BattleUnitData.<BattleUnitDataInfo>          @ +0x28 (prof->unit_info_off)
+    //   BattleUnitDataInfo.<BattleConditionFunction> @ +0x28 (List<BattleConditionFunction>)
+    //   BattleConditionFunction.<ConditionType>      @ +0x64 (ConditionType.MagicSword = 507)
+    //   BattleConditionFunction.isRemove             @ +0x6A
+    //   MagicSwordConditionFunction.MsAbility        @ +0xC0 (Ability*)
+    uint64_t info = LD64(unit + prof->unit_info_off);
+    if (!ff_is_guest_ptr(info)) return 0u;
+    uint64_t list = LD64(info + 0x28ull);
+    if (!ff_is_guest_ptr(list)) return 0u;
+    uint64_t items = LD64(list + 0x10ull);
+    int32_t size = (int32_t)LD32(list + 0x18u);
+    if (!ff_is_guest_ptr(items) || size <= 0 || size > 64) return 0u;
+    uint32_t arr_len = LD32(items + 0x18u);
+    if ((uint32_t)size > arr_len) size = (int32_t)arr_len;
+    uint32_t mask = 0u;
+    for (int32_t i = 0; i < size; i++) {
+        uint64_t cond = LD64(items + 0x20ull + (uint64_t)i * 8ull);
+        if (!ff_is_guest_ptr(cond)) continue;
+        if ((int32_t)LD32(cond + 0x64u) != 507) continue;
+        if (LD8(cond + 0x6Au) != 0u) continue;
+        uint64_t ms_ability = LD64(cond + 0xC0ull);
+        mask |= ff_read_ability_weak_mask(ms_ability);
+    }
+    return mask;
+}
+
 static int32_t ff_read_hovered_cmd_id(uint64_t cmd_ctrl) {
     // Verified identical across FF1-FF6 in Il2CppDumper:
     //   KeyInput.BattleCommandSelectController.contentList  @ +0x40
@@ -4245,6 +4315,9 @@ static void ff_battle_cmd_normal_init_hook(Cpu *c, uint64_t addr) {
         if (hovered_id == 1) {
             uint64_t char_data = ff_is_guest_ptr(self) ? LD64(self + 0x50ull) : 0;
             uint32_t wmask = ff_read_equipped_weapon_attr_mask(char_data, prof);
+            if (ff_pr_is_game(FF_PR_GAME_FF5)) {
+                wmask |= ff5_lookup_magic_sword_attr_mask(char_data);
+            }
             __atomic_store_n(&g_ff_selected_src, FF_SEL_ATTACK, __ATOMIC_RELAXED);
             ff_set_selected_mask(wmask, "attack_init");
             ff_set_selected_cond_mask(0u, "attack_init");
@@ -4456,6 +4529,9 @@ static void ff_battle_menu_update_hook(Cpu *c, uint64_t addr) {
         if (hovered_id == 1) {
             uint64_t char_data = LD64(self + 0x50ull);
             uint32_t wmask = ff_read_equipped_weapon_attr_mask(char_data, prof);
+            if (ff_pr_is_game(FF_PR_GAME_FF5)) {
+                wmask |= ff5_lookup_magic_sword_attr_mask(char_data);
+            }
             __atomic_store_n(&g_ff_selected_src, FF_SEL_ATTACK, __ATOMIC_RELAXED);
             ff_set_selected_mask(wmask, "attack_hover");
             ff_set_selected_cond_mask(0u, "attack_hover");

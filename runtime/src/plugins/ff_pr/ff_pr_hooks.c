@@ -1635,6 +1635,91 @@ __attribute__((visibility("default"))) void f_7102c4ee60(Cpu *c) { ff6_confirmed
 __attribute__((visibility("default"))) void f_7102c4f040(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4f040ull, 6); }   // FF6 ConfirmedAgility
 __attribute__((visibility("default"))) void f_7102c4fd20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4fd20ull, 14); }  // FF6 ConfirmedMagic
 
+// ============================================================================
+// FF4 Character QoL Hooks (Edward, Dark Knight Cecil, Tellah)
+// ============================================================================
+
+// FF4 Edward: No Auto-Hide (HideDyingConditionFunction::Update)
+__attribute__((visibility("default"))) void f_7102af8eb0(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102af8eb0ull);
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF4) && prism_menu_ff4_edward_no_auto_hide()) {
+        return;
+    }
+    orig(c);
+}
+
+// FF4 Cecil DK: Darkness No HP Cost (BattleFunction44::UpdateParameter)
+// Calls BattleBasicFunction::UpdateParameter (enemy damage) and skips the self-HP sacrifice.
+__attribute__((visibility("default"))) void f_7102adf7b0(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102adf7b0ull);
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF4) && prism_menu_ff4_darkness_no_hp_cost()) {
+        GuestFn base_update = ff_resolve_addr(0x7102983350ull);  // BattleBasicFunction::UpdateParameter
+        if (base_update) {
+            c->x[1] = 0;
+            base_update(c);
+            return;
+        }
+    }
+    orig(c);
+}
+
+// FF4 AbilityRandomGroup::get_InvocationRate
+// - Group 1, Ability 220: Edward Sing dud (25%) -> 0 when Sing 100% is ON
+// - Group 2, Ability 230: Tellah RecallFailure (20%) -> 0 when Recall No-Fail is ON
+__attribute__((visibility("default"))) void f_7102cd9980(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102cd9980ull);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    orig(c);
+    if (!ff_pr_is_game(FF_PR_GAME_FF4) || !ff_pr_ptr_valid(self)) return;
+    const bool want_sing   = prism_menu_ff4_edward_sing_100();
+    const bool want_recall = prism_menu_ff4_recall_no_fail();
+    if (!want_sing && !want_recall) return;
+
+    GuestFn get_grp = ff_resolve_addr(0x7102cd98c0ull);  // AbilityRandomGroup::get_GroupId
+    GuestFn get_ab  = ff_resolve_addr(0x7102cd9920ull);  // AbilityRandomGroup::get_AbilityId
+    if (!get_grp || !get_ab) return;
+
+    Cpu sv = *c;
+    c->x[0] = self; c->x[1] = 0; c->pc = 0x7102cd98c0ull;
+    get_grp(c);
+    int32_t grp_id = (int32_t)c->x[0];
+
+    c->x[0] = self; c->x[1] = 0; c->pc = 0x7102cd9920ull;
+    get_ab(c);
+    int32_t ab_id = (int32_t)c->x[0];
+    *c = sv;
+
+    if ((want_sing && grp_id == 1 && ab_id == 220) ||
+        (want_recall && grp_id == 2 && ab_id == 230)) {
+        c->x[0] = 0;
+    }
+}
+
+// FF4 Edward: Sing 100% accuracy (Ability::get_AccuracyRate for songs 77, 78, 79, 82)
+__attribute__((visibility("default"))) void f_7102ec4bf0(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102ec4bf0ull);
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    orig(c);
+    if (!ff_pr_is_game(FF_PR_GAME_FF4) || !prism_menu_ff4_edward_sing_100() ||
+        !ff_pr_ptr_valid(self)) {
+        return;
+    }
+    GuestFn get_id = ff_resolve_addr(0x7102ec46b0ull);  // Ability::get_Id
+    if (!get_id) return;
+    Cpu sv = *c;
+    c->x[0] = self; c->x[1] = 0; c->pc = 0x7102ec46b0ull;
+    get_id(c);
+    int32_t ab_id = (int32_t)c->x[0];
+    *c = sv;
+    if (ab_id == 77 || ab_id == 78 || ab_id == 79 || ab_id == 82) {
+        c->x[0] = 100;
+    }
+}
+
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
     uint64_t vt = LD64(param);

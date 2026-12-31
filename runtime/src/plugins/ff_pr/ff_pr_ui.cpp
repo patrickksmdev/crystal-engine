@@ -53,6 +53,10 @@ std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charg
 std::atomic<bool> g_ff6_unlimited_esper{false};  // FF6: allow summoning the same Esper multiple times per battle
 std::atomic<bool> g_ff6_esper_mastered_toast{false}; // FF6: show toast after battle when equipped Esper is 100% mastered
 std::atomic<int> g_ff6_retro_esper_lv{0};            // FF6: virtual retroactive Esper stat floor (0=Off, 10, 15, 20, 25)
+std::atomic<bool> g_ff4_edward_no_auto_hide{false};  // FF4: prevent Edward from auto-hiding at low HP
+std::atomic<bool> g_ff4_edward_sing_100{false};      // FF4: remove Sing dud & boost song accuracy to 100%
+std::atomic<bool> g_ff4_darkness_no_hp_cost{false};  // FF4: remove HP cost from Dark Knight Cecil's Darkness
+std::atomic<bool> g_ff4_recall_no_fail{false};       // FF4: remove 20% failure chance from Tellah's Recall
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
 std::atomic<bool> g_ff6_runic_any_weapon{false};    // FF6: allow Runic without a sword equipped
@@ -487,6 +491,14 @@ void load_setting(const std::string& key, const char* val) {
         int lv = atoi(val);
         if (lv != 10 && lv != 15 && lv != 20 && lv != 25) lv = 0;
         g_ff6_retro_esper_lv.store(lv, std::memory_order_relaxed);
+    } else if (key == "ff4_edward_no_auto_hide") {
+        g_ff4_edward_no_auto_hide.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff4_edward_sing_100") {
+        g_ff4_edward_sing_100.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff4_darkness_no_hp_cost") {
+        g_ff4_darkness_no_hp_cost.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff4_recall_no_fail") {
+        g_ff4_recall_no_fail.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
         g_ff6_runic_ignore_allies.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_keep_on_act") {
@@ -546,6 +558,10 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_unlimited_esper=%d\n", g_ff6_unlimited_esper.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_esper_mastered_toast=%d\n", g_ff6_esper_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_retro_esper_lv=%d\n", g_ff6_retro_esper_lv.load(std::memory_order_relaxed));
+    fprintf(f, "ff4_edward_no_auto_hide=%d\n", g_ff4_edward_no_auto_hide.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff4_edward_sing_100=%d\n", g_ff4_edward_sing_100.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff4_darkness_no_hp_cost=%d\n", g_ff4_darkness_no_hp_cost.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff4_recall_no_fail=%d\n", g_ff4_recall_no_fail.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_any_weapon=%d\n", g_ff6_runic_any_weapon.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1002,6 +1018,52 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 g_debug_overlay.store(dbg_ov, std::memory_order_release);
                 if (save_fn) save_fn();
             }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+    }
+
+    if (g_game_profile->id && strcmp(g_game_profile->id, "ff4") == 0) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_ff4_mods", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("FF IV GAMEPLAY MODS", fonts, scale, false);
+        bool no_auto_hide = g_ff4_edward_no_auto_hide.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_edward_no_auto_hide",
+                "Edward: No Auto-Hide",
+                "Prevent Edward from automatically hiding when his HP drops low (manual Hide still works).",
+                &no_auto_hide, false, fonts, scale, false)) {
+            g_ff4_edward_no_auto_hide.store(no_auto_hide, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool sing_100 = g_ff4_edward_sing_100.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_edward_sing_100",
+                "Edward: Sing 100%",
+                "Remove the dud Sing result and raise song accuracy to 100%.",
+                &sing_100, false, fonts, scale, false)) {
+            g_ff4_edward_sing_100.store(sing_100, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool dark_no_hp = g_ff4_darkness_no_hp_cost.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_darkness_no_hp_cost",
+                "Cecil DK: Darkness No HP Cost",
+                "Remove the self-HP sacrifice when using Dark Knight Cecil's Darkness command.",
+                &dark_no_hp, false, fonts, scale, false)) {
+            g_ff4_darkness_no_hp_cost.store(dark_no_hp, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool recall_no_fail = g_ff4_recall_no_fail.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_recall_no_fail",
+                "Tellah: Recall No-Fail",
+                "Remove the 20% failure chance from Tellah's Recall command so it always casts a spell.",
+                &recall_no_fail, false, fonts, scale, false)) {
+            g_ff4_recall_no_fail.store(recall_no_fail, std::memory_order_release);
+            if (save_fn) save_fn();
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
@@ -2269,6 +2331,26 @@ bool prism_menu_ff6_esper_mastered_toast(void) {
 int prism_menu_ff6_retro_esper_lv(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_retro_esper_lv.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_edward_no_auto_hide(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_edward_no_auto_hide.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_edward_sing_100(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_edward_sing_100.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_darkness_no_hp_cost(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_darkness_no_hp_cost.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_recall_no_fail(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_recall_no_fail.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff6_runic_ignore_allies(void) {

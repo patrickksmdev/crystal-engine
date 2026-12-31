@@ -50,6 +50,7 @@ std::atomic<bool> g_ff6_rage_preview{false};     // FF6: show compact Rage actio
 std::atomic<bool> g_ff6_instant_blitz{false};    // FF6: auto-complete Sabin Blitz directional input
 std::atomic<bool> g_ff6_runic_indicator{false};  // FF6: show RUNIC ACTIVE badge when Celes Runic is up
 std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charge wait time
+std::atomic<bool> g_ff6_unlimited_esper{false};  // FF6: allow summoning the same Esper multiple times per battle
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
 std::atomic<bool> g_ff6_runic_any_weapon{false};    // FF6: allow Runic without a sword equipped
@@ -476,6 +477,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_runic_indicator.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_instant_bushido") {
         g_ff6_instant_bushido.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_unlimited_esper") {
+        g_ff6_unlimited_esper.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
         g_ff6_runic_ignore_allies.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_keep_on_act") {
@@ -532,6 +535,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_instant_blitz=%d\n", g_ff6_instant_blitz.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_indicator=%d\n", g_ff6_runic_indicator.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_instant_bushido=%d\n", g_ff6_instant_bushido.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_unlimited_esper=%d\n", g_ff6_unlimited_esper.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_any_weapon=%d\n", g_ff6_runic_any_weapon.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1073,6 +1077,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "Skip the charge wait timer on Cyan's Bushido techniques so they execute immediately.",
                 &instant_bushido, false, fonts, scale, false)) {
             g_ff6_instant_bushido.store(instant_bushido, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool unlimited_esper = g_ff6_unlimited_esper.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff6_unlimited_esper",
+                "Unlimited Esper Summons",
+                "Allow summoning Espers more than once per battle instead of locking them after the first use.",
+                &unlimited_esper, false, fonts, scale, false)) {
+            g_ff6_unlimited_esper.store(unlimited_esper, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -2200,6 +2213,11 @@ bool prism_menu_ff6_runic_indicator(void) {
 bool prism_menu_ff6_instant_bushido(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_instant_bushido.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_unlimited_esper(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_unlimited_esper.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff6_runic_ignore_allies(void) {

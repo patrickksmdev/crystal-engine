@@ -14,6 +14,7 @@
 extern void prism_crash_set_location(int32_t area_id, int32_t map_id, const char *area_name);
 
 uint64_t g_ff_pr_user_data_mgr = 0;
+static int g_bestiary_refresh_pending = 0;
 
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
@@ -1398,6 +1399,18 @@ __attribute__((visibility("default"))) void f_7102d9b0e0(Cpu *c) {
     }
 }
 
+// FF6 Unlimited Esper Summons (BattleStatusControlInfo::IsUsedMagicStoneAbilityInBattle):
+// Always report false so Espers can be summoned more than once per battle.
+__attribute__((visibility("default"))) void f_7102f0e970(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102f0e970ull);
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF6) && prism_menu_ff6_unlimited_esper()) {
+        c->x[0] = 0;
+        return;
+    }
+    orig(c);
+}
+
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
     uint64_t vt = LD64(param);
@@ -1550,6 +1563,7 @@ static void ff_start_win_result_hook(Cpu *c, uint64_t addr) {
     const FfPrProfile *prof = ff_pr_active_profile();
     if (prof && prof->battle_start_win_result == addr) {
         ff_battle_se_stop_all(c, 0);
+        __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
     }
     orig(c);
 }
@@ -2049,6 +2063,7 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
         prism_menu_set_ff6_runic_active(false);
         ff_scanned_clear();
         ff_battle_se_stop_all(c, 1);
+        __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -2419,6 +2434,7 @@ static void ff_turn_clear_hook(Cpu *c, uint64_t addr) {
     if (!orig) return;
     if (g_game_profile && ff_pr_active_profile()->turn_clear == addr) {
         ff_battle_se_stop_all(c, 1);
+        __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -3845,6 +3861,10 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
         ff5_update_intro_turbo_pause(g_ff_pr_user_data_mgr);
+        if (__atomic_exchange_n(&g_bestiary_refresh_pending, 0, __ATOMIC_ACQ_REL) &&
+            ff_is_guest_ptr(g_ff_pr_user_data_mgr)) {
+            ff_bestiary_refresh(c, g_ff_pr_user_data_mgr, 1);
+        }
         if (ff_pr_is_game(FF_PR_GAME_FF6)) {
             static uint32_t s_rage_tick = 0;
             if ((s_rage_tick++ % 15u) == 0u) {

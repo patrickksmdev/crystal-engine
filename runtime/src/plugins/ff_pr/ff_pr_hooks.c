@@ -285,6 +285,12 @@ static int g_bestiary_synced = 0;
 static int32_t g_bestiary_last_area = -1;
 static int32_t g_bestiary_last_map = -1;
 static uint64_t g_bestiary_last_ms = 0;
+static int g_gps_bestiary_active = 0;
+static int32_t g_gps_bestiary_last_idx = -1;
+static int32_t g_gps_bestiary_last_area = -1;
+static int32_t g_gps_bestiary_last_map = -1;
+static uint64_t g_gps_bestiary_last_content = 0;
+static uint64_t g_gps_bestiary_last_open_ms = 0;
 
 static uint64_t g_stolen_units[PRISM_MAX_ENEMY_ATB];
 static int g_stolen_count = 0;
@@ -380,6 +386,12 @@ static void ff_scanned_clear(void) {
     g_bestiary_known_synced = 0;
     g_bestiary_last_area = -1;
     g_bestiary_last_map = -1;
+    g_gps_bestiary_active = 0;
+    g_gps_bestiary_last_idx = -1;
+    g_gps_bestiary_last_area = -1;
+    g_gps_bestiary_last_map = -1;
+    g_gps_bestiary_last_content = 0;
+    g_gps_bestiary_last_open_ms = 0;
     ff_stolen_clear();
 }
 
@@ -3408,6 +3420,21 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
         }
         return;
     }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
+    if (g_gps_bestiary_active) {
+        if (now_ms - g_gps_bestiary_last_open_ms <= 250ull) {
+            return;
+        }
+        // Watchdog: GPS menu stopped updating (e.g. closed via alternate path); restore current map.
+        g_gps_bestiary_active = 0;
+        g_gps_bestiary_last_idx = -1;
+        g_gps_bestiary_last_area = -1;
+        g_gps_bestiary_last_map = -1;
+        g_gps_bestiary_last_content = 0;
+        force = 1;
+    }
     int32_t area_id = (int32_t)LD32(udm + 0x7c);
     int32_t map_id  = (int32_t)LD32(udm + 0x80);
     if (area_id <= 0 && map_id <= 0) {
@@ -3418,9 +3445,6 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
         }
         return;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
     if (!force && area_id == g_bestiary_last_area && map_id == g_bestiary_last_map &&
         now_ms - g_bestiary_last_ms < 500ull) {
         return;
@@ -3497,7 +3521,187 @@ static void ff_bestiary_refresh(Cpu *c, uint64_t udm, int force) {
     snap.total = total;
     ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
     snap.valid = 1u;
+    snap.preview = 0u;
     prism_crash_set_location(area_id, map_id, snap.area_name);
+    prism_bestiary_set_snapshot(&snap);
+}
+
+static inline int ff_is_guest_ptr(uint64_t p);
+
+static void ff_gps_bestiary_reset(Cpu *c) {
+    if (!g_gps_bestiary_active) return;
+    g_gps_bestiary_active = 0;
+    g_gps_bestiary_last_idx = -1;
+    g_gps_bestiary_last_area = -1;
+    g_gps_bestiary_last_map = -1;
+    g_gps_bestiary_last_content = 0;
+    g_gps_bestiary_last_open_ms = 0;
+    g_bestiary_last_area = -1;
+    g_bestiary_last_map = -1;
+    if (c && ff_is_guest_ptr(g_ff_pr_user_data_mgr)) {
+        ff_bestiary_refresh(c, g_ff_pr_user_data_mgr, 1);
+    } else {
+        prism_bestiary_clear();
+    }
+}
+
+static void ff_gps_bestiary_update(Cpu *c, uint64_t gps_mgr) {
+    if (!prism_menu_bestiary_overlay() || !g_game_profile || !ff_is_guest_ptr(gps_mgr) || (gps_mgr & 7ull) != 0) {
+        ff_gps_bestiary_reset(c);
+        return;
+    }
+    uint64_t ctrl = LD64(gps_mgr + 0x28u); // GpsMenuController
+    if (!ff_is_guest_ptr(ctrl) || (ctrl & 7ull) != 0 || LD8(ctrl + 0x18u) == 0u) {
+        ff_gps_bestiary_reset(c);
+        return;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    g_gps_bestiary_last_open_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
+
+    uint64_t list_ctrl = LD64(ctrl + 0x30u); // GpsMenuListController
+    if (!ff_is_guest_ptr(list_ctrl) || (list_ctrl & 7ull) != 0) return;
+    uint64_t cursor = LD64(list_ctrl + 0x48u); // Last.UI.Cursor
+    uint64_t content_list = LD64(list_ctrl + 0x58u); // List<GpsMenuListContentController>
+    if (!ff_is_guest_ptr(cursor) || (cursor & 7ull) != 0 ||
+        !ff_is_guest_ptr(content_list) || (content_list & 7ull) != 0) {
+        return;
+    }
+    int32_t cur_idx = (int32_t)LD32(cursor + 0x18u);
+    uint64_t items = LD64(content_list + 0x10u);
+    int32_t list_size = (int32_t)LD32(content_list + 0x18u);
+    if (!ff_is_guest_ptr(items) || (items & 7ull) != 0 || list_size <= 0 || cur_idx < 0 || cur_idx >= list_size) {
+        return;
+    }
+    uint32_t arr_len = LD32(items + 0x18u);
+    if ((uint32_t)cur_idx >= arr_len) return;
+
+    uint64_t content = LD64(items + 0x20u + (uint64_t)cur_idx * 8ull); // GpsMenuListContentController
+    if (!ff_is_guest_ptr(content) || (content & 7ull) != 0) return;
+
+    uint64_t gps_point = LD64(content + 0x38u); // Last.UI.GpsPoint
+    uint64_t player_point = LD64(ctrl + 0x68u); // GpsMenuController.playerGpsPoint
+    int has_point = (ff_is_guest_ptr(gps_point) && (gps_point & 7ull) == 0);
+    int is_player_entry = (has_point && gps_point == player_point);
+
+    int32_t area_id = has_point ? (int32_t)LD32(gps_point + 0x14u) : 0;
+    int32_t map_id = 0;
+    if (is_player_entry && ff_is_guest_ptr(g_ff_pr_user_data_mgr)) {
+        int32_t cur_area_id = (int32_t)LD32(g_ff_pr_user_data_mgr + 0x7cu);
+        int32_t cur_map_id  = (int32_t)LD32(g_ff_pr_user_data_mgr + 0x80u);
+        if (area_id <= 0) area_id = cur_area_id;
+        map_id = cur_map_id;
+    }
+
+    if (g_gps_bestiary_active &&
+        cur_idx == g_gps_bestiary_last_idx &&
+        content == g_gps_bestiary_last_content &&
+        area_id == g_gps_bestiary_last_area &&
+        map_id == g_gps_bestiary_last_map) {
+        return;
+    }
+    g_gps_bestiary_active = 1;
+    g_gps_bestiary_last_idx = cur_idx;
+    g_gps_bestiary_last_content = content;
+    g_gps_bestiary_last_area = area_id;
+    g_gps_bestiary_last_map = map_id;
+
+    uint16_t mids[256];
+    int total = 0;
+
+    // 1) If cursor is on player's current location on a World Map, use world-map table keyed by map_id.
+    if (map_id > 0) {
+        int count = 0;
+        const BestiaryEntry *tbl = ff_bestiary_maps_table(&count);
+        if (tbl && count > 0) {
+            for (int i = 0; i < count && total < 256; i++) {
+                if ((int32_t)tbl[i].key_id == map_id) {
+                    mids[total++] = tbl[i].monster_id;
+                }
+            }
+        }
+    }
+
+    // 2) Otherwise collect unique monsters across GpsPoint.AreaId + subPointList[*].AreaId.
+    if (total == 0 && has_point) {
+        int32_t area_ids[32];
+        int n_areas = 0;
+        if (area_id > 0) {
+            area_ids[n_areas++] = area_id;
+        }
+        uint64_t sub_list = LD64(gps_point + 0x70u); // List<GpsPoint> subPointList
+        if (ff_is_guest_ptr(sub_list) && (sub_list & 7ull) == 0) {
+            uint64_t sub_items = LD64(sub_list + 0x10u);
+            int32_t sub_size = (int32_t)LD32(sub_list + 0x18u);
+            if (ff_is_guest_ptr(sub_items) && (sub_items & 7ull) == 0 && sub_size > 0) {
+                uint32_t sub_len = LD32(sub_items + 0x18u);
+                int lim = sub_size;
+                if ((uint32_t)lim > sub_len) lim = (int)sub_len;
+                if (lim > 32) lim = 32;
+                for (int i = 0; i < lim && n_areas < 32; i++) {
+                    uint64_t sub_pt = LD64(sub_items + 0x20u + (uint64_t)i * 8ull);
+                    if (!ff_is_guest_ptr(sub_pt) || (sub_pt & 7ull) != 0) continue;
+                    int32_t sub_aid = (int32_t)LD32(sub_pt + 0x14u);
+                    if (sub_aid <= 0) continue;
+                    int dup = 0;
+                    for (int k = 0; k < n_areas; k++) {
+                        if (area_ids[k] == sub_aid) { dup = 1; break; }
+                    }
+                    if (!dup) area_ids[n_areas++] = sub_aid;
+                }
+            }
+        }
+        if (n_areas > 0) {
+            int count = 0;
+            const BestiaryEntry *tbl = ff_bestiary_areas_table(&count);
+            if (tbl && count > 0) {
+                for (int i = 0; i < count && total < 256; i++) {
+                    int match = 0;
+                    for (int k = 0; k < n_areas; k++) {
+                        if ((int32_t)tbl[i].key_id == area_ids[k]) { match = 1; break; }
+                    }
+                    if (!match) continue;
+                    uint16_t mid = tbl[i].monster_id;
+                    int dup = 0;
+                    for (int m = 0; m < total; m++) {
+                        if (mids[m] == mid) { dup = 1; break; }
+                    }
+                    if (!dup) mids[total++] = mid;
+                }
+            }
+        }
+    }
+
+    int32_t found = 0;
+    if (total > 0) {
+        int32_t released[512];
+        int n_rel = ff_bestiary_collect_released(c, released, 512);
+        for (int i = 0; i < total; i++) {
+            int32_t mid = (int32_t)mids[i];
+            for (int j = 0; j < n_rel; j++) {
+                if (released[j] == mid) {
+                    found++;
+                    break;
+                }
+            }
+        }
+    }
+
+    PrismBestiarySnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.area_id = area_id;
+    snap.map_id = map_id;
+    snap.found = found;
+    snap.total = total;
+    uint64_t area_msg = LD64(content + 0x30u); // GpsMenuListContentController.AreaMessage
+    if (ff_is_guest_ptr(area_msg) && (area_msg & 7ull) == 0) {
+        ff_il2cpp_str_to_utf8(area_msg, snap.area_name, sizeof(snap.area_name));
+    }
+    if (snap.area_name[0] == '\0' && area_id > 0) {
+        ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
+    }
+    snap.valid = (snap.area_name[0] != '\0' || total > 0) ? 1u : 0u;
+    snap.preview = 1u;
     prism_bestiary_set_snapshot(&snap);
 }
 
@@ -4406,9 +4610,15 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
                 g_treasure_last_area = -1;
                 prism_treasure_clear();
             }
-            if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1) {
+            if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1 || g_gps_bestiary_active) {
                 g_bestiary_last_area = -1;
                 g_bestiary_last_map = -1;
+                g_gps_bestiary_active = 0;
+                g_gps_bestiary_last_idx = -1;
+                g_gps_bestiary_last_area = -1;
+                g_gps_bestiary_last_map = -1;
+                g_gps_bestiary_last_content = 0;
+                g_gps_bestiary_last_open_ms = 0;
                 prism_bestiary_clear();
             }
             prism_rage_clear();
@@ -4426,10 +4636,14 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
                 prism_menu_notify_shop_menu_open();
             }
         } else if (prof->gps_menu_update == addr && ff_is_guest_ptr(c->x[0])) {
-            uint64_t ctrl = LD64(c->x[0] + 0x28u);
+            uint64_t gps_mgr = c->x[0];
+            uint64_t ctrl = LD64(gps_mgr + 0x28u);
             if (ff_is_guest_ptr(ctrl) && LD8(ctrl + 0x18u) != 0u) {
                 prism_menu_notify_shop_menu_open();
             }
+            orig(c);
+            ff_gps_bestiary_update(c, gps_mgr);
+            return;
         } else if (prof->expand_minimap_update == addr && ff_is_guest_ptr(c->x[0])) {
             uint64_t ctrl = LD64(c->x[0] + 0x20u);
             if (ff_is_guest_ptr(ctrl) && LD8(ctrl + 0x38u) != 0u) {

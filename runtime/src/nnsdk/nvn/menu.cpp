@@ -2186,7 +2186,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
          is_turbo_paused_by_menu(in_battle, held));
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const bool has_atb = !menu_open && !swkbd_open && !battle_paused && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && !field_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
+    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle, field_menu_active);
     const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();
     if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed
@@ -2236,7 +2236,7 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     } else {
         if (show_turbo) draw_turbo_badge(extent, turbo_badge_speed, turbo_paused);
         if (has_toast) draw_toast(extent, show_turbo);
-        if (has_treasure && plugin->draw_treasure_badge) plugin->draw_treasure_badge(extent);
+        if (has_treasure && plugin->draw_treasure_badge) plugin->draw_treasure_badge(extent, field_menu_active);
         if (has_atb && plugin->draw_enemy_overlays) plugin->draw_enemy_overlays(extent);
         if (has_debug && plugin->draw_debug_overlay) plugin->draw_debug_overlay(extent, in_battle);
     }

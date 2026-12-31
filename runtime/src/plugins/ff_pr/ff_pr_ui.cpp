@@ -1462,15 +1462,17 @@ void draw_cheats_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*s
     ImGui::Spacing();
 }
 
-bool has_treasure_overlay(bool in_battle) {
+bool has_treasure_overlay(bool in_battle, bool field_menu_active) {
     if (in_battle) return false;
+    if (g_bestiary_overlay.load(std::memory_order_relaxed)) {
+        std::lock_guard lock(g_bestiary_mu);
+        if (g_bestiary_snap.valid && g_bestiary_snap.preview) return true;
+        if (!field_menu_active && g_bestiary_snap.valid && g_bestiary_snap.total > 0) return true;
+    }
+    if (field_menu_active) return false;
     if (g_treasure_overlay.load(std::memory_order_relaxed)) {
         std::lock_guard lock(g_treasure_mu);
         if (g_treasure_snap.valid) return true;
-    }
-    if (g_bestiary_overlay.load(std::memory_order_relaxed)) {
-        std::lock_guard lock(g_bestiary_mu);
-        if (g_bestiary_snap.valid && g_bestiary_snap.total > 0) return true;
     }
     return false;
 }
@@ -1551,7 +1553,7 @@ void draw_debug_overlay(VkExtent2D extent, bool in_battle) {
     ImGui::PopStyleColor(2);
 }
 
-void draw_treasure_badge(VkExtent2D extent) {
+void draw_treasure_badge(VkExtent2D extent, bool field_menu_active) {
     PrismTreasureSnapshot snap;
     PrismBestiarySnapshot bsnap;
     PrismRageSnapshot rsnap;
@@ -1572,24 +1574,33 @@ void draw_treasure_badge(VkExtent2D extent) {
         std::lock_guard lock(g_rage_mu);
         rsnap = g_rage_snap;
     }
-    const bool tr_ok = show_tr && snap.valid;
-    const bool bs_ok = show_bs && bsnap.valid && bsnap.total > 0;
-    const bool veldt_ok = show_rage && rsnap.valid && rsnap.in_veldt && rsnap.total > 0;
+    const bool bs_preview = show_bs && bsnap.valid && (bsnap.preview != 0);
+    if (field_menu_active && !bs_preview) return;
+    const bool tr_ok = !bs_preview && show_tr && snap.valid;
+    const bool bs_ok = bs_preview || (show_bs && bsnap.valid && bsnap.total > 0);
+    const bool veldt_ok = !bs_preview && show_rage && rsnap.valid && rsnap.in_veldt && rsnap.total > 0;
     if (!tr_ok && !bs_ok && !veldt_ok) return;
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.5f);
     const float pad = 16.0f * scale;
-    ImGui::SetNextWindowPos(ImVec2(pad, pad), ImGuiCond_Always, ImVec2(0.0f, 0.0f));
+    if (bs_preview) {
+        ImGui::SetNextWindowPos(ImVec2(extent.width * 0.5f, extent.height - pad * 0.75f),
+                                ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+    } else {
+        ImGui::SetNextWindowPos(ImVec2(pad, pad), ImGuiCond_Always, ImVec2(0.0f, 0.0f));
+    }
     ImGui::SetNextWindowBgAlpha(0.72f);
     const bool tr_done = !tr_ok || ((snap.chests_opened >= snap.chests_total) &&
                                     (snap.hidden_opened >= snap.hidden_total));
-    const bool bs_done = !bs_ok || (bsnap.found >= bsnap.total);
+    const bool bs_has_monsters = bs_ok && bsnap.total > 0;
+    const bool bs_done = !bs_has_monsters || (bsnap.found >= bsnap.total);
     const bool all_done = tr_done && bs_done;
     const int32_t cur_area_id = tr_ok ? snap.area_id : bsnap.area_id;
     const char* gid = (g_game_profile && g_game_profile->id) ? g_game_profile->id : nullptr;
-    const bool is_missable = !all_done && ff_is_missable_area(gid, cur_area_id);
-    ImVec4 border_col = all_done    ? ImVec4(0.35f, 0.85f, 0.45f, 0.80f)
-                      : is_missable ? ImVec4(1.00f, 0.62f, 0.16f, 0.92f)
-                                    : ImVec4(0.95f, 0.76f, 0.34f, 0.75f);
+    const bool is_missable = (tr_ok || bs_has_monsters) && !all_done && ff_is_missable_area(gid, cur_area_id);
+    ImVec4 border_col = (bs_preview && !bs_has_monsters) ? ImVec4(0.55f, 0.62f, 0.72f, 0.65f)
+                      : all_done                         ? ImVec4(0.35f, 0.85f, 0.45f, 0.80f)
+                      : is_missable                      ? ImVec4(1.00f, 0.62f, 0.16f, 0.92f)
+                                                         : ImVec4(0.95f, 0.76f, 0.34f, 0.75f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.07f, 0.10f, 0.82f));
     ImGui::PushStyleColor(ImGuiCol_Border, border_col);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f * scale);
@@ -1638,10 +1649,14 @@ void draw_treasure_badge(VkExtent2D extent) {
                                "Hidden: %d/%d", snap.hidden_opened, snap.hidden_total);
         }
         if (bs_ok) {
-            bool done = bsnap.found >= bsnap.total;
-            ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
-                                    : ImVec4(0.76f, 0.68f, 0.98f, 1.0f),
-                               "Bestiary: %d/%d", bsnap.found, bsnap.total);
+            if (bsnap.total > 0) {
+                bool done = bsnap.found >= bsnap.total;
+                ImGui::TextColored(done ? ImVec4(0.42f, 0.92f, 0.52f, 1.0f)
+                                        : ImVec4(0.76f, 0.68f, 0.98f, 1.0f),
+                                   "Bestiary: %d/%d", bsnap.found, bsnap.total);
+            } else if (bs_preview) {
+                ImGui::TextColored(ImVec4(0.62f, 0.67f, 0.74f, 0.90f), "No encounters");
+            }
         }
         if (veldt_ok) {
             if (rsnap.available > 0 && rsnap.available < rsnap.total) {

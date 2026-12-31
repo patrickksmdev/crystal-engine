@@ -144,6 +144,7 @@ typedef struct {
     int32_t total;
     char area_name[64];
     uint8_t valid;
+    uint8_t preview;    // 1 when previewing cursor-selected area in GPS Map Selection menu
 } PrismBestiarySnapshot;
 
 typedef struct {

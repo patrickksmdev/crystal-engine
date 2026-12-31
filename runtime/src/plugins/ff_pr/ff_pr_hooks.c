@@ -1588,7 +1588,7 @@ static int ff6_lookup_esper_bonus(Cpu *c, int32_t esper_id, int32_t *out_ptype, 
     return 1;
 }
 
-static void ff6_confirmed_stat_hook(Cpu *c, uint64_t addr, int32_t target_ptype, uint32_t save_add_off) {
+static void ff6_confirmed_stat_hook(Cpu *c, uint64_t addr, int32_t target_ptype) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
     uint64_t param = c->x[0];
@@ -1616,20 +1616,24 @@ static void ff6_confirmed_stat_hook(Cpu *c, uint64_t addr, int32_t target_ptype,
     if (cur_lv <= start_lv) return;
 
     int32_t retro_add  = (cur_lv - start_lv) * bval;
-    int32_t actual_add = (int32_t)LD32(param_save + save_add_off);
-    if (retro_add <= actual_add) return;
+    int32_t spent_all  = (int32_t)LD32(param_save + 0x34u)   // addtionalPower
+                       + (int32_t)LD32(param_save + 0x38u)   // addtionalVitality
+                       + (int32_t)LD32(param_save + 0x3Cu)   // addtionalAgility
+                       + (int32_t)LD32(param_save + 0x5Cu);  // addtionalMagic
+    if (spent_all < 0) spent_all = 0;
+    if (retro_add <= spent_all) return;
 
     int32_t cur_val = (int32_t)c->x[0];
     int32_t cap = cur_val > 128 ? cur_val : 128;
-    int32_t next_val = cur_val + (retro_add - actual_add);
+    int32_t next_val = cur_val + (retro_add - spent_all);
     if (next_val > cap) next_val = cap;
     c->x[0] = (uint64_t)(uint32_t)next_val;
 }
 
-__attribute__((visibility("default"))) void f_7102c4ec20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ec20ull, 4,  0x34u); }  // FF6 ConfirmedPower
-__attribute__((visibility("default"))) void f_7102c4ee60(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ee60ull, 5,  0x38u); }  // FF6 ConfirmedVitality
-__attribute__((visibility("default"))) void f_7102c4f040(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4f040ull, 6,  0x3Cu); }  // FF6 ConfirmedAgility
-__attribute__((visibility("default"))) void f_7102c4fd20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4fd20ull, 14, 0x5Cu); }  // FF6 ConfirmedMagic
+__attribute__((visibility("default"))) void f_7102c4ec20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ec20ull, 4); }   // FF6 ConfirmedPower
+__attribute__((visibility("default"))) void f_7102c4ee60(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ee60ull, 5); }   // FF6 ConfirmedVitality
+__attribute__((visibility("default"))) void f_7102c4f040(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4f040ull, 6); }   // FF6 ConfirmedAgility
+__attribute__((visibility("default"))) void f_7102c4fd20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4fd20ull, 14); }  // FF6 ConfirmedMagic
 
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;

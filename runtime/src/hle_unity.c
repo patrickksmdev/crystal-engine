@@ -106,7 +106,11 @@ static HleSem *sem_get(uint64_t guest, int create, int32_t init_count, int32_t m
 }
 
 HLE_FUNC("_ZN2nn2os19InitializeSemaphoreEPNS0_13SemaphoreTypeEii", hle_sem_init) {
-    sem_get(c->x[0], 1, (int32_t)c->x[1], (int32_t)c->x[2]);
+    HleSem *s = sem_get(c->x[0], 1, (int32_t)c->x[1], (int32_t)c->x[2]);
+    pthread_mutex_lock(&s->mtx);
+    s->count = (int32_t)c->x[1];
+    s->max_count = (int32_t)c->x[2];
+    pthread_mutex_unlock(&s->mtx);
 }
 
 HLE_FUNC("_ZN2nn2os17FinalizeSemaphoreEPNS0_13SemaphoreTypeE", hle_sem_fin) {

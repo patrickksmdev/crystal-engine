@@ -859,37 +859,80 @@ typedef struct {
     pthread_cond_t cv;
     bool signaled;
     bool auto_clear;
+    bool inited;
 } GuestEvent;
 static GuestEvent g_events[MAX_GUEST_EVENTS];
 static int g_nevents = 0;
 static pthread_mutex_t g_event_map_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static GuestEvent *get_or_create_event(uint64_t addr, bool signaled, bool auto_clear) {
+static GuestEvent *get_or_create_event_ex(uint64_t addr, bool signaled, bool auto_clear, bool reset_existing) {
     pthread_mutex_lock(&g_event_map_lock);
+    int first_free = -1;
     for (int i = 0; i < g_nevents; i++) {
         if (g_events[i].addr == addr) {
+            GuestEvent *ev = &g_events[i];
+            if (reset_existing) {
+                pthread_mutex_lock(&ev->mtx);
+                ev->signaled = signaled;
+                ev->auto_clear = auto_clear;
+                pthread_mutex_unlock(&ev->mtx);
+            }
             pthread_mutex_unlock(&g_event_map_lock);
-            return &g_events[i];
+            return ev;
+        }
+        if (g_events[i].addr == 0 && first_free < 0) {
+            first_free = i;
         }
     }
-    if (g_nevents >= MAX_GUEST_EVENTS) {
-        pthread_mutex_unlock(&g_event_map_lock);
-        FATAL("too many guest events\n");
+    GuestEvent *ev;
+    if (first_free >= 0) {
+        ev = &g_events[first_free];
+    } else {
+        if (g_nevents >= MAX_GUEST_EVENTS) {
+            pthread_mutex_unlock(&g_event_map_lock);
+            FATAL("too many guest events\n");
+        }
+        ev = &g_events[g_nevents++];
     }
-    GuestEvent *ev = &g_events[g_nevents++];
-    ev->addr = addr;
-    pthread_mutex_init(&ev->mtx, NULL);
-    pthread_cond_init(&ev->cv, NULL);
+    if (!ev->inited) {
+        pthread_mutex_init(&ev->mtx, NULL);
+        pthread_cond_init(&ev->cv, NULL);
+        ev->inited = true;
+    }
+    pthread_mutex_lock(&ev->mtx);
     ev->signaled = signaled;
     ev->auto_clear = auto_clear;
+    pthread_mutex_unlock(&ev->mtx);
+    ev->addr = addr;
     pthread_mutex_unlock(&g_event_map_lock);
     return ev;
 }
 
-HLE_FUNC("_ZN2nn2os15InitializeEventEPNS0_9EventTypeEbNS0_14EventClearModeE", hle_ev_init) {
-    get_or_create_event(c->x[0], c->x[1] != 0, c->x[2] == 1);
+static GuestEvent *get_or_create_event(uint64_t addr, bool signaled, bool auto_clear) {
+    return get_or_create_event_ex(addr, signaled, auto_clear, false);
 }
-HLE_FUNC("_ZN2nn2os13FinalizeEventEPNS0_9EventTypeE", hle_ev_fini) { (void)c; }
+
+HLE_FUNC("_ZN2nn2os15InitializeEventEPNS0_9EventTypeEbNS0_14EventClearModeE", hle_ev_init) {
+    if (!c->x[0]) return;
+    get_or_create_event_ex(c->x[0], c->x[1] != 0, c->x[2] == 1, true);
+}
+HLE_FUNC("_ZN2nn2os13FinalizeEventEPNS0_9EventTypeE", hle_ev_fini) {
+    uint64_t addr = c->x[0];
+    if (!addr) return;
+    pthread_mutex_lock(&g_event_map_lock);
+    for (int i = 0; i < g_nevents; i++) {
+        if (g_events[i].addr == addr) {
+            GuestEvent *ev = &g_events[i];
+            pthread_mutex_lock(&ev->mtx);
+            ev->signaled = false;
+            ev->auto_clear = false;
+            pthread_mutex_unlock(&ev->mtx);
+            ev->addr = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_event_map_lock);
+}
 HLE_FUNC("_ZN2nn2os9WaitEventEPNS0_9EventTypeE", hle_ev_wait) {
     GuestEvent *ev = get_or_create_event(c->x[0], false, false);
     pthread_mutex_lock(&ev->mtx);
@@ -937,7 +980,8 @@ HLE_FUNC("_ZN2nn2os10ClearEventEPNS0_9EventTypeE", hle_ev_clear) {
 }
 
 void hle_os_create_event_ptr(uint64_t addr, bool auto_clear, bool signaled) {
-    get_or_create_event(addr, signaled, auto_clear);
+    if (!addr) return;
+    get_or_create_event_ex(addr, signaled, auto_clear, true);
 }
 
 void hle_os_signal_event_addr(uint64_t addr) {
@@ -1194,13 +1238,13 @@ HLE_FUNC("nnosSetThreadCoreMask", hle_nnos_set_core_mask) { (void)c; }
 HLE_FUNC("nnosInitializeMutex", hle_nnos_init_mtx) { hle_nn_os_init_mutex(c); }
 HLE_FUNC("nnosLockMutex", hle_nnos_lock_mtx) { hle_nn_os_lock_mutex(c); }
 HLE_FUNC("nnosUnlockMutex", hle_nnos_unlock_mtx) { hle_nn_os_unlock_mutex(c); }
-HLE_FUNC("nnosFinalizeMutex", hle_nnos_fini_mtx) { (void)c; }
+HLE_FUNC("nnosFinalizeMutex", hle_nnos_fini_mtx) { hle_nn_os_fini_mutex(c); }
 HLE_FUNC("nnosInitializeEvent", hle_nnos_init_ev) { hle_ev_init(c); }
 HLE_FUNC("nnosWaitEvent", hle_nnos_wait_ev) { hle_ev_wait(c); }
 HLE_FUNC("nnosTryWaitEvent", hle_nnos_trywait_ev) { hle_ev_trywait(c); }
 HLE_FUNC("nnosSignalEvent", hle_nnos_sig_ev) { hle_ev_signal(c); }
 HLE_FUNC("nnosClearEvent", hle_nnos_clr_ev) { hle_ev_clear(c); }
-HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { (void)c; }
+HLE_FUNC("nnosFinalizeEvent", hle_nnos_fini_ev) { hle_ev_fini(c); }
 HLE_FUNC("nnsslInitialize", hle_nnssl_init) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2oe20GetCurrentFocusStateEv", hle_oe_focus_state) { c->x[0] = 1; } /* InFocus */
 extern char **g_launch_argv;

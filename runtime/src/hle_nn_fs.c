@@ -839,10 +839,12 @@ HLE_FUNC("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", hle_fs_get_file_size) {
     int64_t *out_sz = (int64_t *)(uintptr_t)c->x[0];
     FILE *f = (FILE *)(uintptr_t)c->x[1];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    long cur = ftell(f);
-    fseek(f, 0, SEEK_END);
-    *out_sz = (int64_t)ftell(f);
-    fseek(f, cur, SEEK_SET);
+    flockfile(f);
+    off_t cur = ftello(f);
+    fseeko(f, 0, SEEK_END);
+    *out_sz = (int64_t)ftello(f);
+    fseeko(f, cur, SEEK_SET);
+    funlockfile(f);
     c->x[0] = RES_OK;
 }
 
@@ -852,8 +854,10 @@ HLE_FUNC("_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm", hle_fs_read_file_3) {
     void *dst = (void *)(uintptr_t)c->x[2];
     size_t sz = (size_t)c->x[3];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    fseek(f, (long)off, SEEK_SET);
+    flockfile(f);
+    fseeko(f, (off_t)off, SEEK_SET);
     (void)fread(dst, 1, sz, f);
+    funlockfile(f);
     c->x[0] = RES_OK;
 }
 
@@ -864,8 +868,10 @@ HLE_FUNC("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", hle_fs_read_file_4) {
     void *dst = (void *)(uintptr_t)c->x[3];
     size_t sz = (size_t)c->x[4];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    fseek(f, (long)off, SEEK_SET);
+    flockfile(f);
+    fseeko(f, (off_t)off, SEEK_SET);
     *out_read = (uint64_t)fread(dst, 1, sz, f);
+    funlockfile(f);
     c->x[0] = RES_OK;
 }
 
@@ -1101,9 +1107,11 @@ HLE_FUNC("_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", hle_f
     const void *buf = (const void *)(uintptr_t)c->x[2];
     size_t size = (size_t)c->x[3];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
+    flockfile(f);
     fseeko(f, (off_t)offset, SEEK_SET);
     if (size > 0 && buf) fwrite(buf, 1, size, f);
     fflush(f);
+    funlockfile(f);
     c->x[0] = RES_OK;
 }
 

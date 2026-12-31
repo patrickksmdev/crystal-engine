@@ -1528,6 +1528,109 @@ static void ff6_check_esper_mastered(Cpu *c, int allow_toast) {
     }
 }
 
+// FF6 Retroactive Esper Bonus (virtual floor on ConfirmedPower/Vitality/Agility/Magic):
+// Never mutates saveData; computes delta = max(0, (lv - start_lv) * esper_bonus - actual_additional)
+// so previously earned level-up bonuses are never double-stacked and hybrid builds are preserved.
+static int ff6_lookup_esper_bonus(Cpu *c, int32_t esper_id, int32_t *out_ptype, int32_t *out_val) {
+    if (esper_id <= 0 || !out_ptype || !out_val) return 0;
+    typedef struct {
+        int32_t id;
+        int32_t ptype;
+        int32_t val;
+        uint8_t valid;
+    } EsperBonusCache;
+    static EsperBonusCache s_cache[64];
+
+    for (int i = 0; i < 64; i++) {
+        if (s_cache[i].valid && s_cache[i].id == esper_id) {
+            *out_ptype = s_cache[i].ptype;
+            *out_val = s_cache[i].val;
+            return 1;
+        }
+    }
+
+    GuestFn get_prov_mgr = ff_resolve_addr(0x71029f0fb0ull);  // Serial.ProviderManager::get_Instance
+    GuestFn get_ptype_fn = ff_resolve_addr(0x7102b10aa0ull);  // MagicStoneProvider::GetParameterType
+    GuestFn get_bval_fn  = ff_resolve_addr(0x7102b10ae0ull);  // MagicStoneProvider::GetBonusBaseValue
+    if (!get_prov_mgr || !get_ptype_fn || !get_bval_fn) return 0;
+
+    Cpu saved = *c;
+    c->x[0] = 0; c->x[1] = 0; c->pc = 0x71029f0fb0ull;
+    get_prov_mgr(c);
+    uint64_t prov_mgr = c->x[0];
+    if (!ff_pr_ptr_valid(prov_mgr)) { *c = saved; return 0; }
+
+    uint64_t magic_prov = LD64(prov_mgr + 0x128ull);
+    if (!ff_pr_ptr_valid(magic_prov)) { *c = saved; return 0; }
+
+    c->x[0] = magic_prov; c->x[1] = (uint64_t)(uint32_t)esper_id; c->x[2] = 0;
+    c->pc = 0x7102b10aa0ull;
+    get_ptype_fn(c);
+    int32_t ptype = (int32_t)c->x[0];
+
+    c->x[0] = magic_prov; c->x[1] = (uint64_t)(uint32_t)esper_id; c->x[2] = 0;
+    c->pc = 0x7102b10ae0ull;
+    get_bval_fn(c);
+    int32_t bval = (int32_t)c->x[0];
+    *c = saved;
+
+    for (int i = 0; i < 64; i++) {
+        if (!s_cache[i].valid) {
+            s_cache[i].id = esper_id;
+            s_cache[i].ptype = ptype;
+            s_cache[i].val = bval;
+            s_cache[i].valid = 1;
+            break;
+        }
+    }
+    *out_ptype = ptype;
+    *out_val = bval;
+    return 1;
+}
+
+static void ff6_confirmed_stat_hook(Cpu *c, uint64_t addr, int32_t target_ptype, uint32_t save_add_off) {
+    GuestFn orig = ff_resolve_addr(addr);
+    if (!orig) return;
+    uint64_t param = c->x[0];
+    orig(c);
+
+    if (!ff_pr_is_game(FF_PR_GAME_FF6)) return;
+    int start_lv = prism_menu_ff6_retro_esper_lv();
+    if (start_lv <= 0 || !ff_pr_ptr_valid(param)) return;
+
+    uint64_t param_save = LD64(param + 0x180ull);   // PlayerCharacterParameter::saveData
+    uint64_t parent     = LD64(param + 0x188ull);   // PlayerCharacterParameter::parent (OwnedCharacterData)
+    if (!ff_pr_ptr_valid(param_save) || !ff_pr_ptr_valid(parent)) return;
+
+    uint64_t ch_save = LD64(parent + 0x90ull);      // OwnedCharacterData::saveData
+    if (!ff_pr_ptr_valid(ch_save)) return;
+
+    int32_t esper_id = (int32_t)LD32(ch_save + 0x98ull);
+    if (esper_id <= 0) return;
+
+    int32_t ptype = 0, bval = 0;
+    if (!ff6_lookup_esper_bonus(c, esper_id, &ptype, &bval)) return;
+    if (ptype != target_ptype || bval <= 0 || bval > 4) return;
+
+    int32_t cur_lv = (int32_t)LD32(param + 0x10ull) + (int32_t)LD32(param_save + 0x28ull);
+    if (cur_lv <= start_lv) return;
+
+    int32_t retro_add  = (cur_lv - start_lv) * bval;
+    int32_t actual_add = (int32_t)LD32(param_save + save_add_off);
+    if (retro_add <= actual_add) return;
+
+    int32_t cur_val = (int32_t)c->x[0];
+    int32_t cap = cur_val > 128 ? cur_val : 128;
+    int32_t next_val = cur_val + (retro_add - actual_add);
+    if (next_val > cap) next_val = cap;
+    c->x[0] = (uint64_t)(uint32_t)next_val;
+}
+
+__attribute__((visibility("default"))) void f_7102c4ec20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ec20ull, 4,  0x34u); }  // FF6 ConfirmedPower
+__attribute__((visibility("default"))) void f_7102c4ee60(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4ee60ull, 5,  0x38u); }  // FF6 ConfirmedVitality
+__attribute__((visibility("default"))) void f_7102c4f040(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4f040ull, 6,  0x3Cu); }  // FF6 ConfirmedAgility
+__attribute__((visibility("default"))) void f_7102c4fd20(Cpu *c) { ff6_confirmed_stat_hook(c, 0x7102c4fd20ull, 14, 0x5Cu); }  // FF6 ConfirmedMagic
+
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
     uint64_t vt = LD64(param);

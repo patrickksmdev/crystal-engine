@@ -52,6 +52,7 @@ std::atomic<bool> g_ff6_runic_indicator{false};  // FF6: show RUNIC ACTIVE badge
 std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charge wait time
 std::atomic<bool> g_ff6_unlimited_esper{false};  // FF6: allow summoning the same Esper multiple times per battle
 std::atomic<bool> g_ff6_esper_mastered_toast{false}; // FF6: show toast after battle when equipped Esper is 100% mastered
+std::atomic<int> g_ff6_retro_esper_lv{0};            // FF6: virtual retroactive Esper stat floor (0=Off, 10, 15, 20, 25)
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
 std::atomic<bool> g_ff6_runic_any_weapon{false};    // FF6: allow Runic without a sword equipped
@@ -482,6 +483,10 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_unlimited_esper.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_esper_mastered_toast") {
         g_ff6_esper_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_retro_esper_lv") {
+        int lv = atoi(val);
+        if (lv != 10 && lv != 15 && lv != 20 && lv != 25) lv = 0;
+        g_ff6_retro_esper_lv.store(lv, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
         g_ff6_runic_ignore_allies.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_keep_on_act") {
@@ -540,6 +545,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_instant_bushido=%d\n", g_ff6_instant_bushido.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_unlimited_esper=%d\n", g_ff6_unlimited_esper.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_esper_mastered_toast=%d\n", g_ff6_esper_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_retro_esper_lv=%d\n", g_ff6_retro_esper_lv.load(std::memory_order_relaxed));
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_any_weapon=%d\n", g_ff6_runic_any_weapon.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1100,6 +1106,28 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 &unlimited_esper, false, fonts, scale, false)) {
             g_ff6_unlimited_esper.store(unlimited_esper, std::memory_order_release);
             if (save_fn) save_fn();
+        }
+        {
+            static const char* kRetroEsperLabels[] = {"Off", "From Lv 10", "From Lv 15", "From Lv 20", "From Lv 25"};
+            static const int kRetroEsperLevels[] = {0, 10, 15, 20, 25};
+            int cur_lv = g_ff6_retro_esper_lv.load(std::memory_order_relaxed);
+            int idx = 0;
+            for (int i = 1; i < 5; i++) {
+                if (kRetroEsperLevels[i] == cur_lv) { idx = i; break; }
+            }
+            const float avail_w = ImGui::GetContentRegionAvail().x;
+            const float ctrl_w = std::min(150.0f * scale, avail_w * 0.42f);
+            prism_ui::draw_setting_label_col(
+                "Retroactive Esper Bonus",
+                "Virtually applies the equipped Esper's Str/Spd/Sta/Mag bonus from the selected level onward without stacking duplicates or modifying saves.",
+                false, fonts, avail_w - ctrl_w - 12.0f * scale, scale);
+            ImGui::SameLine(avail_w - ctrl_w);
+            ImGui::SetNextItemWidth(ctrl_w);
+            if (ImGui::Combo("##ff6_retro_esper_lv", &idx, kRetroEsperLabels, 5)) {
+                g_ff6_retro_esper_lv.store(kRetroEsperLevels[std::clamp(idx, 0, 4)], std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+            ImGui::Spacing();
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
@@ -2236,6 +2264,11 @@ bool prism_menu_ff6_unlimited_esper(void) {
 bool prism_menu_ff6_esper_mastered_toast(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_esper_mastered_toast.load(std::memory_order_relaxed);
+}
+
+int prism_menu_ff6_retro_esper_lv(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_retro_esper_lv.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff6_runic_ignore_allies(void) {

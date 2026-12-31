@@ -4,19 +4,35 @@ All notable changes to **Prism Recomp** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-30
+
+### Added
+- **FF IV Gameplay Mods (`FF4`):** added a dedicated `FF IV GAMEPLAY MODS` card with:
+  - **`Edward: No Auto-Hide`:** hooks `HideDyingConditionFunction::Update` so Edward no longer auto-hides at low HP while manual `Hide` still works.
+  - **`Edward: Sing 100%`:** removes the 25% dud song from `AbilityRandomGroup` (`grp=1, ab=220`) and raises song accuracy (`ab=77, 78, 79, 82`) to `100%`.
+  - **`Cecil DK: Darkness No HP Cost`:** hooks `BattleFunction44::UpdateParameter` to run `BattleBasicFunction::UpdateParameter` for enemy damage while skipping the self-HP sacrifice.
+  - **`Tellah: Recall No-Fail`:** removes the 20% `RecallFailure` roll (`grp=2, ab=230`) so `Recall` always casts a spell.
+  - **`Rosa: Pray 100%`:** removes the 50% failure roll (`grp=4, ab=222`) so `Pray` always heals the party.
+  - **`Instant Spell & Skill Cast`:** zeroes `BattleProgressATB::ChantingInfo.time` for party actions (preserving enemy cast times and Kain's `JumpDown` air-time).
+- **FF V Job Mastered Notification (`FF5`):** added `Job Mastered Notification` in `UI OVERLAYS`, comparing pre- and post-battle job mastery via `JobInfomationProvider::IsJobMaster` (excluding Freelancer) and displaying a `JOB MASTERED: <Character> (<Job>)` toast on map return.
+- **FF VI Esper QoL (`FF6`):**
+  - **`Unlimited Esper Summons`:** hooks `BattleStatusControlInfo::IsUsedMagicStoneAbilityInBattle` so Espers can be summoned more than once per battle.
+  - **`Esper Mastered Notification` (`UI OVERLAYS`):** compares each character's equipped Esper mastery before and after battle (`MagicStoneProvider::IsMasterLearnableAbility`) and displays a post-battle toast (`ESPER MASTERED: <Character> (<Esper>)`) on map return when all spells on the equipped Esper are learned.
+  - **`Retroactive Esper Bonus` (`Off` / `From Lv 10` / `15` / `20` / `25`):** virtually applies the equipped Esper's `Str`/`Spd`/`Sta`/`Mag` bonus from the selected starting level onward via `PlayerCharacterParameter::Confirmed*` without modifying `saveData`. Uses `max(0, (lv - start_lv) * bval - (addtionalPower + addtionalVitality + addtionalAgility + addtionalMagic))` so real level-up bonuses are always preserved and never double-stacked (if real gains already meet or exceed the floor, nothing is added or subtracted; HP%/MP% Esper gains are intentionally excluded from the raw budget due to their different scale).
+- **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior; wired into `.github/workflows/release.yml` before building the release AppImage.
+- **Persistent Exception Details in Crash Reports (`main.c` / `hle_eh.c` / `rt.h`):** included `fatal:` reason, IL2CPP `exception:` class/message, and `original_throw_backtrace:` (captured before `finally` landing pads re-throw) directly inside `$PRISM_DATA/logs/crash_<game>_<epoch>.log` so diagnostics survive `session.log` overwrites.
 
 ### Changed
 - **Host / Plugin Decoupling (`menu.h` / `PrismPlugin`):** moved FF I–VI specific setting getters, status icon enums, and overlay snapshot structs (`PrismEnemyAtbEntry`, `PrismTreasureSnapshot`, `PrismBestiarySnapshot`, `PrismRageSnapshot`) out of generic `runtime/src/nnsdk/nvn/menu.h` into `runtime/src/plugins/ff_pr/ff_pr_api.h`, and replaced the direct `prism_enemy_atb_clear()` call in `menu.cpp` with `PrismPlugin::on_battle_timeout`.
 - **Optional Built-In Plugin Build Flag (`CMakeLists.txt`):** added `PRISM_ENABLE_PLUGIN_FF_PR` (default `ON`) to control compilation of `runtime/src/plugins/ff_pr/`.
 - **FF PR Hook Helpers & Initial Split (`ff_pr_internal.h` / `ff_pr_hooks_ff5.c`):** added shared `FfPrGame` enum, `ff_pr_is_game()`, guest pointer validation helpers, and `FF_PR_CACHE_ORIG` / `FF_PR_CACHE_ADDR` macros in `runtime/src/plugins/ff_pr/ff_pr_internal.h`, replaced literal `strcmp(g_game_profile->id, "ffX")` checks in `ff_pr_hooks.c`, cached previously uncached `dlsym` lookups, and extracted the FF V gameplay hooks into `runtime/src/plugins/ff_pr/ff_pr_hooks_ff5.c`.
 
-### Added
-- **Architecture & Data Integrity Tests (`tests/`):** added a stdlib `unittest` suite (`python3 -m unittest discover -s tests`) verifying generated header invariants (`ff6_rage_info.h`, `ff6_rage_parties.h`, `blue_magic_data.h`, `missable_monsters.h`), `menu.h` / host include boundaries, `ff_pr_ui.cpp` INI key round-trip symmetry, `tools/gen_*.py` compilation, and `ff_pr_internal.h` helper behavior; wired into `.github/workflows/release.yml` before building the release AppImage.
-- **Persistent Exception Details in Crash Reports (`main.c` / `hle_eh.c` / `rt.h`):** included `fatal:` reason, IL2CPP `exception:` class/message, and `original_throw_backtrace:` (captured before `finally` landing pads re-throw) directly inside `$PRISM_DATA/logs/crash_<game>_<epoch>.log` so diagnostics survive `session.log` overwrites.
-
 ### Fixed
+- **Auto-Turbo Pause in Additional Menus & Prompts (`FF1`–`FF6`):** hooked `PartySettingManager::UpdateController`, `GpsMenuUIManager::UpdateController`, `ExpandMinimapUIManager::UpdateController`, `TitleWindowController::Update`, `FieldHelpController::UpdateController`, `MessageSelectWindowManager::UpdateController`, `MessageChoiceWindowManager::UpdateController`, and `SelectFieldContentControllerBase::UpdateStateMachine` so `Pause Turbo in Menus` also pauses Turbo in party selection, GPS map, expanded minimap, Press Any Button, field pause, Yes/No / multi-choice dialogues, and NPC item-selection prompts (while keeping normal dialogue text accelerated).
+- **Field Overlays in Menus & Title Screen (`FF1`–`FF6`):** cleared Bestiary/Treasure/Veldt snapshots on the Title Screen (`TitleWindowController::Update` / `TitleMenuCommandController::UpdateController`) and suppressed the field overlay while any in-game menu is open.
+- **Post-Battle Bestiary Overlay Refresh (`FF1`–`FF6`):** flagged `ff_bestiary_refresh(..., 1)` on battle end (`StartWinResult`, `BattleProgressATB::Clear`, `BattleProgressTurn::Clear`) and consumed it on return to the map in `MapUIManager::UpdateController` so newly registered monsters update immediately without changing areas.
 - **Guest Thread Slot Exhaustion (`hle_nn_os.c`):** recycled exited/destroyed `GuestThread` slots in `nn::os::CreateThread` (reaping finished host pthreads via `pthread_join`, reusing host-allocated guest stacks, clearing `gt->cpu` atomically on thread exit, and moving worker TLS slots past `TLS_BASE + 0x10000` with zero-init on reuse), fixing `FATAL: too many guest threads` aborts during long sessions once cumulative thread creations hit `256`.
+- **AppImage Desktop Packaging (`tools/linux/`):** added a `256x256` PNG icon and AppStream metadata for cleaner Linux desktop integration.
 
 ## [1.1.0] - 2026-12-30
 

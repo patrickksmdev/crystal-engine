@@ -4213,6 +4213,21 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             if (LD8(c->x[0] + 0x18u) != 0u) {
                 prism_menu_notify_shop_menu_open();
             }
+        } else if (prof->msg_select_update == addr && ff_is_guest_ptr(c->x[0])) {
+            if (LD8(c->x[0] + 0x40u) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
+        } else if (prof->msg_choice_update == addr && prof->msg_choice_open_off != 0u && ff_is_guest_ptr(c->x[0])) {
+            if (LD8(c->x[0] + prof->msg_choice_open_off) != 0u) {
+                prism_menu_notify_shop_menu_open();
+            }
+        } else if (prof->select_field_content_update == addr && ff_is_guest_ptr(c->x[0])) {
+            uint64_t sm = LD64(c->x[0] + 0x18u);
+            uint64_t cur_st = ff_is_guest_ptr(sm) ? LD64(sm + 0x10u) : 0;
+            int32_t st_tag = ff_is_guest_ptr(cur_st) ? (int32_t)LD32(cur_st + 0x10u) : 0;
+            if (st_tag != 0) {
+                prism_menu_notify_shop_menu_open();
+            }
         }
     }
     orig(c);
@@ -4481,6 +4496,27 @@ __attribute__((visibility("default"))) void f_7102dc6950(Cpu *c) { ff_overlay_me
 __attribute__((visibility("default"))) void f_7102e62cc0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e62cc0ull); }  // FF4
 __attribute__((visibility("default"))) void f_7102f86cb0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102f86cb0ull); }  // FF5
 __attribute__((visibility("default"))) void f_71030571c0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x71030571c0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102b388b0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b388b0ull); }  // FF1 MessageSelectWindowManager::UpdateController
+__attribute__((visibility("default"))) void f_7102bc5590(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102bc5590ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102b03ae0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b03ae0ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102e03fd0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e03fd0ull); }  // FF4
+__attribute__((visibility("default"))) void f_7103226020(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7103226020ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102e813e0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102e813e0ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102b2bed0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b2bed0ull); }  // FF1 MessageChoiceWindowManager::UpdateController
+__attribute__((visibility("default"))) void f_7102bb8bb0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102bb8bb0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102af7070(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102af7070ull); }  // FF3
+__attribute__((visibility("default"))) void f_710306f5a0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x710306f5a0ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102d52f60(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102d52f60ull); }  // FF5
+__attribute__((visibility("default"))) void f_710329ce90(Cpu *c) { ff_overlay_menu_update_hook(c, 0x710329ce90ull); }  // FF6
+
+__attribute__((visibility("default"))) void f_7102b8c100(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b8c100ull); }  // FF1 SelectFieldContentControllerBase::UpdateStateMachine
+__attribute__((visibility("default"))) void f_7102964fd0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102964fd0ull); }  // FF2
+__attribute__((visibility("default"))) void f_7102ad60e0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102ad60e0ull); }  // FF3
+__attribute__((visibility("default"))) void f_7102a335c0(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102a335c0ull); }  // FF4
+__attribute__((visibility("default"))) void f_7102c34030(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102c34030ull); }  // FF5
+__attribute__((visibility("default"))) void f_7102b6f500(Cpu *c) { ff_overlay_menu_update_hook(c, 0x7102b6f500ull); }  // FF6
 
 __attribute__((visibility("default"))) void f_7102821b50(Cpu *c) { ff_load_game_set_active_hook(c, 0x7102821b50ull); }  // FF1 LoadGameWindowController::SetActive
 __attribute__((visibility("default"))) void f_710287aa60(Cpu *c) { ff_load_game_set_active_hook(c, 0x710287aa60ull); }  // FF2

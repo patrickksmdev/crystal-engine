@@ -52,8 +52,73 @@ static void ff5_capture_types(uint64_t job_info, uint64_t owner_ref) {
     }
 }
 
+static int ff5_ptr_ok(uint64_t p) {
+    return p >= 0x10000ull && p <= 0x7fffffffffull && (p & 7ull) == 0;
+}
+
+static void ff5_ensure_all_jobs_unlocked(Cpu *c) {
+    static __thread int in_unlock = 0;
+    if (in_unlock || !prism_menu_ff5_all_jobs()) return;
+    if (!g_game_profile || ff_pr_active_profile()->ff5_add_release_job != 0x7102bbb3c0ull) return;
+    uint64_t udm = g_ff_pr_user_data_mgr;
+    if (!ff5_ptr_ok(udm)) return;
+
+    // Require an active party (avoid running on title screen before save/new-game init).
+    uint64_t ch_list = LD64(udm + 0x30);
+    if (!ff5_ptr_ok(ch_list)) return;
+    uint64_t ch_items = LD64(ch_list + 0x10);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18);
+    if (!ff5_ptr_ok(ch_items) || ch_cnt <= 0 || ch_cnt > 16) return;
+
+    uint64_t rel_list = LD64(udm + 0x60);  // UserDataManager.ReleasedJobs (List<Job>)
+    if (!ff5_ptr_ok(rel_list)) return;
+    int32_t rel_cnt = (int32_t)LD32(rel_list + 0x18);
+    if (rel_cnt < 0 || rel_cnt > 64) return;
+
+    // Fast path: already unlocked all 22 jobs globally and on every current character.
+    int need_unlock = (rel_cnt < 22);
+    if (!need_unlock) {
+        for (int32_t ci = 0; ci < ch_cnt; ci++) {
+            uint64_t owner = LD64(ch_items + 0x20 + (uint64_t)ci * 8);
+            if (!ff5_ptr_ok(owner)) continue;
+            uint64_t job_list = LD64(owner + 0x30);  // OwnedCharacterData.OwnedJobDataList
+            if (!ff5_ptr_ok(job_list)) continue;
+            int32_t jcnt = (int32_t)LD32(job_list + 0x18);
+            if (jcnt >= 0 && jcnt < 22) {
+                need_unlock = 1;
+                break;
+            }
+        }
+    }
+    if (!need_unlock) return;
+
+    FF_PR_CACHE_ORIG(fn_add_job, "f_7102bbb3c0");
+    if (!fn_add_job) return;
+
+    Cpu saved = *c;
+    in_unlock = 1;
+    // Current.JobId: 1 (Freelancer/NoMake) .. 22 (Mime).
+    // UserDataClient::AddReleaseJob does not use `this` (x0), checks ReleasedJobs.Contains,
+    // and calls OwnedCharacterClient::ReleaseJob (also idempotent) without touching crystal flags.
+    for (uint32_t jid = 1u; jid <= 22u; jid++) {
+        *c = saved;
+        c->x[0] = 0;
+        c->x[1] = jid;
+        c->x[2] = 0;
+        c->pc = 0x7102bbb3c0ull;
+        fn_add_job(c);
+    }
+    *c = saved;
+    in_unlock = 0;
+
+    int32_t rel_after = (int32_t)LD32(rel_list + 0x18);
+    LOG("[ff5-mod] All Jobs Unlocked (Job Fiesta): released %d -> %d (chars=%d)\n",
+        rel_cnt, rel_after, ch_cnt);
+}
+
 void ff5_run_live_refresh(Cpu *c) {
     if (!ff_pr_is_game(FF_PR_GAME_FF5)) return;
+    ff5_ensure_all_jobs_unlocked(c);
     if (!__atomic_load_n(&g_ff5_live_refresh_pending, __ATOMIC_ACQUIRE)) return;
     if (g_ff_pr_user_data_mgr < 0x10000ull || g_ff5_job_info < 0x10000ull ||
         g_ff5_job_info_klass < 0x10000ull || g_ff5_owner_klass < 0x10000ull) {
@@ -655,4 +720,18 @@ void f_7102d6d5e0(Cpu *c) {  // StatusDetailsController::GetCommandInsertInfo(jo
         return;
     }
     orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_7102dc3ce0(Cpu *c) {  // Serial.FF5.Management.FieldData::IsUsableCommand(MenuCommandId id)
+    FF_PR_CACHE_ORIG(orig, "f_7102dc3ce0");
+    if (g_game_profile && ff_pr_active_profile()->ff5_is_usable_command == 0x7102dc3ce0ull &&
+        prism_menu_ff5_all_jobs()) {
+        uint32_t id = (uint32_t)c->x[1];
+        if (id == 11u || id == 12u) {  // MenuCommandId.Job (11) / MenuCommandId.Ability (12)
+            c->x[0] = 1u;
+            return;
+        }
+    }
+    if (orig) orig(c);
 }

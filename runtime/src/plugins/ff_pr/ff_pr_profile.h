@@ -20,6 +20,8 @@ typedef struct FfPrProfile {
     uint64_t ff5_get_param_helper;  // OwnedCharacterData.Parameter helper (used by ResetCorrectionParameter)
     uint64_t ff5_can_equipped;      // Serial.FF5.Management.JobInfomationData::CanEquipped
     uint64_t ff5_free_cmd_enabled;  // non-zero when FF5 free-command-slots hooks are mapped for this build
+    uint64_t ff5_add_release_job;   // Last.Management.UserDataClient::AddReleaseJob
+    uint64_t ff5_is_usable_command; // Serial.FF5.Management.FieldData::IsUsableCommand
 
     // Optional Enemy ATB overlay hooks (FF4/FF5/FF6; 0 = not applicable)
     uint64_t atb_update_gauge;      // Last.Battle.BattleProgressATB::UpdateGauge

@@ -32,6 +32,7 @@ std::atomic<bool> g_ff5_master_stats{false};     // FF5: keep mastered job stat 
 std::atomic<bool> g_ff5_all_equip{false};        // FF5: allow all equipment on all jobs
 std::atomic<bool> g_ff5_free_commands{false};    // FF5: free command slots (experimental)
 std::atomic<bool> g_ff5_any_job_blue{false};     // FF5: learn Blue Magic on any job
+std::atomic<bool> g_ff5_all_jobs{false};         // FF5: unlock all 22 jobs from start (Job Fiesta)
 std::atomic<bool> g_ff5_job_mastered_toast{false}; // FF5: show toast after battle when equipped Job reaches ★
 std::atomic<bool> g_ff6_keep_shadow{false};      // FF6: prevent Shadow from randomly leaving after battles
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
@@ -450,6 +451,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff5_free_commands.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff5_any_job_blue") {
         g_ff5_any_job_blue.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff5_all_jobs") {
+        g_ff5_all_jobs.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff5_job_mastered_toast") {
         g_ff5_job_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_keep_shadow") {
@@ -546,6 +549,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff5_all_equip=%d\n", g_ff5_all_equip.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_free_commands=%d\n", g_ff5_free_commands.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_any_job_blue=%d\n", g_ff5_any_job_blue.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_all_jobs=%d\n", g_ff5_all_jobs.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_job_mastered_toast=%d\n", g_ff5_job_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_keep_shadow=%d\n", g_ff6_keep_shadow.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
@@ -613,6 +617,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff5_all_equip.store(false, std::memory_order_release);
             g_ff5_free_commands.store(false, std::memory_order_release);
             g_ff5_any_job_blue.store(false, std::memory_order_release);
+            g_ff5_all_jobs.store(false, std::memory_order_release);
             g_ff6_keep_shadow.store(false, std::memory_order_release);
             g_enemy_atb.store(false, std::memory_order_release);
             g_enemy_hp.store(false, std::memory_order_release);
@@ -1159,8 +1164,18 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "##ff5_any_job_blue",
                 "Learn Blue Magic on Any Job",
                 "Grant the Blue Mage innate Learning passive to every job.",
-                &any_blue, false, fonts, scale, false)) {
+                &any_blue, false, fonts, scale, true)) {
             g_ff5_any_job_blue.store(any_blue, std::memory_order_release);
+            prism_ff5_request_live_refresh();
+            if (save_fn) save_fn();
+        }
+        bool all_jobs = g_ff5_all_jobs.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff5_all_jobs",
+                "All Jobs Unlocked (Job Fiesta)",
+                "Unlock all 22 jobs and the Job/Ability menus from the start (no crystal flags changed). Permanent once saved.",
+                &all_jobs, false, fonts, scale, false)) {
+            g_ff5_all_jobs.store(all_jobs, std::memory_order_release);
             prism_ff5_request_live_refresh();
             if (save_fn) save_fn();
         }
@@ -2247,6 +2262,11 @@ bool prism_menu_ff5_free_commands(void) {
 bool prism_menu_ff5_any_job_blue(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff5_any_job_blue.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff5_all_jobs(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff5_all_jobs.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff5_job_mastered_toast(void) {

@@ -15,6 +15,8 @@ extern void prism_crash_set_location(int32_t area_id, int32_t map_id, const char
 
 uint64_t g_ff_pr_user_data_mgr = 0;
 static int g_bestiary_refresh_pending = 0;
+static int g_ff6_esper_check_pending = 0;
+static int g_ff6_esper_snap_battle = 0;
 
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
@@ -1411,6 +1413,121 @@ __attribute__((visibility("default"))) void f_7102f0e970(Cpu *c) {
     orig(c);
 }
 
+// FF6 Esper Mastered post-battle notification:
+// Snapshots each character's (magicStoneId, IsMasterLearnableAbility) at battle start
+// and shows a toast on map return when any character transitions from unmastered -> mastered.
+static void ff6_check_esper_mastered(Cpu *c, int allow_toast) {
+    if (!ff_pr_is_game(FF_PR_GAME_FF6) || !prism_menu_ff6_esper_mastered_toast()) return;
+    if (!ff_pr_ptr_valid(g_ff_pr_user_data_mgr)) return;
+
+    GuestFn get_prov_mgr = ff_resolve_addr(0x71029f0fb0ull);  // Serial.ProviderManager::get_Instance
+    GuestFn is_master_fn = ff_resolve_addr(0x7102b04830ull);  // MagicStoneProvider::IsMasterLearnableAbility
+    if (!get_prov_mgr || !is_master_fn) return;
+
+    uint64_t ch_list = LD64(g_ff_pr_user_data_mgr + 0x30ull);
+    if (!ff_pr_ptr_valid(ch_list)) return;
+    uint64_t ch_items = LD64(ch_list + 0x10ull);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18ull);
+    if (!ff_pr_ptr_valid(ch_items) || ch_cnt <= 0 || ch_cnt > 32) return;
+
+    Cpu saved = *c;
+    c->x[0] = 0; c->x[1] = 0; c->pc = 0x71029f0fb0ull;
+    get_prov_mgr(c);
+    uint64_t prov_mgr = c->x[0];
+    *c = saved;
+    if (!ff_pr_ptr_valid(prov_mgr)) return;
+
+    uint64_t magic_prov = LD64(prov_mgr + 0x128ull);  // ProviderManager::<MagicStoneProvider>
+    if (!ff_pr_ptr_valid(magic_prov)) return;
+
+    typedef struct {
+        int32_t char_id;
+        int32_t esper_id;
+        uint8_t mastered;
+        uint8_t used;
+    } Ff6EsperSlot;
+    static Ff6EsperSlot s_slots[32];
+
+    char toast_buf[256];
+    size_t toast_pos = 0;
+    int mastered_count = 0;
+
+    for (int32_t i = 0; i < ch_cnt; i++) {
+        uint64_t ch = LD64(ch_items + 0x20ull + (uint64_t)i * 8ull);
+        if (!ff_pr_ptr_valid(ch)) continue;
+        uint64_t save_data = LD64(ch + 0x90ull);
+        if (!ff_pr_ptr_valid(save_data)) continue;
+
+        int32_t char_id = (int32_t)LD32(save_data + 0x10ull);
+        int32_t esper_id = (int32_t)LD32(save_data + 0x98ull);
+
+        int slot_idx = -1;
+        for (int s = 0; s < 32; s++) {
+            if (s_slots[s].used && s_slots[s].char_id == char_id) {
+                slot_idx = s;
+                break;
+            }
+            if (!s_slots[s].used && slot_idx < 0) {
+                slot_idx = s;
+            }
+        }
+        if (slot_idx < 0) continue;
+
+        uint8_t mastered = 0;
+        if (esper_id > 0) {
+            Cpu sv2 = *c;
+            c->x[0] = magic_prov;
+            c->x[1] = ch;
+            c->x[2] = (uint64_t)(uint32_t)esper_id;
+            c->x[3] = 0;
+            c->pc = 0x7102b04830ull;
+            is_master_fn(c);
+            mastered = (uint8_t)(c->x[0] & 1u);
+            *c = sv2;
+        }
+
+        if (allow_toast && s_slots[slot_idx].used &&
+            esper_id > 0 && s_slots[slot_idx].esper_id == esper_id &&
+            s_slots[slot_idx].mastered == 0 && mastered == 1) {
+            char cname[64] = {0};
+            char ename[64] = {0};
+            uint64_t name_str = LD64(save_data + 0x20ull);
+            if (ff_pr_ptr_valid(name_str)) {
+                ff_il2cpp_str_to_utf8(name_str, cname, sizeof(cname));
+            }
+            if (!cname[0]) snprintf(cname, sizeof(cname), "Char #%d", char_id);
+            ff_resolve_content_name(c, esper_id, ename, sizeof(ename));
+
+            int n = 0;
+            if (mastered_count == 0) {
+                n = snprintf(toast_buf + toast_pos, sizeof(toast_buf) - toast_pos,
+                             ename[0] ? "ESPER MASTERED: %s (%s)" : "ESPER MASTERED: %s",
+                             cname, ename);
+            } else if (toast_pos + 8 < sizeof(toast_buf)) {
+                n = snprintf(toast_buf + toast_pos, sizeof(toast_buf) - toast_pos,
+                             ename[0] ? ", %s (%s)" : ", %s",
+                             cname, ename);
+            }
+            if (n > 0) {
+                size_t add = (size_t)n;
+                if (toast_pos + add >= sizeof(toast_buf)) toast_pos = sizeof(toast_buf) - 1;
+                else toast_pos += add;
+            }
+            mastered_count++;
+            LOG("[ff6-esper] mastered: %s (%s, id=%d)\n", cname, ename[0] ? ename : "?", esper_id);
+        }
+
+        s_slots[slot_idx].used = 1;
+        s_slots[slot_idx].char_id = char_id;
+        s_slots[slot_idx].esper_id = esper_id;
+        s_slots[slot_idx].mastered = mastered;
+    }
+
+    if (allow_toast && mastered_count > 0 && toast_buf[0]) {
+        prism_menu_show_toast(toast_buf, 3500u);
+    }
+}
+
 static int ff6_param_has_runic(Cpu *c, uint64_t param) {
     if (!param || !g_game_profile || ff_pr_active_profile()->weak_vtable_off < 0x20) return 0;
     uint64_t vt = LD64(param);
@@ -1564,6 +1681,9 @@ static void ff_start_win_result_hook(Cpu *c, uint64_t addr) {
     if (prof && prof->battle_start_win_result == addr) {
         ff_battle_se_stop_all(c, 0);
         __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
+        if (ff_pr_is_game(FF_PR_GAME_FF6)) {
+            __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
+        }
     }
     orig(c);
 }
@@ -1624,6 +1744,10 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     uint64_t ff6_runic_unit = 0;
     const int is_ff6 = (g_game_profile && g_game_profile->id &&
                         ff_pr_is_game(FF_PR_GAME_FF6));
+    if (is_ff6 && !g_ff6_esper_snap_battle) {
+        g_ff6_esper_snap_battle = 1;
+        ff6_check_esper_mastered(c, 0);
+    }
     if (is_ff6 && prism_menu_ff6_instant_bushido()) {
         ff6_accelerate_bushido_chant(atb_this);
     }
@@ -2064,6 +2188,10 @@ static void ff_atb_clear_hook(Cpu *c, uint64_t addr) {
         ff_scanned_clear();
         ff_battle_se_stop_all(c, 1);
         __atomic_store_n(&g_bestiary_refresh_pending, 1, __ATOMIC_RELEASE);
+        if (ff_pr_is_game(FF_PR_GAME_FF6)) {
+            g_ff6_esper_snap_battle = 0;
+            __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
+        }
         prism_set_in_battle(false);
         prism_enemy_atb_clear();
     }
@@ -3866,6 +3994,9 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
             ff_bestiary_refresh(c, g_ff_pr_user_data_mgr, 1);
         }
         if (ff_pr_is_game(FF_PR_GAME_FF6)) {
+            if (__atomic_exchange_n(&g_ff6_esper_check_pending, 0, __ATOMIC_ACQ_REL)) {
+                ff6_check_esper_mastered(c, 1);
+            }
             static uint32_t s_rage_tick = 0;
             if ((s_rage_tick++ % 15u) == 0u) {
                 ff6_rage_refresh(c);

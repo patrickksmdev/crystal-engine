@@ -51,6 +51,7 @@ std::atomic<bool> g_ff6_instant_blitz{false};    // FF6: auto-complete Sabin Bli
 std::atomic<bool> g_ff6_runic_indicator{false};  // FF6: show RUNIC ACTIVE badge when Celes Runic is up
 std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charge wait time
 std::atomic<bool> g_ff6_unlimited_esper{false};  // FF6: allow summoning the same Esper multiple times per battle
+std::atomic<bool> g_ff6_esper_mastered_toast{false}; // FF6: show toast after battle when equipped Esper is 100% mastered
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
 std::atomic<bool> g_ff6_runic_any_weapon{false};    // FF6: allow Runic without a sword equipped
@@ -479,6 +480,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_instant_bushido.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_unlimited_esper") {
         g_ff6_unlimited_esper.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_esper_mastered_toast") {
+        g_ff6_esper_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
         g_ff6_runic_ignore_allies.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_keep_on_act") {
@@ -536,6 +539,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_runic_indicator=%d\n", g_ff6_runic_indicator.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_instant_bushido=%d\n", g_ff6_instant_bushido.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_unlimited_esper=%d\n", g_ff6_unlimited_esper.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_esper_mastered_toast=%d\n", g_ff6_esper_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_any_weapon=%d\n", g_ff6_runic_any_weapon.load(std::memory_order_relaxed) ? 1 : 0);
@@ -932,6 +936,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                     "Display a compact RUNIC ACTIVE badge in battle while Celes's Runic stance is active.",
                     &runic_ind, false, fonts, scale, false)) {
                 g_ff6_runic_indicator.store(runic_ind, std::memory_order_release);
+                if (save_fn) save_fn();
+            }
+            bool esper_toast = g_ff6_esper_mastered_toast.load(std::memory_order_relaxed);
+            if (prism_ui::setting_toggle_row(
+                    "##ff6_esper_mastered_toast",
+                    "Esper Mastered Notification",
+                    "Show a post-battle toast when a character finishes learning all spells from their equipped Esper.",
+                    &esper_toast, false, fonts, scale, false)) {
+                g_ff6_esper_mastered_toast.store(esper_toast, std::memory_order_release);
                 if (save_fn) save_fn();
             }
         }
@@ -2218,6 +2231,11 @@ bool prism_menu_ff6_instant_bushido(void) {
 bool prism_menu_ff6_unlimited_esper(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_unlimited_esper.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff6_esper_mastered_toast(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_esper_mastered_toast.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff6_runic_ignore_allies(void) {

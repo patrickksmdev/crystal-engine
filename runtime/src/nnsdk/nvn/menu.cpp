@@ -1695,6 +1695,12 @@ void prism_menu_toggle_auto_turbo(void) {
     NVN_LOG("[auto-turbo] %s\n", next ? "ON" : "OFF");
 }
 
+void prism_menu_show_toast(const char* text, uint32_t duration_ms) {
+    if (!text || !text[0]) return;
+    show_toast(text, ImVec4(0.95f, 0.78f, 0.34f, 1.0f),
+               duration_ms > 0 ? (uint64_t)duration_ms : 2500ull);
+}
+
 uint64_t prism_game_ticks(uint64_t real_ticks) {
     const uint64_t factor = (uint64_t)std::clamp(prism_menu_turbo_factor(), 1, 4);
     std::lock_guard lock(g_vclock_mu);

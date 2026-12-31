@@ -30,6 +30,7 @@ int prism_menu_screenshot_pad_bind(void);
 void prism_menu_set_turbo_held(bool held);
 void prism_menu_toggle_turbo(void);
 void prism_menu_toggle_auto_turbo(void);
+void prism_menu_show_toast(const char* text, uint32_t duration_ms);
 void prism_menu_set_map_menu_open(bool open);
 void prism_menu_notify_shop_menu_open(void);
 void prism_menu_set_load_game_open(bool open);

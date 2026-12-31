@@ -2174,13 +2174,19 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     const int64_t now_ms = steady_now_ms();
     const bool battle_paused = is_battle_pause_active(now_ms);
     const bool battle_menu_active = is_battle_menu_active(now_ms);
+    const int64_t last_mm = g_last_map_menu_ms.load(std::memory_order_relaxed);
+    const int64_t last_shop = g_last_shop_menu_ms.load(std::memory_order_relaxed);
+    const bool field_menu_active =
+        g_load_game_open.load(std::memory_order_relaxed) ||
+        (last_mm > 0 && (now_ms - last_mm) < 120) ||
+        (last_shop > 0 && (now_ms - last_shop) < 120);
     const bool show_turbo = !menu_open && !swkbd_open && is_turbo_enabled(in_battle, held);
     const bool turbo_paused = show_turbo &&
         (g_turbo_force_paused.load(std::memory_order_relaxed) ||
          is_turbo_paused_by_menu(in_battle, held));
     const int turbo_badge_speed = show_turbo ? configured_turbo_speed(in_battle) : 1;
     const bool has_atb = !menu_open && !swkbd_open && !battle_paused && in_battle && plugin && plugin->has_enemy_overlay && plugin->has_enemy_overlay();
-    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
+    const bool has_treasure = !menu_open && !swkbd_open && !battle_paused && !battle_menu_active && !field_menu_active && plugin && plugin->has_treasure_overlay && plugin->has_treasure_overlay(in_battle);
     const bool has_debug = !menu_open && !swkbd_open && plugin && plugin->has_debug_overlay && plugin->has_debug_overlay();
     if (!menu_open && !swkbd_open && !show_turbo && !has_toast && !has_atb && !has_treasure && !has_debug) {
         // Keep queue empty while closed

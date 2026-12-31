@@ -4175,6 +4175,17 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             extern void prism_menu_set_load_game_open(bool open);
             extern void prism_menu_set_turbo_force_paused(bool paused);
             prism_menu_set_load_game_open(false);
+            // Clear map/field overlays immediately when returning to the Title Screen.
+            if (g_treasure_last_area != -1) {
+                g_treasure_last_area = -1;
+                prism_treasure_clear();
+            }
+            if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1) {
+                g_bestiary_last_area = -1;
+                g_bestiary_last_map = -1;
+                prism_bestiary_clear();
+            }
+            prism_rage_clear();
             // In FF5, keep turbo paused from the title screen straight into the
             // New Game intro (map_20250 loads before user_data_get_area_id fires).
             // Cleared automatically once a non-intro map or party>=2 is active.

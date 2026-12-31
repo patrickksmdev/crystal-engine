@@ -1785,6 +1785,44 @@ static void ff6_accelerate_bushido_chant(uint64_t atb_this) {
     }
 }
 
+static void ff4_accelerate_player_chant(uint64_t atb_this) {
+    if (!ff_pr_ptr_valid(atb_this)) return;
+    uint64_t clist = LD64(atb_this + 0x40ull);  // List<BattleProgressATB.ChantingInfo>
+    if (!ff_pr_ptr_valid(clist)) return;
+    uint64_t items = LD64(clist + 0x10ull);
+    int32_t cnt = (int32_t)LD32(clist + 0x18ull);
+    if (!ff_pr_ptr_valid(items) || cnt <= 0 || cnt > 32) return;
+    for (int32_t i = 0; i < cnt; i++) {
+        uint64_t elem = items + 0x20ull + (uint64_t)i * 16ull;  // struct { actData@0x0, float time@0x8 }
+        uint64_t act = LD64(elem + 0x00ull);
+        if (!ff_pr_ptr_valid(act)) continue;
+        uint64_t attacker = LD64(act + 0x10ull);  // BattleActData::<AttackUnitData>
+        if (!ff_pr_ptr_valid(attacker) || !ff_is_player_unit(attacker)) continue;
+        // Preserve Kain's Jump air-time (AbilityType.JumpDown = 16).
+        uint64_t ab_list = LD64(act + 0x48ull);  // BattleActData.abilityList
+        if (ff_pr_ptr_valid(ab_list)) {
+            uint64_t ab_items = LD64(ab_list + 0x10ull);
+            int32_t ab_cnt = (int32_t)LD32(ab_list + 0x18ull);
+            if (ff_pr_ptr_valid(ab_items) && ab_cnt > 0 && ab_cnt <= 16) {
+                uint64_t ab = LD64(ab_items + 0x20ull);
+                if (ff_pr_ptr_valid(ab)) {
+                    uint64_t arr = LD64(ab + 0x18ull);
+                    uint32_t arr_len = ff_pr_ptr_valid(arr) ? LD32(arr + 0x18ull) : 0;
+                    if (arr_len > 4u && (int32_t)LD32(arr + 0x30ull) == 16) {  // AbilityType.JumpDown
+                        continue;
+                    }
+                }
+            }
+        }
+        float cur_t = 0.0f;
+        uint32_t raw_t = LD32(elem + 0x08ull);
+        memcpy(&cur_t, &raw_t, sizeof(float));
+        if (cur_t > 0.0f) {
+            ST32(elem + 0x08ull, 0u);
+        }
+    }
+}
+
 // Battle SE cleanup (FF1-FF6):
 // Turbo speeds up Unity/vsync and GetSystemTick while nn::audio runs at 1x real time.
 // Long skill/boss-death SEs can therefore outlive the battle and stack across fights.
@@ -1942,6 +1980,9 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     }
     if (is_ff6 && prism_menu_ff6_instant_bushido()) {
         ff6_accelerate_bushido_chant(atb_this);
+    }
+    if (ff_pr_is_game(FF_PR_GAME_FF4) && prism_menu_ff4_instant_cast()) {
+        ff4_accelerate_player_chant(atb_this);
     }
     const int check_ff6_runic = (is_ff6 && prism_menu_ff6_runic_indicator());
     for (int32_t i = 0; i < count; i++) {

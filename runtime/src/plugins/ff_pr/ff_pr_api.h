@@ -40,6 +40,7 @@ bool prism_menu_ff4_edward_no_auto_hide(void);
 bool prism_menu_ff4_edward_sing_100(void);
 bool prism_menu_ff4_darkness_no_hp_cost(void);
 bool prism_menu_ff4_recall_no_fail(void);
+bool prism_menu_ff4_instant_cast(void);
 bool prism_menu_ff6_runic_ignore_allies(void);
 bool prism_menu_ff6_runic_keep_on_act(void);
 bool prism_menu_ff6_runic_any_weapon(void);

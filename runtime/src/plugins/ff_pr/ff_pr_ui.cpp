@@ -57,6 +57,7 @@ std::atomic<bool> g_ff4_edward_no_auto_hide{false};  // FF4: prevent Edward from
 std::atomic<bool> g_ff4_edward_sing_100{false};      // FF4: remove Sing dud & boost song accuracy to 100%
 std::atomic<bool> g_ff4_darkness_no_hp_cost{false};  // FF4: remove HP cost from Dark Knight Cecil's Darkness
 std::atomic<bool> g_ff4_recall_no_fail{false};       // FF4: remove 20% failure chance from Tellah's Recall
+std::atomic<bool> g_ff4_instant_cast{false};         // FF4: skip player spell/skill charge wait time
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
 std::atomic<bool> g_ff6_runic_any_weapon{false};    // FF6: allow Runic without a sword equipped
@@ -499,6 +500,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff4_darkness_no_hp_cost.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff4_recall_no_fail") {
         g_ff4_recall_no_fail.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff4_instant_cast") {
+        g_ff4_instant_cast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
         g_ff6_runic_ignore_allies.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_keep_on_act") {
@@ -562,6 +565,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff4_edward_sing_100=%d\n", g_ff4_edward_sing_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_darkness_no_hp_cost=%d\n", g_ff4_darkness_no_hp_cost.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_recall_no_fail=%d\n", g_ff4_recall_no_fail.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff4_instant_cast=%d\n", g_ff4_instant_cast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_any_weapon=%d\n", g_ff6_runic_any_weapon.load(std::memory_order_relaxed) ? 1 : 0);
@@ -1063,6 +1067,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "Remove the 20% failure chance from Tellah's Recall command so it always casts a spell.",
                 &recall_no_fail, false, fonts, scale, false)) {
             g_ff4_recall_no_fail.store(recall_no_fail, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool instant_cast = g_ff4_instant_cast.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_instant_cast",
+                "Instant Spell & Skill Cast",
+                "Skip the ATB charge/chant wait time on party spells and skills (does not affect enemies).",
+                &instant_cast, false, fonts, scale, false)) {
+            g_ff4_instant_cast.store(instant_cast, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -2351,6 +2364,11 @@ bool prism_menu_ff4_darkness_no_hp_cost(void) {
 bool prism_menu_ff4_recall_no_fail(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff4_recall_no_fail.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_instant_cast(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_instant_cast.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff6_runic_ignore_allies(void) {

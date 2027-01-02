@@ -618,10 +618,48 @@ def main():
         if not new:
             break
         start_set |= new
+    # Collect .eh_frame LSDA landing pads (resolved past unconditional B trampolines) so every
+    # catch/finally landing pad gets an L_<addr>:; label even when no direct branch targets it.
+    eh_lps = []
+    if getattr(m.nso, 'eh_start', 0) < getattr(m.nso, 'eh_end', 0):
+        try:
+            from eh_parse import parse_eh
+            fdes, _, _ = parse_eh(args.nso, args.base)
+            text_off, text_sz = m.nso.text
+            text_end = args.base + text_off + text_sz
+            lp_set = set()
+            for _, _, sites, _ in fdes:
+                for _, _, lp_pc, _ in sites:
+                    seen = set()
+                    cur = lp_pc
+                    while args.base <= cur < text_end and cur not in seen:
+                        seen.add(cur)
+                        off = cur - args.base
+                        if off + 4 > len(m.nso.image):
+                            break
+                        w = struct.unpack_from('<I', m.nso.image, off)[0]
+                        if (w & 0xFC000000) == 0x14000000:
+                            imm = w & 0x03FFFFFF
+                            if imm & 0x02000000:
+                                imm -= 0x04000000
+                            cur = cur + (imm << 2)
+                        else:
+                            break
+                    if m.in_text(cur):
+                        lp_set.add(cur)
+            eh_lps = sorted(lp_set)
+        except Exception as exc:
+            print(f'{args.name}: warning: failed to parse .eh_frame landing pads: {exc}', file=sys.stderr)
+
     entries = {}
     for i, a in enumerate(order):
         end = order[i + 1] if i + 1 < len(order) else m.hi
         labels, ext, tables = scanned[(a, end)]
+        if eh_lps:
+            lo_idx = bisect.bisect_left(eh_lps, a)
+            hi_idx = bisect.bisect_left(eh_lps, end)
+            if lo_idx < hi_idx:
+                labels = set(labels) | set(eh_lps[lo_idx:hi_idx])
         entries[a] = (end, labels, tables)
     print(f'{args.name}: {len(starts)} boundaries, {len(entries)} functions, {rounds} rounds, {dict(m.stats)}, '
           f'{time.time() - t0:.0f}s', file=sys.stderr)

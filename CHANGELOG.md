@@ -4,6 +4,11 @@ All notable changes to **Prism Recomp** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Missing `.eh_frame` Landing-Pad Labels (`tools/gen.py`, `tools/eh_instrument.py`):** emitted `L_<addr>:;` labels for all resolved LSDA landing pads in `gen.py` and added `--fix-missing-lps` to `eh_instrument.py` to upgrade already-generated `main_*.c` chunks across FF1–FF6 (`12,740` functions / `163,863` call sites). Previously, landing pads with no direct branch target—including `il2cpp::vm::Runtime::Invoke`—were silently skipped during EH instrumentation, turning transient Unity/IL2CPP C# exceptions (such as `FieldSpriteEntity::UpdateEntity` in FF6's Opera House) into fatal `uncaught guest C++ exception` aborts.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

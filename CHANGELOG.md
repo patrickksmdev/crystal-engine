@@ -6,9 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2027-01-01
+
+### Added
+- **FF I & FF III `Restore Spell Charges After Battle` (`FF1`, `FF3`):** added a `FF I / FF III GAMEPLAY MODS` card with `Restore Spell Charges After Battle`, recovering `+1` spell charge per magic level (`1`–`8`, up to `ConfirmedMaxMpCount`) for each party member on map return after winning a battle.
+- **FF IV `Kain: Fast Jump` (`FF4`):** added a dedicated `Kain: Fast Jump` toggle in `FF IV GAMEPLAY MODS` that skips Kain's `JumpDown` (`AbilityType = 16`) air-time wait independently of `Instant Spell & Skill Cast`.
+- **FF V Gameplay Mods (`FF5`):**
+  - **`All Jobs Unlocked (Job Fiesta)`:** unlocks all 22 jobs (`UserDataClient::AddReleaseJob`) and enables the Job/Ability menus from the start without modifying crystal flags.
+  - **`Always Control & Catch (100%)`:** guarantees Beastmaster's `!Control` (`ability_id = 28` via `FunctionGroupInfo::HitCalc` + `CommonUtility::GetRandPlus` in `ClacExecuteFF5`) and `!Catch` (`AddCalcCapture::execute` HP threshold override), while preserving boss immunities.
+  - **`Always Sword Dance`:** overrides `AbilityRandomGroup::get_InvocationRate` (`grp = 39` and `57`) so Dancer's `!Dance` always performs *Sword Dance* (`ability_id = 556`), with or without dance gear.
+- **FF V Area Extras Overlay (`FF5`):** added per-town and world-map Piano & Bard Song tracking (`area_extras_data.h`) with checkbox indicators in `UI OVERLAYS`.
+- **FF V Spellblade Element in Attack Badges (`FF5`):** included the active Spellblade element when computing contextual `Weak` / `Resisted` / `Null` / `Absorb` badges on the `Attack` command.
+- **GPS Map Bestiary Preview (`FF1`–`FF6`):** previews the cursor-selected area's Bestiary progress (and FF5 Area Extras) while navigating the GPS Map Selection menu.
+- **FF VI `Setzer: No Joker's Death` (`FF6`):** hooks `SlotInfomationData::GetHitAbility` to replace `7-7-BAR` (`PlayerJokerDeathAbilityId = 215` party wipe) with *Airship* (*Dive Bomb*).
+
 ### Fixed
 - **World Map Tilemap Flicker (`FF1`–`FF6`, `runtime/src/nnsdk/nvn/executor.cpp`):** extended `BufferCache::get()` full-byte hashing (`full_hash`) from `256 KB` to `4 MB`. Larger Mode 7 / world-map `MapLayerMesh` buffers previously fell back to `range_hash` (sampling only 64 bytes per 2 KB), so partial tilemap updates (e.g., FF5's Lonka Ruins rising cutscene) could miss the sampled windows and cycle through stale arena snapshots until scrolling forced a rewrite.
 - **Missing `.eh_frame` Landing-Pad Labels (`tools/gen.py`, `tools/eh_instrument.py`):** emitted `L_<addr>:;` labels for all resolved LSDA landing pads in `gen.py` and added `--fix-missing-lps` to `eh_instrument.py` to upgrade already-generated `main_*.c` chunks across FF1–FF6 (`12,740` functions / `163,863` call sites). Previously, landing pads with no direct branch target—including `il2cpp::vm::Runtime::Invoke`—were silently skipped during EH instrumentation, turning transient Unity/IL2CPP C# exceptions (such as `FieldSpriteEntity::UpdateEntity` in FF6's Opera House) into fatal `uncaught guest C++ exception` aborts.
+- **HLE Event/Semaphore Reuse & File Handle Thread Safety (`hle_nn_os.c`, `hle_nn_fs.c`, `hle_unity.c`):** fixed guest event/semaphore slot reuse and guarded file handle access across threads.
 
 ## [1.2.0] - 2026-12-30
 

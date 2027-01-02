@@ -3441,7 +3441,7 @@ static void ff_area_extras_eval_table(Cpu *c, GuestFn get_flag, uint64_t fn_addr
         snprintf(e->label, sizeof(e->label), "%s", match_total == 1 ? label_singular : label_plural);
         e->current = match_done;
         e->total = match_total;
-        e->is_checkbox = (uint8_t)(match_total == 1 ? 1u : 0u);
+        e->is_checkbox = 1u;
     }
     e->done = (uint8_t)(match_done >= match_total ? 1u : 0u);
     e->color_kind = color_kind;

@@ -1606,7 +1606,11 @@ static void draw_area_extra_entry(const PrismAreaExtraEntry& e, float scale, boo
         }
         ImGui::Dummy(ImVec2(box + 5.0f * scale, line_h));
         ImGui::SameLine(0.0f, 0.0f);
-        ImGui::TextColored(text_col, "%s", e.label);
+        if (e.total > 1) {
+            ImGui::TextColored(text_col, "%s: %d/%d", e.label, e.current, e.total);
+        } else {
+            ImGui::TextColored(text_col, "%s", e.label);
+        }
     } else if (inline_mode) {
         ImGui::TextColored(text_col, "%s: %d/%d", e.label, e.current, e.total);
     } else {

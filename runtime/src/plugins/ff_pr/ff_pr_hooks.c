@@ -20,6 +20,7 @@ static int g_ff6_esper_check_pending = 0;
 static int g_ff6_esper_snap_battle = 0;
 static int g_ff5_job_check_pending = 0;
 static int g_ff5_job_snap_battle = 0;
+static int g_ff13_spell_restore_pending = 0;
 
 // ---------------------------------------------------------------------------
 // Shared Enemy ATB Overlay Hooks (FF4 / FF5 / FF6)
@@ -2093,6 +2094,8 @@ static void ff_start_win_result_hook(Cpu *c, uint64_t addr) {
             __atomic_store_n(&g_ff6_esper_check_pending, 1, __ATOMIC_RELEASE);
         } else if (ff_pr_is_game(FF_PR_GAME_FF5)) {
             __atomic_store_n(&g_ff5_job_check_pending, 1, __ATOMIC_RELEASE);
+        } else if (ff_pr_is_game(FF_PR_GAME_FF1) || ff_pr_is_game(FF_PR_GAME_FF3)) {
+            __atomic_store_n(&g_ff13_spell_restore_pending, 1, __ATOMIC_RELEASE);
         }
     }
     orig(c);
@@ -4881,6 +4884,64 @@ static void ff_load_game_set_active_hook(Cpu *c, uint64_t addr) {
     orig(c);
 }
 
+// FF1 / FF3: Restore +1 spell charge per magic level after battle victory.
+static void ff13_restore_spell_charges(Cpu *c) {
+    if (!prism_menu_restore_spell_charges()) return;
+    const int is_ff1 = ff_pr_is_game(FF_PR_GAME_FF1);
+    const int is_ff3 = ff_pr_is_game(FF_PR_GAME_FF3);
+    if (!is_ff1 && !is_ff3) return;
+
+    uint64_t udm = g_ff_pr_user_data_mgr;
+    if (!ff_pr_ptr_valid(udm)) return;
+    uint64_t ch_list = LD64(udm + 0x30ull);  // UserDataManager.OwnedCharacterList
+    if (!ff_pr_ptr_valid(ch_list)) return;
+    uint64_t ch_items = LD64(ch_list + 0x10ull);
+    int32_t ch_cnt = (int32_t)LD32(ch_list + 0x18ull);
+    if (!ff_pr_ptr_valid(ch_items) || ch_cnt <= 0 || ch_cnt > 16) return;
+
+    const uint64_t dict_off = is_ff1 ? 0x150ull : 0x158ull;  // PlayerCharacterParameter.CurrentMpCountList
+    const uint64_t max_fn_addr = is_ff1 ? 0x7102af2d20ull : 0x7102aa4090ull;  // ConfirmedMaxMpCount(level)
+    GuestFn fn_max_mp = ff_resolve_addr(max_fn_addr);
+    if (!fn_max_mp) return;
+
+    Cpu sv = *c;
+    int restored = 0;
+    for (int32_t ci = 0; ci < ch_cnt; ci++) {
+        uint64_t owner = LD64(ch_items + 0x20ull + (uint64_t)ci * 8ull);
+        if (!ff_pr_ptr_valid(owner)) continue;
+        uint64_t param = LD64(owner + 0x78ull);  // OwnedCharacterData.parameter
+        if (!ff_pr_ptr_valid(param)) continue;
+        uint64_t dict = LD64(param + dict_off);
+        if (!ff_pr_ptr_valid(dict)) continue;
+        uint64_t entries = LD64(dict + 0x18ull);
+        int32_t count = (int32_t)LD32(dict + 0x20ull);
+        if (!ff_pr_ptr_valid(entries) || count <= 0 || count > 32) continue;
+        for (int32_t i = 0; i < count; i++) {
+            uint64_t ent = entries + 0x20ull + (uint64_t)i * 16ull;
+            int32_t hc = (int32_t)LD32(ent + 0x00ull);
+            if (hc < 0) continue;
+            int32_t lv = (int32_t)LD32(ent + 0x08ull);
+            int32_t cur = (int32_t)LD32(ent + 0x0cull);
+            if (lv < 1 || lv > 8 || cur < 0) continue;
+            *c = sv;
+            c->x[0] = param;
+            c->x[1] = (uint32_t)lv;
+            c->x[2] = 0;
+            c->pc = max_fn_addr;
+            fn_max_mp(c);
+            int32_t max_v = (int32_t)c->x[0];
+            if (max_v > 0 && max_v <= 99 && cur < max_v) {
+                ST32(ent + 0x0cull, (uint32_t)(cur + 1));
+                restored++;
+            }
+        }
+    }
+    *c = sv;
+    if (restored > 0) {
+        LOG("[ff-mod] Restored +1 spell charge on %d slot(s) after battle\n", restored);
+    }
+}
+
 static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
@@ -4889,6 +4950,10 @@ static void ff_map_ui_update_hook(Cpu *c, uint64_t addr) {
         extern void prism_menu_set_load_game_open(bool open);
         prism_menu_set_load_game_open(false);
         ff5_update_intro_turbo_pause(g_ff_pr_user_data_mgr);
+        if ((ff_pr_is_game(FF_PR_GAME_FF1) || ff_pr_is_game(FF_PR_GAME_FF3)) &&
+            __atomic_exchange_n(&g_ff13_spell_restore_pending, 0, __ATOMIC_ACQ_REL)) {
+            ff13_restore_spell_charges(c);
+        }
         if (ff_pr_is_game(FF_PR_GAME_FF5) &&
             __atomic_exchange_n(&g_ff5_job_check_pending, 0, __ATOMIC_ACQ_REL)) {
             ff5_check_job_mastered(c, 1);

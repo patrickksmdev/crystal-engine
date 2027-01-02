@@ -51,6 +51,7 @@ bool prism_menu_ff6_runic_ignore_allies(void);
 bool prism_menu_ff6_runic_keep_on_act(void);
 bool prism_menu_ff6_runic_any_weapon(void);
 bool prism_menu_ff6_no_joker_death(void);
+bool prism_menu_restore_spell_charges(void);
 void prism_menu_set_ff6_runic_active(bool active);
 void prism_menu_set_ff6_runic_state(bool active, float norm_x, float norm_y);
 int32_t prism_menu_get_selected_rage_mid(void);

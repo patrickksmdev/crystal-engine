@@ -64,6 +64,7 @@ std::atomic<bool> g_ff4_darkness_no_hp_cost{false};  // FF4: remove HP cost from
 std::atomic<bool> g_ff4_recall_no_fail{false};       // FF4: remove 20% failure chance from Tellah's Recall
 std::atomic<bool> g_ff4_instant_cast{false};         // FF4: skip player spell/skill charge wait time
 std::atomic<bool> g_ff4_fast_jump{false};            // FF4: skip Kain's Jump air-time wait
+std::atomic<bool> g_restore_spell_charges{false};    // FF1/FF3: restore +1 spell charge per level after battle victory
 std::atomic<bool> g_ff4_rosa_pray_100{false};        // FF4: remove 50% failure chance from Rosa's Pray
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
@@ -525,6 +526,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff4_instant_cast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff4_fast_jump") {
         g_ff4_fast_jump.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "restore_spell_charges") {
+        g_restore_spell_charges.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff4_rosa_pray_100") {
         g_ff4_rosa_pray_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
@@ -599,6 +602,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff4_recall_no_fail=%d\n", g_ff4_recall_no_fail.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_instant_cast=%d\n", g_ff4_instant_cast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_fast_jump=%d\n", g_ff4_fast_jump.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "restore_spell_charges=%d\n", g_restore_spell_charges.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_rosa_pray_100=%d\n", g_ff4_rosa_pray_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
@@ -646,6 +650,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff6_keep_shadow.store(false, std::memory_order_release);
             g_ff6_no_joker_death.store(false, std::memory_order_release);
             g_ff4_fast_jump.store(false, std::memory_order_release);
+            g_restore_spell_charges.store(false, std::memory_order_release);
             g_enemy_atb.store(false, std::memory_order_release);
             g_enemy_hp.store(false, std::memory_order_release);
             g_enemy_hp_text.store(false, std::memory_order_release);
@@ -1088,6 +1093,27 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 g_debug_overlay.store(dbg_ov, std::memory_order_release);
                 if (save_fn) save_fn();
             }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::Spacing();
+    }
+
+    if (g_game_profile->id &&
+        (strcmp(g_game_profile->id, "ff1") == 0 || strcmp(g_game_profile->id, "ff3") == 0)) {
+        const bool is_ff1 = strcmp(g_game_profile->id, "ff1") == 0;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_ff13_mods", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label(is_ff1 ? "FF I GAMEPLAY MODS" : "FF III GAMEPLAY MODS", fonts, scale, false);
+        bool restore_sc = g_restore_spell_charges.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##restore_spell_charges",
+                "Restore Spell Charges After Battle",
+                "Recover +1 spell charge per magic level for each party member after winning a battle.",
+                &restore_sc, false, fonts, scale, false)) {
+            g_restore_spell_charges.store(restore_sc, std::memory_order_release);
+            if (save_fn) save_fn();
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
@@ -2608,6 +2634,11 @@ bool prism_menu_ff4_instant_cast(void) {
 bool prism_menu_ff4_fast_jump(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff4_fast_jump.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_restore_spell_charges(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_restore_spell_charges.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff4_rosa_pray_100(void) {

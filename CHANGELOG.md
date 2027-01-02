@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Fixed
+- **World Map Tilemap Flicker (`FF1`–`FF6`, `runtime/src/nnsdk/nvn/executor.cpp`):** extended `BufferCache::get()` full-byte hashing (`full_hash`) from `256 KB` to `4 MB`. Larger Mode 7 / world-map `MapLayerMesh` buffers previously fell back to `range_hash` (sampling only 64 bytes per 2 KB), so partial tilemap updates (e.g., FF5's Lonka Ruins rising cutscene) could miss the sampled windows and cycle through stale arena snapshots until scrolling forced a rewrite.
 - **Missing `.eh_frame` Landing-Pad Labels (`tools/gen.py`, `tools/eh_instrument.py`):** emitted `L_<addr>:;` labels for all resolved LSDA landing pads in `gen.py` and added `--fix-missing-lps` to `eh_instrument.py` to upgrade already-generated `main_*.c` chunks across FF1–FF6 (`12,740` functions / `163,863` call sites). Previously, landing pads with no direct branch target—including `il2cpp::vm::Runtime::Invoke`—were silently skipped during EH instrumentation, turning transient Unity/IL2CPP C# exceptions (such as `FieldSpriteEntity::UpdateEntity` in FF6's Opera House) into fatal `uncaught guest C++ exception` aborts.
 
 ## [1.2.0] - 2026-12-30

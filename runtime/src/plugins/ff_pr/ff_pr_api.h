@@ -54,6 +54,7 @@ void prism_menu_set_selected_rage_mid(int32_t mid);
 bool prism_menu_enemy_status(void);
 bool prism_menu_treasure_overlay(void);
 bool prism_menu_bestiary_overlay(void);
+bool prism_menu_extras_overlay(void);
 bool prism_menu_debug_overlay(void);
 float prism_menu_enc_mult(void);
 int prism_menu_rare_enc_mode(void);      // 0=Off, 1=Rare Pool, 2=Rarest Only
@@ -155,12 +156,35 @@ typedef struct {
     uint8_t valid;
 } PrismRageSnapshot;
 
+#define PRISM_MAX_AREA_EXTRAS 4
+
+typedef struct {
+    char label[24];       // e.g. "Piano", "Song" (checkbox) or "Pianos", "Songs" (counter)
+    int32_t current;      // count done (local in towns, global on world map / GPS)
+    int32_t total;        // count total (local in towns, global on world map / GPS)
+    uint8_t is_checkbox;  // 1 = draw vector checkbox instead of "current/total"
+    uint8_t done;         // 1 = completed (green), 0 = pending (amber/gold)
+    uint8_t color_kind;   // 0=amber, 1=sky, 2=violet, 3=mint
+} PrismAreaExtraEntry;
+
+typedef struct {
+    int32_t area_id;
+    char area_name[64];
+    int32_t count;
+    PrismAreaExtraEntry entries[PRISM_MAX_AREA_EXTRAS];
+    uint8_t valid;
+} PrismAreaExtrasSnapshot;
+
 void prism_treasure_set_snapshot(const PrismTreasureSnapshot *snap);
 void prism_treasure_clear(void);
 void prism_bestiary_set_snapshot(const PrismBestiarySnapshot *snap);
 void prism_bestiary_clear(void);
 void prism_rage_set_snapshot(const PrismRageSnapshot *snap);
 void prism_rage_clear(void);
+void prism_area_extras_set_snapshot(const PrismAreaExtrasSnapshot *snap);
+void prism_area_extras_clear(void);
+void prism_area_extras_set_preview(const PrismAreaExtrasSnapshot *snap);
+void prism_area_extras_clear_preview(void);
 
 void prism_enemy_atb_set_snapshot(const PrismEnemyAtbEntry *entries, int count);
 void prism_enemy_atb_clear(void);

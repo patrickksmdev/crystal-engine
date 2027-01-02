@@ -8,6 +8,7 @@
 #include "plugins/ff_pr/ff6_rage_info.h"
 #include "plugins/ff_pr/treasure_data.h"
 #include "plugins/ff_pr/bestiary_data.h"
+#include "plugins/ff_pr/area_extras_data.h"
 #include <string.h>
 #include <time.h>
 
@@ -3385,6 +3386,161 @@ static void ff_treasure_refresh(Cpu *c, uint64_t udm, int force) {
     prism_treasure_set_snapshot(&snap);
 }
 
+static int32_t g_extras_last_area = -1;
+static int32_t g_extras_last_map = -1;
+static uint64_t g_extras_last_ms = 0;
+
+static uint8_t ff5_world_bit_for_map(int32_t map_id) {
+    // From master_assets_all.bundle map.csv encount_area_grid_id:
+    //   grid 1 (W1 Bartz): map 1, 2 (map_10010)
+    //   grid 2 (W2 Galuf): map 12 (map_10020), 18 (map_10030)
+    //   grid 3 (W3 Merged): map 19 (map_10040), 29 (map_10050)
+    if (map_id == 1 || map_id == 2) return 0x1u;
+    if (map_id == 12 || map_id == 18) return 0x2u;
+    if (map_id == 19 || map_id == 29) return 0x4u;
+    return 0x7u;
+}
+
+static void ff_area_extras_eval_table(Cpu *c, GuestFn get_flag, uint64_t fn_addr,
+                                      int32_t area_id, uint8_t world_bit, int is_world_map,
+                                      const AreaExtraFlagEntry *tbl, int count,
+                                      const char *label_singular, const char *label_plural,
+                                      uint8_t color_kind,
+                                      PrismAreaExtraEntry *out_entries, int32_t *io_cnt) {
+    if (!tbl || count <= 0 || !out_entries || !io_cnt || *io_cnt >= PRISM_MAX_AREA_EXTRAS) return;
+
+    int32_t match_total = 0;
+    for (int i = 0; i < count; i++) {
+        int match = is_world_map ? ((tbl[i].world_mask & world_bit) != 0)
+                                 : ((int32_t)tbl[i].area_id == area_id);
+        if (match) match_total++;
+    }
+    if (match_total <= 0) return;
+
+    int32_t match_done = 0;
+    Cpu sv = *c;
+    for (int i = 0; i < count; i++) {
+        int match = is_world_map ? ((tbl[i].world_mask & world_bit) != 0)
+                                 : ((int32_t)tbl[i].area_id == area_id);
+        if (!match) continue;
+        c->x[0] = (uint64_t)tbl[i].scenario_flag;
+        c->x[1] = 0ull; // DataStorage.Category.kScenarioFlag1
+        c->pc = fn_addr;
+        get_flag(c);
+        if ((c->x[0] & 1ull) != 0) match_done++;
+    }
+    *c = sv;
+
+    PrismAreaExtraEntry *e = &out_entries[(*io_cnt)++];
+    if (is_world_map) {
+        snprintf(e->label, sizeof(e->label), "%s", label_plural);
+        e->current = match_done;
+        e->total = match_total;
+        e->is_checkbox = 0u;
+    } else {
+        snprintf(e->label, sizeof(e->label), "%s", match_total == 1 ? label_singular : label_plural);
+        e->current = match_done;
+        e->total = match_total;
+        e->is_checkbox = (uint8_t)(match_total == 1 ? 1u : 0u);
+    }
+    e->done = (uint8_t)(match_done >= match_total ? 1u : 0u);
+    e->color_kind = color_kind;
+}
+
+static void ff_area_extras_populate_ff5(Cpu *c, GuestFn get_flag, uint64_t fn_addr,
+                                        int32_t area_id, uint8_t world_bit, int is_world_map,
+                                        PrismAreaExtraEntry *out_entries, int32_t *io_cnt) {
+    ff_area_extras_eval_table(c, get_flag, fn_addr, area_id, world_bit, is_world_map,
+                               k_ff5_pianos, (int)(sizeof(k_ff5_pianos) / sizeof(k_ff5_pianos[0])),
+                               "Piano", "Pianos", 0u, out_entries, io_cnt);
+    ff_area_extras_eval_table(c, get_flag, fn_addr, area_id, world_bit, is_world_map,
+                               k_ff5_songs, (int)(sizeof(k_ff5_songs) / sizeof(k_ff5_songs[0])),
+                               "Song", "Songs", 0u, out_entries, io_cnt);
+}
+
+static void ff_area_extras_refresh(Cpu *c, uint64_t udm, int force) {
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (!g_game_profile || !prof || udm < 0x10000ull || !prof->map_ui_get_flag) {
+        return;
+    }
+    if (!prism_menu_extras_overlay()) {
+        if (g_extras_last_area != -1 || g_extras_last_map != -1) {
+            g_extras_last_area = -1;
+            g_extras_last_map = -1;
+            prism_area_extras_clear();
+        }
+        return;
+    }
+    int32_t area_id = (int32_t)LD32(udm + 0x7c);
+    int32_t map_id  = (int32_t)LD32(udm + 0x80);
+    if (area_id <= 0) {
+        if (g_extras_last_area != 0 || g_extras_last_map != 0) {
+            g_extras_last_area = 0;
+            g_extras_last_map = 0;
+            prism_area_extras_clear();
+        }
+        return;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000ull);
+    if (!force && area_id == g_extras_last_area && map_id == g_extras_last_map &&
+        now_ms - g_extras_last_ms < 250ull) {
+        return;
+    }
+    g_extras_last_area = area_id;
+    g_extras_last_map = map_id;
+    g_extras_last_ms = now_ms;
+
+    GuestFn get_flag = ff_resolve_addr(prof->map_ui_get_flag);
+    if (!get_flag) return;
+
+    PrismAreaExtrasSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.area_id = area_id;
+
+    if (strcmp(g_game_profile->id, "ff5") == 0) {
+        int is_world_map = (area_id == 1);
+        uint8_t world_bit = ff5_world_bit_for_map(map_id);
+        ff_area_extras_populate_ff5(c, get_flag, prof->map_ui_get_flag, area_id, world_bit, is_world_map,
+                                    snap.entries, &snap.count);
+    }
+
+    if (snap.count > 0) {
+        ff_resolve_area_name(c, area_id, snap.area_name, sizeof(snap.area_name));
+        snap.valid = 1u;
+        prism_area_extras_set_snapshot(&snap);
+    } else {
+        prism_area_extras_clear();
+    }
+}
+
+static void ff_area_extras_update_preview(Cpu *c, int32_t preview_area_id, int32_t preview_map_id) {
+    const FfPrProfile *prof = ff_pr_active_profile();
+    if (!g_game_profile || !prof || !prof->map_ui_get_flag) return;
+    if (!prism_menu_extras_overlay()) {
+        prism_area_extras_clear_preview();
+        return;
+    }
+    if (strcmp(g_game_profile->id, "ff5") != 0) return;
+    GuestFn get_flag = ff_resolve_addr(prof->map_ui_get_flag);
+    if (!get_flag) return;
+
+    PrismAreaExtrasSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    snap.area_id = preview_area_id;
+    int is_world_map = (preview_area_id == 1);
+    uint8_t world_bit = is_world_map ? ff5_world_bit_for_map(preview_map_id) : 0x7u;
+    ff_area_extras_populate_ff5(c, get_flag, prof->map_ui_get_flag, preview_area_id, world_bit, is_world_map,
+                                snap.entries, &snap.count);
+    if (snap.count > 0) {
+        snap.valid = 1u;
+        prism_area_extras_set_preview(&snap);
+    } else {
+        prism_area_extras_clear_preview();
+    }
+}
+
 static const BestiaryEntry *ff_bestiary_maps_table(int *out_count) {
     if (!g_game_profile || !g_game_profile->id) { *out_count = 0; return NULL; }
     const char *id = g_game_profile->id;
@@ -3543,6 +3699,7 @@ static void ff_gps_bestiary_reset(Cpu *c) {
     } else {
         prism_bestiary_clear();
     }
+    prism_area_extras_clear_preview();
 }
 
 static void ff_gps_bestiary_update(Cpu *c, uint64_t gps_mgr) {
@@ -3703,6 +3860,7 @@ static void ff_gps_bestiary_update(Cpu *c, uint64_t gps_mgr) {
     snap.valid = (snap.area_name[0] != '\0' || total > 0) ? 1u : 0u;
     snap.preview = 1u;
     prism_bestiary_set_snapshot(&snap);
+    ff_area_extras_update_preview(c, area_id, map_id);
 }
 
 static void ff5_update_intro_turbo_pause(uint64_t udm) {
@@ -3744,6 +3902,7 @@ static void ff_udm_area_id_hook(Cpu *c, uint64_t addr, const char *game_id) {
             ff5_update_intro_turbo_pause(udm);
         }
         ff_treasure_refresh(c, udm, 0);
+        ff_area_extras_refresh(c, udm, 0);
         ff_bestiary_refresh(c, udm, 0);
         if (strcmp(game_id, "ff6") == 0) {
             ff6_rage_refresh(c);
@@ -3759,6 +3918,7 @@ static void ff_udm_update_chest_hook(Cpu *c, uint64_t addr, const char *game_id)
     if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0 && udm >= 0x10000ull) {
         g_ff_pr_user_data_mgr = udm;
         ff_treasure_refresh(c, udm, 1);
+        ff_area_extras_refresh(c, udm, 1);
         ff_bestiary_refresh(c, udm, 1);
     }
 }
@@ -4609,6 +4769,12 @@ static void ff_overlay_menu_update_hook(Cpu *c, uint64_t addr) {
             if (g_treasure_last_area != -1) {
                 g_treasure_last_area = -1;
                 prism_treasure_clear();
+            }
+            if (g_extras_last_area != -1 || g_extras_last_map != -1) {
+                g_extras_last_area = -1;
+                g_extras_last_map = -1;
+                prism_area_extras_clear();
+                prism_area_extras_clear_preview();
             }
             if (g_bestiary_last_area != -1 || g_bestiary_last_map != -1 || g_gps_bestiary_active) {
                 g_bestiary_last_area = -1;

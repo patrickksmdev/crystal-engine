@@ -410,6 +410,7 @@ static const FfPrProfile kFfPrProfiles[] = {
         .drop_weight_base = 0x71053d6438ull,
         .il2cpp_init_meta_fn = 0x710110c380ull,
         .map_ui_get_treasure_flag = 0x7102e37de0ull,
+        .map_ui_get_flag = 0x7102e37e50ull,
         .user_data_get_area_id = 0x7102bbd670ull,
         .user_data_update_chest_cnt = 0x7102bc51e0ull,
         .area_get_data_mi_slot = 0x71053a2608ull,

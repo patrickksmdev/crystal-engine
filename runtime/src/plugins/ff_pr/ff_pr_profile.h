@@ -77,6 +77,7 @@ typedef struct FfPrProfile {
 
     // Area treasure chest tracker (FF1-FF6)
     uint64_t map_ui_get_treasure_flag;     // Last.Map.MapUIManager::GetTreasureFlag(int)
+    uint64_t map_ui_get_flag;              // Last.Map.MapUIManager::GetFlag(int, DataStorage.Category)
     uint64_t user_data_get_area_id;        // Last.Management.UserDataManager::get_CurrentAreaId
     uint64_t user_data_update_chest_cnt;   // Last.Management.UserDataManager::UpdateOpenChestCount
     uint64_t area_get_data_mi_slot;        // GOT slot -> MethodInfo* for GetData<Area>

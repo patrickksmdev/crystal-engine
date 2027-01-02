@@ -3104,6 +3104,7 @@ __attribute__((visibility("default"))) void f_71031a6f10(Cpu *c) { ff_drop_lot_h
 __attribute__((visibility("default"))) void f_7103277170(Cpu *c) { ff_drop_lot_hook(c, 0x7103277170ull); }  // FF6
 
 // Global Always Steal (100%) hooks (FF3 - FF6)
+extern int ff5_in_control_catch_active(void);
 static __thread int g_in_steal = 0;
 static __thread int g_steal_missed = 0;
 
@@ -3139,14 +3140,16 @@ static void ff_steal_item_hook(Cpu *c, uint64_t addr) {
 static void ff_steal_ismiss_hook(Cpu *c, uint64_t addr, const char *game_id) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_in_steal > 0 && g_game_profile && strcmp(g_game_profile->id, game_id) == 0) {
-        if (prism_menu_steal_100()) {
-            c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
+    if (g_game_profile && strcmp(g_game_profile->id, game_id) == 0) {
+        if (g_in_steal > 0) {
+            if (prism_menu_steal_100()) {
+                c->x[0] = 0u;  // 0 = NOT miss (steal succeeds)
+                return;
+            }
+            orig(c);
+            if (c->x[0] != 0) g_steal_missed = 1;
             return;
         }
-        orig(c);
-        if (c->x[0] != 0) g_steal_missed = 1;
-        return;
     }
     orig(c);
 }
@@ -3158,10 +3161,16 @@ __attribute__((visibility("default"))) void f_7102ae92a0(Cpu *c) { ff_steal_ismi
 static void ff_random_range_int_hook(Cpu *c, uint64_t addr) {
     GuestFn orig = ff_resolve_addr(addr);
     if (!orig) return;
-    if (g_in_steal > 0 && g_game_profile && ff_pr_active_profile()->random_range_int == addr &&
-        prism_menu_steal_100()) {
-        c->x[0] = 0u;  // always pass hit/rare steal check
-        return;
+    if (g_game_profile && ff_pr_active_profile()->random_range_int == addr) {
+        if (g_in_steal > 0 && prism_menu_steal_100()) {
+            c->x[0] = 0u;  // always pass hit/rare steal check
+            return;
+        }
+        if (ff_pr_is_game(FF_PR_GAME_FF5) && ff5_in_control_catch_active() &&
+            prism_menu_ff5_always_control_catch()) {
+            c->x[0] = 0u;  // always pass hit/control check
+            return;
+        }
     }
     orig(c);
 }

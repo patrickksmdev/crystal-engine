@@ -735,3 +735,99 @@ void f_7102dc3ce0(Cpu *c) {  // Serial.FF5.Management.FieldData::IsUsableCommand
     }
     if (orig) orig(c);
 }
+
+// FF5: Always Control & Catch (100%)
+// - !Control (ability_id 28 in FunctionGroupInfo::HitCalc): wrap HitCalc with
+//   g_ff5_in_control_catch so GetRandPlus(100) checks in ClacExecuteFF5::MainExecution
+//   always pass (while respecting NotManipulateMonsterList boss immunities).
+// - !Catch (ability_id 29): AddCalcCapture::execute (0x71032eb440) compares
+//   current_hp / max_hp against 0.5f (Kornago Gourd) or 0.125f and stores
+//   result = 2 (success) or 3 (fail / "too strong") at res + 0x10.
+static __thread int g_ff5_in_control_catch = 0;
+
+int ff5_in_control_catch_active(void) {
+    return g_ff5_in_control_catch > 0;
+}
+
+static int ff5_act_is_control(Cpu *c, uint64_t fgi) {
+    if (!ff5_ptr_ok(fgi)) return 0;
+    uint64_t act = LD64(fgi + 0x28);  // FunctionGroupInfo.battleActData
+    if (!ff5_ptr_ok(act)) return 0;
+    uint64_t ab_list = LD64(act + 0x58);  // BattleActData.abilityList (List<Ability>)
+    if (!ff5_ptr_ok(ab_list)) return 0;
+    uint64_t items = LD64(ab_list + 0x10);
+    int32_t cnt = (int32_t)LD32(ab_list + 0x18);
+    if (!ff5_ptr_ok(items) || cnt <= 0 || cnt > 16) return 0;
+
+    FF_PR_CACHE_ORIG(fn_ab_get_id, "f_710312a670");  // Last.Data.Master.Ability::get_Id
+    if (!fn_ab_get_id) return 0;
+
+    Cpu saved = *c;
+    int match = 0;
+    for (int32_t i = 0; i < cnt; i++) {
+        uint64_t ab = LD64(items + 0x20 + (uint64_t)i * 8);
+        if (!ff5_ptr_ok(ab)) continue;
+        *c = saved;
+        c->x[0] = ab;
+        c->x[1] = 0;
+        c->pc = 0x710312a670ull;
+        fn_ab_get_id(c);
+        int32_t id = (int32_t)c->x[0];
+        if (id == 28) {  // !Control
+            match = id;
+            break;
+        }
+    }
+    *c = saved;
+    return match;
+}
+
+__attribute__((visibility("default")))
+void f_7102f35c00(Cpu *c) {  // Last.Battle.Function.FunctionGroupInfo::HitCalc
+    FF_PR_CACHE_ORIG(orig, "f_7102f35c00");
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF5) && prism_menu_ff5_always_control_catch()) {
+        if (ff5_act_is_control(c, c->x[0]) != 0) {
+            g_ff5_in_control_catch++;
+            orig(c);
+            g_ff5_in_control_catch--;
+            return;
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_7102859620(Cpu *c) {  // CommonUtility::GetRandPlus(int max)
+    FF_PR_CACHE_ORIG(orig, "f_7102859620");
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF5) && g_ff5_in_control_catch > 0 &&
+        prism_menu_ff5_always_control_catch()) {
+        uint64_t lr = c->x[30];
+        if (lr == 0x7102be1cf4ull) {
+            // ClacExecuteFF5: if (roll > accuracy) goto MISS (HitType=2)
+            c->x[0] = 0u;
+            return;
+        }
+        if (lr == 0x7102be1d24ull || lr == 0x7102be1d54ull) {
+            // ClacExecuteFF5: if (roll < evade) goto MISS; if (roll >= magic_evade) goto HIT
+            c->x[0] = (uint32_t)c->x[0];  // return max (100)
+            return;
+        }
+    }
+    orig(c);
+}
+
+__attribute__((visibility("default")))
+void f_71032eb440(Cpu *c) {  // Last.Battle.Calc.AddCalcCapture::execute
+    FF_PR_CACHE_ORIG(orig, "f_71032eb440");
+    if (!orig) return;
+    orig(c);
+    if (ff_pr_is_game(FF_PR_GAME_FF5) && prism_menu_ff5_always_control_catch()) {
+        uint64_t res = c->x[0];
+        if (ff5_ptr_ok(res) && LD32(res + 0x10) == 3u) {
+            // AddStatusCalcResultData.result: 2 = success, 3 = fail ("too strong").
+            ST32(res + 0x10, 2u);
+        }
+    }
+}

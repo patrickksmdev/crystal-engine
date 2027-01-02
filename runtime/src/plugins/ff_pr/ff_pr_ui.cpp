@@ -35,6 +35,7 @@ std::atomic<bool> g_ff5_any_job_blue{false};     // FF5: learn Blue Magic on any
 std::atomic<bool> g_ff5_all_jobs{false};         // FF5: unlock all 22 jobs from start (Job Fiesta)
 std::atomic<bool> g_ff5_job_mastered_toast{false}; // FF5: show toast after battle when equipped Job reaches ★
 std::atomic<bool> g_ff5_always_control_catch{false}; // FF5: 100% success rate for !Control and !Catch
+std::atomic<bool> g_ff5_always_sword_dance{false};   // FF5: always trigger Sword Dance when using !Dance
 std::atomic<bool> g_ff6_keep_shadow{false};      // FF6: prevent Shadow from randomly leaving after battles
 std::atomic<bool> g_enemy_atb{false};            // FF4/FF5/FF6: show world-space enemy ATB bars
 std::atomic<bool> g_enemy_hp{false};             // FF1-FF6: show world-space enemy HP bars
@@ -462,6 +463,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff5_job_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff5_always_control_catch") {
         g_ff5_always_control_catch.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff5_always_sword_dance") {
+        g_ff5_always_sword_dance.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_keep_shadow") {
         g_ff6_keep_shadow.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "enemy_atb") {
@@ -561,6 +564,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff5_all_jobs=%d\n", g_ff5_all_jobs.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_job_mastered_toast=%d\n", g_ff5_job_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff5_always_control_catch=%d\n", g_ff5_always_control_catch.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff5_always_sword_dance=%d\n", g_ff5_always_sword_dance.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_keep_shadow=%d\n", g_ff6_keep_shadow.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_atb=%d\n", g_enemy_atb.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "enemy_hp=%d\n", g_enemy_hp.load(std::memory_order_relaxed) ? 1 : 0);
@@ -630,6 +634,7 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff5_any_job_blue.store(false, std::memory_order_release);
             g_ff5_all_jobs.store(false, std::memory_order_release);
             g_ff5_always_control_catch.store(false, std::memory_order_release);
+            g_ff5_always_sword_dance.store(false, std::memory_order_release);
             g_ff6_keep_shadow.store(false, std::memory_order_release);
             g_enemy_atb.store(false, std::memory_order_release);
             g_enemy_hp.store(false, std::memory_order_release);
@@ -1211,8 +1216,17 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "##ff5_always_control_catch",
                 "Always Control & Catch (100%)",
                 "Make Beastmaster's !Control and !Catch always succeed (respects boss immunities).",
-                &always_cc, false, fonts, scale, false)) {
+                &always_cc, false, fonts, scale, true)) {
             g_ff5_always_control_catch.store(always_cc, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool always_sd = g_ff5_always_sword_dance.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff5_always_sword_dance",
+                "Always Sword Dance",
+                "Always perform Sword Dance when using Dancer's !Dance command (with or without dance gear).",
+                &always_sd, false, fonts, scale, false)) {
+            g_ff5_always_sword_dance.store(always_sd, std::memory_order_release);
             if (save_fn) save_fn();
         }
         ImGui::EndChild();
@@ -2401,6 +2415,11 @@ bool prism_menu_ff5_job_mastered_toast(void) {
 bool prism_menu_ff5_always_control_catch(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff5_always_control_catch.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff5_always_sword_dance(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff5_always_sword_dance.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_enemy_atb(void) {

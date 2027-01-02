@@ -831,3 +831,36 @@ void f_71032eb440(Cpu *c) {  // Last.Battle.Calc.AddCalcCapture::execute
         }
     }
 }
+
+// FF5: Always Sword Dance (Dancer !Dance)
+// AbilityRandomGroup::get_InvocationRate (0x71030d58b0)
+// - Group 39 (normal !Dance): 552, 553, 554, 556 (Sword Dance) at 25% each
+// - Group 57 (dance gear):    552, 553, 556, 556 (Sword Dance) at 25/25/50%
+__attribute__((visibility("default")))
+void f_71030d58b0(Cpu *c) {  // Last.Data.Master.AbilityRandomGroup::get_InvocationRate
+    FF_PR_CACHE_ORIG(orig, "f_71030d58b0");
+    if (!orig) return;
+    uint64_t self = c->x[0];
+    orig(c);
+    if (!ff_pr_is_game(FF_PR_GAME_FF5) || !prism_menu_ff5_always_sword_dance() ||
+        !ff5_ptr_ok(self)) {
+        return;
+    }
+    FF_PR_CACHE_ORIG(get_grp, "f_71030d57b0");  // AbilityRandomGroup::get_GroupId
+    FF_PR_CACHE_ORIG(get_ab,  "f_71030d5830");  // AbilityRandomGroup::get_AbilityId
+    if (!get_grp || !get_ab) return;
+
+    Cpu sv = *c;
+    c->x[0] = self; c->x[1] = 0; c->pc = 0x71030d57b0ull;
+    get_grp(c);
+    int32_t grp = (int32_t)c->x[0];
+    if (grp == 39 || grp == 57) {
+        c->x[0] = self; c->x[1] = 0; c->pc = 0x71030d5830ull;
+        get_ab(c);
+        int32_t ab = (int32_t)c->x[0];
+        *c = sv;
+        c->x[0] = (ab == 556) ? 100u : 0u;  // 556 = Sword Dance
+        return;
+    }
+    *c = sv;
+}

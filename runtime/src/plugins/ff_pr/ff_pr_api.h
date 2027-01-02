@@ -20,6 +20,7 @@ bool prism_menu_ff5_any_job_blue(void);
 bool prism_menu_ff5_all_jobs(void);
 bool prism_menu_ff5_job_mastered_toast(void);
 bool prism_menu_ff5_always_control_catch(void);
+bool prism_menu_ff5_always_sword_dance(void);
 bool prism_menu_enemy_atb(void);
 bool prism_menu_enemy_hp(void);
 bool prism_menu_enemy_hp_text(void);

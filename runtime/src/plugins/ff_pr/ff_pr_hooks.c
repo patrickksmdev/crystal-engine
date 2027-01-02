@@ -1944,6 +1944,9 @@ static void ff6_accelerate_bushido_chant(uint64_t atb_this) {
 
 static void ff4_accelerate_player_chant(uint64_t atb_this) {
     if (!ff_pr_ptr_valid(atb_this)) return;
+    const bool want_cast = prism_menu_ff4_instant_cast();
+    const bool want_jump = prism_menu_ff4_fast_jump();
+    if (!want_cast && !want_jump) return;
     uint64_t clist = LD64(atb_this + 0x40ull);  // List<BattleProgressATB.ChantingInfo>
     if (!ff_pr_ptr_valid(clist)) return;
     uint64_t items = LD64(clist + 0x10ull);
@@ -1955,7 +1958,8 @@ static void ff4_accelerate_player_chant(uint64_t atb_this) {
         if (!ff_pr_ptr_valid(act)) continue;
         uint64_t attacker = LD64(act + 0x10ull);  // BattleActData::<AttackUnitData>
         if (!ff_pr_ptr_valid(attacker) || !ff_is_player_unit(attacker)) continue;
-        // Preserve Kain's Jump air-time (AbilityType.JumpDown = 16).
+        // Separate Kain's Jump air-time (AbilityType.JumpDown = 16) from normal spell/skill cast.
+        int is_jump = 0;
         uint64_t ab_list = LD64(act + 0x48ull);  // BattleActData.abilityList
         if (ff_pr_ptr_valid(ab_list)) {
             uint64_t ab_items = LD64(ab_list + 0x10ull);
@@ -1966,11 +1970,12 @@ static void ff4_accelerate_player_chant(uint64_t atb_this) {
                     uint64_t arr = LD64(ab + 0x18ull);
                     uint32_t arr_len = ff_pr_ptr_valid(arr) ? LD32(arr + 0x18ull) : 0;
                     if (arr_len > 4u && (int32_t)LD32(arr + 0x30ull) == 16) {  // AbilityType.JumpDown
-                        continue;
+                        is_jump = 1;
                     }
                 }
             }
         }
+        if (is_jump ? !want_jump : !want_cast) continue;
         float cur_t = 0.0f;
         uint32_t raw_t = LD32(elem + 0x08ull);
         memcpy(&cur_t, &raw_t, sizeof(float));
@@ -1978,6 +1983,22 @@ static void ff4_accelerate_player_chant(uint64_t atb_this) {
             ST32(elem + 0x08ull, 0u);
         }
     }
+}
+
+// FF6 Setzer Slots: Serial.FF6.Management.SlotInfomationData::GetHitAbility(first, second, third)
+// Verified in main_562.c: 7-7-BAR (5, 5, 2) selects PlayerJokerDeathAbilityId (215, party wipe).
+// Replaces 7-7-BAR with Airship (3, 3, 3) when enabled.
+__attribute__((visibility("default")))
+void f_7102f64160(Cpu *c) {
+    GuestFn orig = ff_resolve_addr(0x7102f64160ull);
+    if (!orig) return;
+    if (ff_pr_is_game(FF_PR_GAME_FF6) && prism_menu_ff6_no_joker_death() &&
+        (uint32_t)c->x[1] == 5u && (uint32_t)c->x[2] == 5u && (uint32_t)c->x[3] == 2u) {
+        c->x[1] = 3u;  // SlotDesignPattern.Airship
+        c->x[2] = 3u;
+        c->x[3] = 3u;
+    }
+    orig(c);
 }
 
 // Battle SE cleanup (FF1-FF6):
@@ -2168,7 +2189,8 @@ static void ff_atb_update_gauge_hook(Cpu *c, uint64_t addr) {
     if (is_ff6 && prism_menu_ff6_instant_bushido()) {
         ff6_accelerate_bushido_chant(atb_this);
     }
-    if (ff_pr_is_game(FF_PR_GAME_FF4) && prism_menu_ff4_instant_cast()) {
+    if (ff_pr_is_game(FF_PR_GAME_FF4) &&
+        (prism_menu_ff4_instant_cast() || prism_menu_ff4_fast_jump())) {
         ff4_accelerate_player_chant(atb_this);
     }
     const int check_ff6_runic = (is_ff6 && prism_menu_ff6_runic_indicator());

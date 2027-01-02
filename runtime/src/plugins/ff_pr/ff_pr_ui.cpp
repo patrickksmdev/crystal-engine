@@ -55,6 +55,7 @@ std::atomic<bool> g_ff6_instant_blitz{false};    // FF6: auto-complete Sabin Bli
 std::atomic<bool> g_ff6_runic_indicator{false};  // FF6: show RUNIC ACTIVE badge when Celes Runic is up
 std::atomic<bool> g_ff6_instant_bushido{false};  // FF6: skip Cyan Bushido charge wait time
 std::atomic<bool> g_ff6_unlimited_esper{false};  // FF6: allow summoning the same Esper multiple times per battle
+std::atomic<bool> g_ff6_no_joker_death{false};   // FF6: replace Setzer's party-wipe Joker's Death with Airship
 std::atomic<bool> g_ff6_esper_mastered_toast{false}; // FF6: show toast after battle when equipped Esper is 100% mastered
 std::atomic<int> g_ff6_retro_esper_lv{0};            // FF6: virtual retroactive Esper stat floor (0=Off, 10, 15, 20, 25)
 std::atomic<bool> g_ff4_edward_no_auto_hide{false};  // FF4: prevent Edward from auto-hiding at low HP
@@ -62,6 +63,7 @@ std::atomic<bool> g_ff4_edward_sing_100{false};      // FF4: remove Sing dud & b
 std::atomic<bool> g_ff4_darkness_no_hp_cost{false};  // FF4: remove HP cost from Dark Knight Cecil's Darkness
 std::atomic<bool> g_ff4_recall_no_fail{false};       // FF4: remove 20% failure chance from Tellah's Recall
 std::atomic<bool> g_ff4_instant_cast{false};         // FF4: skip player spell/skill charge wait time
+std::atomic<bool> g_ff4_fast_jump{false};            // FF4: skip Kain's Jump air-time wait
 std::atomic<bool> g_ff4_rosa_pray_100{false};        // FF4: remove 50% failure chance from Rosa's Pray
 std::atomic<bool> g_ff6_runic_ignore_allies{false}; // FF6: Runic ignores ally spells
 std::atomic<bool> g_ff6_runic_keep_on_act{false};   // FF6: keep Runic active when Celes acts
@@ -503,6 +505,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff6_instant_bushido.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_unlimited_esper") {
         g_ff6_unlimited_esper.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff6_no_joker_death") {
+        g_ff6_no_joker_death.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_esper_mastered_toast") {
         g_ff6_esper_mastered_toast.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_retro_esper_lv") {
@@ -519,6 +523,8 @@ void load_setting(const std::string& key, const char* val) {
         g_ff4_recall_no_fail.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff4_instant_cast") {
         g_ff4_instant_cast.store(atoi(val) != 0, std::memory_order_relaxed);
+    } else if (key == "ff4_fast_jump") {
+        g_ff4_fast_jump.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff4_rosa_pray_100") {
         g_ff4_rosa_pray_100.store(atoi(val) != 0, std::memory_order_relaxed);
     } else if (key == "ff6_runic_ignore_allies") {
@@ -584,6 +590,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff6_runic_indicator=%d\n", g_ff6_runic_indicator.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_instant_bushido=%d\n", g_ff6_instant_bushido.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_unlimited_esper=%d\n", g_ff6_unlimited_esper.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff6_no_joker_death=%d\n", g_ff6_no_joker_death.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_esper_mastered_toast=%d\n", g_ff6_esper_mastered_toast.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_retro_esper_lv=%d\n", g_ff6_retro_esper_lv.load(std::memory_order_relaxed));
     fprintf(f, "ff4_edward_no_auto_hide=%d\n", g_ff4_edward_no_auto_hide.load(std::memory_order_relaxed) ? 1 : 0);
@@ -591,6 +598,7 @@ void save_settings(FILE* f) {
     fprintf(f, "ff4_darkness_no_hp_cost=%d\n", g_ff4_darkness_no_hp_cost.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_recall_no_fail=%d\n", g_ff4_recall_no_fail.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_instant_cast=%d\n", g_ff4_instant_cast.load(std::memory_order_relaxed) ? 1 : 0);
+    fprintf(f, "ff4_fast_jump=%d\n", g_ff4_fast_jump.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff4_rosa_pray_100=%d\n", g_ff4_rosa_pray_100.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_ignore_allies=%d\n", g_ff6_runic_ignore_allies.load(std::memory_order_relaxed) ? 1 : 0);
     fprintf(f, "ff6_runic_keep_on_act=%d\n", g_ff6_runic_keep_on_act.load(std::memory_order_relaxed) ? 1 : 0);
@@ -636,6 +644,8 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff5_always_control_catch.store(false, std::memory_order_release);
             g_ff5_always_sword_dance.store(false, std::memory_order_release);
             g_ff6_keep_shadow.store(false, std::memory_order_release);
+            g_ff6_no_joker_death.store(false, std::memory_order_release);
+            g_ff4_fast_jump.store(false, std::memory_order_release);
             g_enemy_atb.store(false, std::memory_order_release);
             g_enemy_hp.store(false, std::memory_order_release);
             g_enemy_hp_text.store(false, std::memory_order_release);
@@ -1134,6 +1144,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
             g_ff4_instant_cast.store(instant_cast, std::memory_order_release);
             if (save_fn) save_fn();
         }
+        bool fast_jump = g_ff4_fast_jump.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff4_fast_jump",
+                "Kain: Fast Jump",
+                "Skip Kain's Jump air-time wait so Jump lands immediately.",
+                &fast_jump, false, fonts, scale, false)) {
+            g_ff4_fast_jump.store(fast_jump, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
         bool rosa_pray = g_ff4_rosa_pray_100.load(std::memory_order_relaxed);
         if (prism_ui::setting_toggle_row(
                 "##ff4_rosa_pray_100",
@@ -1273,6 +1292,15 @@ void draw_mods_tab_cards(const prism_ui::UiFonts& fonts, float scale, void (*sav
                 "Allow summoning Espers more than once per battle instead of locking them after the first use.",
                 &unlimited_esper, false, fonts, scale, false)) {
             g_ff6_unlimited_esper.store(unlimited_esper, std::memory_order_release);
+            if (save_fn) save_fn();
+        }
+        bool no_joker = g_ff6_no_joker_death.load(std::memory_order_relaxed);
+        if (prism_ui::setting_toggle_row(
+                "##ff6_no_joker_death",
+                "Setzer: No Joker's Death",
+                "Replace the party-wipe Joker's Death result from Slots with Airship (Dive Bomb).",
+                &no_joker, false, fonts, scale, false)) {
+            g_ff6_no_joker_death.store(no_joker, std::memory_order_release);
             if (save_fn) save_fn();
         }
         {
@@ -2537,6 +2565,11 @@ bool prism_menu_ff6_unlimited_esper(void) {
     return g_ff6_unlimited_esper.load(std::memory_order_relaxed);
 }
 
+bool prism_menu_ff6_no_joker_death(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff6_no_joker_death.load(std::memory_order_relaxed);
+}
+
 bool prism_menu_ff6_esper_mastered_toast(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff6_esper_mastered_toast.load(std::memory_order_relaxed);
@@ -2570,6 +2603,11 @@ bool prism_menu_ff4_recall_no_fail(void) {
 bool prism_menu_ff4_instant_cast(void) {
     prism_menu_ensure_settings_loaded();
     return g_ff4_instant_cast.load(std::memory_order_relaxed);
+}
+
+bool prism_menu_ff4_fast_jump(void) {
+    prism_menu_ensure_settings_loaded();
+    return g_ff4_fast_jump.load(std::memory_order_relaxed);
 }
 
 bool prism_menu_ff4_rosa_pray_100(void) {
